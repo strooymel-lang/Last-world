@@ -42,7 +42,7 @@ jobs:
 
       - name: Debug keystore and editor settings
         run: |
-          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore $HOME/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          cp "$GITHUB_WORKSPACE/debug.keystore" "$HOME/debug.keystore"
           mkdir -p ~/.config/godot
           for f in editor_settings-4.tres editor_settings-${GODOT_VERSION}.tres; do
             cat > ~/.config/godot/$f <<EOS
