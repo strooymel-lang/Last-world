@@ -162,7 +162,7 @@ func add_chat(who: String, text: String) -> void:
 
 
 func _topic_lines(v) -> Array:
-	var out: Array = ["Тяжёлые времена...", "Держимся, друг", "Что там, за горами?", "Мой дед говорил: мир ещё оживёт"]
+	var out: Array = ["Тяжёлые времена...", "Держимся, друг!", "Что там, за горами?", "Мой дед говорил: мир ещё оживёт", "Как дела?", "Работы сегодня много!", "Как жизнь?", "Эй, ты слышал новости?"]
 	match weather:
 		"rain":
 			out += ["Опять дождь...", "Промок до нитки", "После дождя грибы пойдут"]
@@ -204,12 +204,26 @@ func _topic_lines(v) -> Array:
 	return out
 
 
-func _voice(v, angry: bool) -> void:
+func _voice(v, angry: bool, line: String = "") -> void:
+	var g := "vf" if v.female else "vm"
 	var nm := ""
 	if angry:
-		nm = "vf_angry" if v.female else "vm_angry"
+		nm = g + "_angry"
+	elif line.ends_with("?"):
+		nm = "%s_q%d" % [g, rng.randi_range(1, 2)]
+	elif line.ends_with("!"):
+		nm = g + "_exc"
 	else:
-		nm = ("vf%d" if v.female else "vm%d") % v.voice
+		var r := rng.randf()
+		if r < 0.08:
+			nm = g + "_laugh"
+			v.set_emote("happy", 2.5)
+		elif r < 0.15:
+			nm = g + "_hm"
+		elif r < 0.21:
+			nm = g + "_sigh"
+		else:
+			nm = "%s%d" % [g, 1 + (int(v.voice) + rng.randi_range(0, 3)) % 8]
 	sfx_at(v.pos, nm, float(v.vpitch))
 
 
@@ -232,8 +246,8 @@ func start_chat(v, o) -> void:
 	add_chat(o.vname, b_line)
 	v.set_emote("angry" if quarrel else "talk", 3.5)
 	o.set_emote("angry" if quarrel else "talk", 3.5)
-	_voice(v, quarrel)
-	get_tree().create_timer(0.9).timeout.connect(func(): _voice(o, quarrel))
+	_voice(v, quarrel, a_line)
+	get_tree().create_timer(0.9).timeout.connect(func(): _voice(o, quarrel, b_line))
 
 
 func warn(t: String) -> void:
@@ -828,7 +842,7 @@ func add_villager(c: Vector2i, prof: String) -> Villager:
 	var fem := rng.randf() < 0.45
 	var names: Array = G.NAMES_F if fem else G.NAMES_M
 	v.female = fem
-	v.voice = rng.randi_range(1, 3)
+	v.voice = rng.randi_range(1, 8)
 	v.vpitch = rng.randf_range(0.88, 1.15)
 	v.vname = str(names[rng.randi() % names.size()])
 	v.age = rng.randi_range(17, 52)
@@ -1053,6 +1067,7 @@ func start_hall_upgrade(b: Dictionary) -> String:
 	return ""
 
 
+const UPG_TEX := ["house", "storage", "workshop", "barracks", "sawmill", "mine", "well", "tower", "townhall", "wall", "campfire"]
 const UPGRADABLE := ["house", "storage", "campfire", "well", "workshop", "sawmill", "farm", "tower", "wall", "barracks", "mine"]
 var upg_cd := 30.0
 
@@ -2084,7 +2099,11 @@ func _draw_farm(b: Dictionary) -> void:
 func _draw_building(b: Dictionary) -> void:
 	var info: Dictionary = G.BUILD[b.type]
 	var brot: int = int(b.get("rot", 0))
-	var tex: Texture2D = G.tex("b_wall_v" if (b.type == "wall" and brot % 2 == 1) else info.tex)
+	var tex_name: String = "b_wall_v" if (b.type == "wall" and brot % 2 == 1) else str(info.tex)
+	var blv: int = mini(int(b.get("lvl", 1)), 3)
+	if blv > 1 and UPG_TEX.has(b.type):
+		tex_name += "_%d" % blv
+	var tex: Texture2D = G.tex(tex_name)
 	var bflip: bool = brot >= 2 and b.type != "wall" and b.type != "campfire" and b.type != "farm"
 	var bx := (int(b.x) + int(b.sx) * 0.5) * T
 	var by := (int(b.y) + int(b.sy)) * T - 2
@@ -2119,11 +2138,11 @@ func _draw_building(b: Dictionary) -> void:
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32.0 * p, 4)), Color(0.95, 0.75, 0.25))
 		draw_string_outline(font, bc + Vector2(-16, 16), "ещё %d с" % int(ceil(float(b.time) * (1.0 - p))), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 		draw_string(font, bc + Vector2(-16, 16), "ещё %d с" % int(ceil(float(b.time) * (1.0 - p))), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.7))
-	if done and int(b.lvl) > 1 and b.type != "townhall":
-		for i in int(b.lvl) - 1:
-			draw_rect(Rect2(bx - fw * 0.5 + 2 + i * 6, by - fh + 2, 5, 5), Color(0.95, 0.78, 0.2))
-			draw_rect(Rect2(bx - fw * 0.5 + 2 + i * 6, by - fh + 2, 5, 5), Color(0.3, 0.2, 0.05), false, 1.0)
 	if done and float(b.upg) > 0.0:
+		var scf: Texture2D = G.tex("b_scaffold")
+		var scw: float = maxf(int(b.sx) * T, 32)
+		var sch: float = maxf(fh * 0.8, 32.0)
+		draw_texture_rect(scf, Rect2(bx - scw * 0.5, by - sch, scw, sch), false, Color(1, 1, 1, 0.55))
 		var up := 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t))
 		draw_rect(Rect2(bx - 16, by - 8, 32, 4), Color(0, 0, 0, 0.75))
 		draw_rect(Rect2(bx - 16, by - 8, 32.0 * up, 4), Color(0.4, 0.8, 1.0))

@@ -327,14 +327,77 @@ def voice(f0, seed, nsyl, vowels="aeoiu"):
     return x / (np.max(np.abs(x)) + 1e-9)
 
 
+def voice_c(f0, seed, nsyl, vowels="aeoiu", contour="flat"):
+    rng = np.random.default_rng(seed)
+    parts = []
+    for k in range(nsyl):
+        v = vowels[int(rng.integers(0, len(vowels)))]
+        d = rng.uniform(0.08, 0.18)
+        drift = rng.uniform(-0.12, 0.12)
+        fk = f0 * rng.uniform(0.92, 1.12)
+        last = k == nsyl - 1
+        if contour == "q" and last:
+            drift, fk, d = 0.5, fk * 1.1, d * 1.5
+        if contour == "e":
+            drift = -0.25
+            fk *= 1.08
+        parts.append(syllable(fk, v, d, rng, drift))
+        parts.append(np.zeros(int(SR * rng.uniform(0.015, 0.06))))
+    x = np.concatenate(parts)
+    return x / (np.max(np.abs(x)) + 1e-9)
+
+
+def laugh(f0, seed):
+    rng = np.random.default_rng(seed)
+    parts = []
+    for k in range(5):
+        x = syllable(f0 * 1.25 * (1 - 0.03 * k), "a", 0.1, rng, -0.1) * (1.0 - 0.15 * k)
+        parts.append(x)
+        parts.append(np.zeros(int(SR * 0.07)))
+    x = np.concatenate(parts)
+    return x / (np.max(np.abs(x)) + 1e-9)
+
+
+def hum(f0, seed):
+    rng = np.random.default_rng(seed)
+    n = int(SR * 0.55)
+    t = np.arange(n) / SR
+    f = f0 * 0.85 * (1 + 0.08 * np.sin(np.pi * t / 0.55))
+    ph = np.cumsum(f) / SR
+    src = 2 * (ph % 1.0) - 1
+    X = np.fft.rfft(src - np.mean(src))
+    fr = np.fft.rfftfreq(n, 1.0 / SR)
+    H = 0.02 + np.exp(-((fr - 280) / 90) ** 2) + 0.5 * np.exp(-((fr - 1000) / 160) ** 2)
+    y = np.fft.irfft(X * H, n) * np.sin(np.pi * t / 0.55) ** 0.8
+    return y / (np.max(np.abs(y)) + 1e-9)
+
+
+def sigh(seed):
+    n = int(SR * 0.7)
+    t = np.arange(n) / SR
+    y = bandnoise(0.7, 500, 3500, 0.5, seed)[:n] * np.sin(np.pi * t / 0.7) ** 1.5
+    return y / (np.max(np.abs(y)) + 1e-9)
+
+
 def make_voices():
-    for i in range(1, 4):
-        wav("s_vm%d" % i, voice(105 + i * 8, 90 + i, 3 + i), 0.55)
-        wav("s_vf%d" % i, voice(205 + i * 14, 95 + i, 3 + i), 0.55)
-    # ворчание/спор: короткие резкие слоги
-    wav("s_vm_angry", voice(95, 99, 4, "ao"), 0.6)
-    wav("s_vf_angry", voice(190, 100, 4, "ae"), 0.6)
-    # стоны при уроне
+    male = [(100, "aeo"), (112, "aoi"), (122, "eiu"), (105, "oua"), (118, "aei"), (96, "aou"), (126, "eoi"), (108, "iae")]
+    fem = [(200, "aei"), (215, "eio"), (230, "aoe"), (208, "iua"), (222, "aei"), (195, "oae"), (238, "eiu"), (212, "aoi")]
+    for i in range(8):
+        wav("s_vm%d" % (i + 1), voice_c(male[i][0], 90 + i, 3 + (i % 4), male[i][1]), 0.55)
+        wav("s_vf%d" % (i + 1), voice_c(fem[i][0], 190 + i, 3 + (i % 4), fem[i][1]), 0.55)
+    for i in (1, 2):
+        wav("s_vm_q%d" % i, voice_c(112 + i * 6, 300 + i, 4, "aei", "q"), 0.55)
+        wav("s_vf_q%d" % i, voice_c(215 + i * 8, 310 + i, 4, "aei", "q"), 0.55)
+    wav("s_vm_exc", voice_c(125, 320, 3, "ao", "e"), 0.65)
+    wav("s_vf_exc", voice_c(235, 321, 3, "ae", "e"), 0.65)
+    wav("s_vm_laugh", laugh(110, 330), 0.55)
+    wav("s_vf_laugh", laugh(220, 331), 0.55)
+    wav("s_vm_hm", hum(110, 340), 0.5)
+    wav("s_vf_hm", hum(215, 341), 0.5)
+    wav("s_vm_sigh", sigh(350), 0.35)
+    wav("s_vf_sigh", sigh(351), 0.35)
+    wav("s_vm_angry", voice_c(95, 99, 4, "ao", "e"), 0.65)
+    wav("s_vf_angry", voice_c(190, 100, 4, "ae", "e"), 0.65)
     for tag, f0 in (("m", 120), ("f", 230)):
         rng = np.random.default_rng(101)
         x = syllable(f0, "a", 0.3, rng, -0.35)

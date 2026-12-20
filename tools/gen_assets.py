@@ -912,6 +912,151 @@ def make_ui_icons():
     ic("chat", chat)
 
 
+SLATE = [C('#181c24'), C('#242a36'), C('#363e50'), C('#4a5570'), C('#62708c')]
+GOLD = C('#e8c24a')
+SILVER = C('#b8c0cc')
+
+
+def _dark_line(d, pts, col, w=1):
+    d.line(pts, fill=(16, 12, 18, 255), width=w + 2)
+    d.line(pts, fill=col, width=w)
+
+
+def upgrade_generic(img, level):
+    from PIL import ImageEnhance
+    w, h = img.size
+    rgb = img.convert("RGB")
+    a = img.split()[3]
+    rgb = ImageEnhance.Color(rgb).enhance(1.12 + 0.08 * level)
+    rgb = ImageEnhance.Contrast(rgb).enhance(1.06 + 0.05 * level)
+    base = rgb.convert("RGBA")
+    base.putalpha(a)
+    out = new(w, h + 16)
+    out.paste(base, (0, 16))
+    d = ImageDraw.Draw(out)
+    trim = SILVER if level == 2 else GOLD
+    for y in (h + 16 - 9, h + 16 - 8):
+        for x in range(4, w - 4):
+            if out.getpixel((x, y))[3] > 0:
+                out.putpixel((x, y), trim)
+    px = w - 10
+    top = 16
+    for y in range(16, h + 16):
+        if out.getpixel((px, y))[3] > 0:
+            top = y
+            break
+    _dark_line(d, [(px, top - 13), (px, top)], C('#d8d0c0'))
+    flag = C('#3a6ad0') if level == 2 else C('#c02a34')
+    d.polygon([(px + 1, top - 13), (px + 11, top - 10), (px + 1, top - 7)], fill=flag, outline=(16, 12, 18, 255))
+    if level == 3:
+        d.rectangle([px - 1, top - 15, px + 1, top - 14], fill=GOLD)
+        lx = 6
+        d.rectangle([lx, h + 16 - 22, lx + 3, h + 16 - 18], fill=C('#ffd860'), outline=(16, 12, 18, 255))
+    return out
+
+
+def upgrade_campfire(level):
+    src = Image.open(os.path.join(OUT, "b_campfire.png")).convert("RGBA")
+    frames = []
+    for f in range(3):
+        fr = src.crop((f * 32, 0, f * 32 + 32, 32))
+        d = ImageDraw.Draw(fr)
+        for (x0, x1) in ((8, 16), (24, 16)):
+            _dark_line(d, [(x0, 26), (x1, 10)], C('#4a3020'))
+        d.ellipse([11, 11, 21, 17], fill=C('#2a2a32'), outline=(16, 12, 18, 255))
+        d.rectangle([12, 12, 20, 13], fill=C('#6a6a78'))
+        if level == 3:
+            for (bx, by) in ((1, 24), (21, 24)):
+                shaded_rect(fr, bx, by, bx + 9, by + 4, WOOD, random.Random(5 + bx))
+            d.polygon([(16, 14 - f), (13, 22), (19, 22)], fill=C('#ffd040'))
+            d.ellipse([3, 27, 29, 31], outline=SILVER)
+        frames.append(fr)
+    return strip(frames)
+
+
+def upgrade_wall(vertical, level):
+    name = "b_wall_v" if vertical else "b_wall"
+    src = Image.open(os.path.join(OUT, name + ".png")).convert("RGBA")
+    rng = random.Random(900 + level)
+    img = src.copy()
+    if level == 2:
+        x0, x1 = (3, 28) if not vertical else (3, 28)
+        shaded_rect(img, x0, 27, x1, 35, STONE, rng, brick=True)
+        for x in range(4, 28, 6):
+            rect(img, x, 14, x + 1, 26, C('#6a6e7c'))
+    else:
+        img = new(32, 40)
+        shadow(img, 16, 36, 15, 3)
+        if vertical:
+            shaded_rect(img, 9, 10, 22, 35, STONE, rng, brick=True)
+            for x in (9, 14, 19):
+                shaded_rect(img, x, 6, x + 3, 10, STONE, rng)
+        else:
+            shaded_rect(img, 1, 14, 30, 35, STONE, rng, brick=True)
+            for x in (1, 8, 15, 22):
+                shaded_rect(img, x, 9, x + 6, 14, STONE, rng)
+        for x in (4, 12, 20, 27):
+            fill_poly(img, [(x, 14), (x + 1, 8), (x + 2, 14)], lambda xx, yy: C('#8a8e9b'))
+        img = outline(img)
+        return img
+    return img
+
+
+def make_upgrades():
+    # дома и большие здания: заново с другими материалами
+    r = random.Random(1)
+    # дом
+    img = cottage(64, 68, PLASTER, REDROOF, 812, wins=3, wallh=24, roofh=20)
+    for x in (12, 40):
+        rect(img, x, 40, x + 7, 41, C('#7a4a2a'))
+        for fx in (x + 1, x + 3, x + 5):
+            rect(img, fx, 39, fx, 39, C('#e04a6a'))
+    save(outline(img), "b_house_2")
+    img = cottage(64, 80, STONE, SLATE, 813, wins=3, wallh=38, roofh=22, brick=True)
+    for x in (11, 40):
+        window(img, x, 80 - 4 - 38 + 17)
+    rect(img, 16, 59, 18, 63, C('#ffd860'))
+    rect(img, 2, 53, 62, 54, SILVER)
+    save(outline(img), "b_house_3")
+    # склад
+    img = cottage(96, 76, WOOD, REDROOF, 822, wins=2, wallh=28, roofh=22, plank=True, timber=False, door_x=38)
+    for x in (12, 76):
+        rect(img, x, 40, x + 2, 68, C('#6a6e7c'))
+    save(outline(img), "b_storage_2")
+    img = cottage(96, 84, STONE, SLATE, 823, wins=2, wallh=36, roofh=24, brick=True, timber=False, door_x=38)
+    rect(img, 34, 56, 52, 78, C('#6a4220'))
+    rect(img, 42, 58, 43, 78, GOLD)
+    rect(img, 4, 78, 92, 79, GOLD)
+    save(outline(img), "b_storage_3")
+    # мастерская
+    img = cottage(96, 76, PLASTER, SLATE, 832, wins=3, wallh=30, roofh=22)
+    rect(img, 8, 50, 22, 70, STONE[2]); rect(img, 12, 54, 20, 58, C('#e0742a'))
+    save(outline(img), "b_workshop_2")
+    img = cottage(96, 84, STONE, SLATE, 833, wins=3, wallh=36, roofh=24, brick=True)
+    rect(img, 8, 56, 22, 78, STONE[2]); rect(img, 12, 60, 20, 66, C('#ff9a30'))
+    rect(img, 4, 78, 92, 79, GOLD)
+    save(outline(img), "b_workshop_3")
+    # казарма
+    img = cottage(96, 78, STONE, REDROOF, 842, wins=2, wallh=32, roofh=22, brick=True, timber=False, chimney=False)
+    for bx in (14, 76):
+        rect(img, bx, 30, bx + 6, 52, C('#2a3a8a')); rect(img, bx + 2, 36, bx + 3, 44, GOLD)
+    save(outline(img), "b_barracks_2")
+    img = cottage(96, 86, STONE, SLATE, 843, wins=3, wallh=40, roofh=24, brick=True, timber=False, chimney=False)
+    for bx in (12, 78):
+        rect(img, bx, 34, bx + 6, 60, C('#8a1c24')); rect(img, bx + 2, 40, bx + 3, 52, GOLD)
+    rect(img, 4, 82, 92, 83, GOLD)
+    save(outline(img), "b_barracks_3")
+    # остальные — по общей схеме
+    for base in ("sawmill", "mine", "well", "tower", "townhall"):
+        src = Image.open(os.path.join(OUT, "b_%s.png" % base)).convert("RGBA")
+        for lv in (2, 3):
+            save(upgrade_generic(src, lv), "b_%s_%d" % (base, lv))
+    for lv in (2, 3):
+        save(upgrade_campfire(lv), "b_campfire_%d" % lv)
+        save(upgrade_wall(False, lv), "b_wall_%d" % lv)
+        save(upgrade_wall(True, lv), "b_wall_v_%d" % lv)
+
+
 # ---------------- иконки ----------------
 def make_icons():
     def icon(name, fn):
@@ -1119,5 +1264,5 @@ if __name__ == "__main__":
             globals()[fn]()
         raise SystemExit
     make_terrain(); make_trees(); make_rocks(); make_plants(); make_ruins()
-    make_buildings(); make_chars(); make_animals(); make_icons(); make_misc()
+    make_buildings(); make_upgrades(); make_chars(); make_animals(); make_icons(); make_misc()
     print("assets:", len(os.listdir(OUT)))
