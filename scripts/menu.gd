@@ -12,8 +12,8 @@ func _ready() -> void:
 	theme = G.make_theme()
 	get_tree().set_auto_accept_quit(true)
 	box = VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	box.position = Vector2(70, 150)
+	box.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	box.position = Vector2(70, 70)
 	box.custom_minimum_size = Vector2(380, 0)
 	add_child(box)
 	var title := Label.new()
@@ -58,7 +58,7 @@ func _ready() -> void:
 	box.add_child(b4)
 
 	settings_panel = PanelContainer.new()
-	settings_panel.set_anchors_preset(Control.PRESET_CENTER)
+	settings_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	settings_panel.position = Vector2(420, 120)
 	settings_panel.visible = false
 	add_child(settings_panel)
@@ -119,7 +119,7 @@ func _draw() -> void:
 		k += 1
 	var fire: Texture2D = G.tex("b_campfire")
 	var fr := int(t * 8.0) % 3
-	var fp := Vector2(s.x * 0.72, s.y * 0.8)
+	var fp := Vector2(s.x * 0.75, s.y * 0.8)
 	draw_circle(fp, 120.0 + sin(t * 9.0) * 5.0, Color(1.0, 0.6, 0.25, 0.10))
 	draw_texture_rect_region(fire, Rect2(fp.x - 64, fp.y - 120, 128, 128), Rect2(fr * 32, 0, 32, 32))
 	var ch: Texture2D = G.tex("ch_builder_1")
