@@ -853,6 +853,53 @@ def make_animals():
         save(strip([animal_frame(k, f) for f in range(4)]), "a_" + k)
 
 
+def make_ui_icons():
+    def ic(name, fn):
+        img = new(24, 24)
+        d = ImageDraw.Draw(img)
+        fn(d)
+        save(outline(img), "u_" + name)
+
+    def hammer(d):
+        d.line([(6, 19), (16, 9)], fill=C('#8a5a2c'), width=3)
+        d.polygon([(11, 3), (20, 8), (17, 12), (8, 7)], fill=C('#c0c4cc'))
+        d.polygon([(11, 3), (20, 8), (19, 9), (10, 5)], fill=C('#e8ecf2'))
+    ic("build", hammer)
+
+    def people(d):
+        for (cx, col) in ((8, '#e0b080'), (16, '#d09870')):
+            d.ellipse([cx - 3, 4, cx + 3, 10], fill=C(col))
+            d.polygon([(cx - 6, 20), (cx - 4, 12), (cx + 4, 12), (cx + 6, 20)], fill=C('#4a78c0' if cx == 8 else '#c05a3a'))
+    ic("people", people)
+
+    def bag(d):
+        d.polygon([(5, 20), (4, 11), (8, 8), (16, 8), (20, 11), (19, 20)], fill=C('#b8864a'))
+        d.polygon([(5, 20), (4, 11), (8, 8), (9, 20)], fill=C('#d8a868'))
+        d.rectangle([8, 6, 16, 8], fill=C('#6a4220'))
+        d.line([(9, 9), (15, 9)], fill=C('#3a2410'), width=1)
+    ic("bag", bag)
+
+    def mapi(d):
+        d.polygon([(3, 6), (9, 4), (15, 6), (21, 4), (21, 18), (15, 20), (9, 18), (3, 20)], fill=C('#d8c490'))
+        d.line([(9, 4), (9, 18)], fill=C('#a89460'), width=1)
+        d.line([(15, 6), (15, 20)], fill=C('#a89460'), width=1)
+        d.line([(11, 9), (14, 14)], fill=C('#c03020'), width=2)
+        d.line([(14, 9), (11, 14)], fill=C('#c03020'), width=2)
+    ic("map", mapi)
+
+    def menu(d):
+        for y in (6, 11, 16):
+            d.rectangle([4, y, 20, y + 2], fill=C('#e8e0d0'))
+    ic("menu", menu)
+
+    def chat(d):
+        d.rounded_rectangle([3, 4, 21, 16], radius=3, fill=C('#f0e8f8'))
+        d.polygon([(7, 16), (7, 21), (12, 16)], fill=C('#f0e8f8'))
+        for x in (8, 12, 16):
+            d.rectangle([x, 9, x + 1, 10], fill=C('#7a4a90'))
+    ic("chat", chat)
+
+
 # ---------------- иконки ----------------
 def make_icons():
     def icon(name, fn):

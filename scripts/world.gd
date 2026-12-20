@@ -266,9 +266,9 @@ func stock_cap() -> int:
 	for b in buildings.values():
 		if b.done:
 			if b.type == "campfire":
-				cap += 60
+				cap += 60 + 30 * (int(b.lvl) - 1)
 			elif b.type == "storage":
-				cap += 120
+				cap += 120 + 60 * (int(b.lvl) - 1)
 	return maxi(cap, 40)
 
 
@@ -1042,6 +1042,92 @@ func start_hall_upgrade(b: Dictionary) -> String:
 	return ""
 
 
+const UPGRADABLE := ["house", "storage", "campfire", "well", "workshop", "sawmill", "farm", "tower", "wall", "barracks", "mine"]
+var upg_cd := 30.0
+
+
+func max_bld_level() -> int:
+	return 2 if hall_level() <= 1 else 3
+
+
+func upgrade_cost(b: Dictionary) -> Dictionary:
+	var out := {}
+	var base: Dictionary = G.BUILD[b.type].cost
+	for k in base:
+		out[k] = int(ceil(float(base[k]) * 0.7 * float(b.lvl)))
+	return out
+
+
+func upgrade_time(b: Dictionary) -> float:
+	return maxf(8.0, float(b.time) * 0.5 * float(b.lvl))
+
+
+func can_afford_upgrade(b: Dictionary) -> bool:
+	var c := upgrade_cost(b)
+	for k in c:
+		if get_stock(str(k)) < int(c[k]):
+			return false
+	return true
+
+
+func find_upgrade(pos: Vector2) -> Variant:
+	var best = null
+	var bd := 1e9
+	for b in buildings.values():
+		if not b.done or not UPGRADABLE.has(b.type):
+			continue
+		var d: float = Vector2((int(b.x) + 0.5) * T, (int(b.y) + 0.5) * T).distance_to(pos)
+		if float(b.upg) > 0.0:
+			if time_s - float(b.upg_stamp) > 3.0 and d < bd:
+				bd = d
+				best = b
+			continue
+		if int(b.lvl) >= max_bld_level():
+			continue
+		if not bool(b.pri):
+			if upg_cd > 0.0:
+				continue
+			# оставляем запас дерева и камня на новые стройки
+			var c := upgrade_cost(b)
+			var ok := true
+			for k in c:
+				if get_stock(str(k)) < int(c[k]) + 12:
+					ok = false
+			if not ok:
+				continue
+		elif not can_afford_upgrade(b):
+			continue
+		if bool(b.pri):
+			d -= 5000.0
+		if d < bd:
+			bd = d
+			best = b
+	return best
+
+
+func begin_upgrade(b: Dictionary) -> bool:
+	if float(b.upg) > 0.0:
+		return true
+	if not can_afford_upgrade(b):
+		return false
+	var c := upgrade_cost(b)
+	for k in c:
+		take_stock(str(k), int(c[k]))
+	b.upg = upgrade_time(b)
+	b.upg_t = float(b.upg)
+	b.pri = false
+	upg_cd = 40.0
+	return true
+
+
+func finish_upgrade(b: Dictionary) -> void:
+	b.upg = 0.0
+	b.lvl = int(b.lvl) + 1
+	msg("Улучшено: %s (уровень %d)" % [str(G.BUILD[b.type].name), int(b.lvl)])
+	sfx_at(center_of(Vector2i(b.x, b.y)), "build")
+	assign_homes()
+
+
 func place_building(t: String, c: Vector2i, free: bool = false) -> Variant:
 	if not free:
 		if int(G.BUILD[t].get("lvl", 1)) > hall_level():
@@ -1054,7 +1140,7 @@ func place_building(t: String, c: Vector2i, free: bool = false) -> Variant:
 			take_stock(str(k), int(G.BUILD[t].cost[k]))
 	var info: Dictionary = G.BUILD[t]
 	var b := {"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": int(info.size[0]), "sy": int(info.size[1]),
-		"prog": 0.0, "done": false, "time": float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0}
+		"prog": 0.0, "done": false, "time": float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0, "upg": 0.0, "upg_t": 1.0, "upg_stamp": 0.0, "pri": false}
 	next_bid += 1
 	buildings[b.id] = b
 	for fc in footprint_cells(b):
@@ -1114,7 +1200,7 @@ func assign_homes() -> void:
 	var cap := {}
 	for b in buildings.values():
 		if b.type == "house" and b.done:
-			cap[b.id] = 2
+			cap[b.id] = 1 + int(b.lvl)
 	for v in villagers:
 		if cap.has(v.home) and int(cap[v.home]) > 0:
 			cap[v.home] = int(cap[v.home]) - 1
@@ -1345,8 +1431,15 @@ func find_prey(pos: Vector2) -> Variant:
 	return best
 
 
-func hurt_villager(v, dmg: float, src: String) -> void:
+func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 	v.hp -= dmg
+	if att != null and att.alive:
+		for g in villagers:
+			if g != v and g.alive and g.state != "hunt" and g.state != "sleep" and g.hp > Villager.MAXHP * 0.4:
+				var dd: float = g.pos.distance_to(v.pos)
+				var guard: bool = g.prof == "guard" or g.prof == "hunter"
+				if (guard and dd < 450.0) or dd < 110.0:
+					g.help_call(att, v)
 	v.death_cause = "нападения (%s)" % src
 	fx_text(v.pos, "-%d" % int(dmg), Color(1, 0.4, 0.35))
 	sfx_at(v.pos, "hurt_f" if v.female else "hurt_m")
@@ -1405,6 +1498,7 @@ func _process(delta: float) -> void:
 func _sim(dt: float) -> void:
 	time_s += dt
 	warn_cd = maxf(0.0, warn_cd - dt)
+	upg_cd = maxf(0.0, upg_cd - dt)
 	_update_weather(dt)
 	if temp_mod_t > 0.0:
 		temp_mod_t -= dt
@@ -1442,11 +1536,11 @@ func _sim(dt: float) -> void:
 			b.cd = maxf(0.0, float(b.cd) - dt)
 			if float(b.cd) <= 0.0:
 				var tp := Vector2((int(b.x) + 0.5) * T, (int(b.y) - 1) * T)
-				var tg = nearest_hostile(tp, 7.0 * T)
+				var tg = nearest_hostile(tp, (7.0 + float(int(b.lvl) - 1)) * T)
 				if tg != null:
 					b.cd = 1.5
 					shots.append({"a": tp, "b": tg.pos, "t": 0.15})
-					hit_animal(tg, 14.0, null)
+					hit_animal(tg, 14.0 * (1.0 + 0.3 * float(int(b.lvl) - 1)), null)
 		elif b.done and b.type == "farm" and int(b.stage) == 1:
 			var gm := 1.0
 			if weather == "rain":
@@ -1877,9 +1971,9 @@ func _draw_villager(v: Villager) -> void:
 		var bp := v.pos + Vector2(-sz.x * 0.5, -40)
 		draw_rect(Rect2(bp + Vector2(-3, -11), sz + Vector2(6, 5)), Color(0, 0, 0, 0.72))
 		draw_string(font, bp, v.say, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 0.97, 0.85))
-	if v.hp < 60.0:
+	if v.hp < Villager.MAXHP * 0.6:
 		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16, 2)), Color(0, 0, 0, 0.7))
-		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16.0 * v.hp / 100.0, 2)), Color(0.85, 0.2, 0.2))
+		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16.0 * v.hp / Villager.MAXHP, 2)), Color(0.85, 0.2, 0.2))
 
 
 func _draw_emote(v: Villager) -> void:
@@ -1997,6 +2091,14 @@ func _draw_building(b: Dictionary) -> void:
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32.0 * p, 4)), Color(0.95, 0.75, 0.25))
 		draw_string_outline(font, bc + Vector2(-16, 16), "ещё %d с" % int(ceil(float(b.time) * (1.0 - p))), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 		draw_string(font, bc + Vector2(-16, 16), "ещё %d с" % int(ceil(float(b.time) * (1.0 - p))), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.7))
+	if done and int(b.lvl) > 1 and b.type != "townhall":
+		for i in int(b.lvl) - 1:
+			draw_rect(Rect2(bx - fw * 0.5 + 2 + i * 6, by - fh + 2, 5, 5), Color(0.95, 0.78, 0.2))
+			draw_rect(Rect2(bx - fw * 0.5 + 2 + i * 6, by - fh + 2, 5, 5), Color(0.3, 0.2, 0.05), false, 1.0)
+	if done and float(b.upg) > 0.0:
+		var up := 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t))
+		draw_rect(Rect2(bx - 16, by - 8, 32, 4), Color(0, 0, 0, 0.75))
+		draw_rect(Rect2(bx - 16, by - 8, 32.0 * up, 4), Color(0.4, 0.8, 1.0))
 	if selected.get("kind", "") == "building" and selected.ref == b:
 		draw_rect(Rect2(int(b.x) * T, int(b.y) * T, int(b.sx) * T, int(b.sy) * T), Color(1, 0.9, 0.3), false, 2.0)
 
@@ -2145,7 +2247,7 @@ func load_dict(d: Dictionary) -> bool:
 	for bd in d.b:
 		var b := {"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
-			"tender": 0, "users": 0, "cd": 0.0, "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0))}
+			"tender": 0, "users": 0, "cd": 0.0, "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false}
 		buildings[b.id] = b
 		for fc in footprint_cells(b):
 			bgrid[fc.y * W + fc.x] = b.id

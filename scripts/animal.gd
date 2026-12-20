@@ -200,7 +200,7 @@ func _fight(v, st: Dictionary, spd: float, dt: float) -> bool:
 	elif atk_cd <= 0.0:
 		atk_cd = float(st.cd)
 		var dm := float(st.dmg)
-		w.hurt_villager(v, dm, st.name)
+		w.hurt_villager(v, dm, st.name, self)
 		w.sfx_at(pos, str(st.snd))
 		dealt += dm
 		if dealt >= float(st.get("limit", 20.0)):

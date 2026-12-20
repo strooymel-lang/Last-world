@@ -194,10 +194,25 @@ func _tap(sp: Vector2) -> void:
 
 
 # =================================================================== утилиты UI
-func _btn(text: String, cb: Callable, min_w: float = 0.0) -> Button:
+func _btn(text: String, cb: Callable, min_w: float = 0.0, variant: String = "", icon_name: String = "") -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(min_w, 46)
+	if text == "X" and variant == "":
+		variant = "BtnClose"
+	if variant != "":
+		b.theme_type_variation = variant
+	if icon_name != "":
+		b.icon = G.tex(icon_name)
+		b.expand_icon = false
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.resized.connect(func(): b.pivot_offset = b.size * 0.5)
+	b.button_down.connect(func():
+		var tw := b.create_tween()
+		tw.tween_property(b, "scale", Vector2(0.93, 0.93), 0.06))
+	b.button_up.connect(func():
+		var tw2 := b.create_tween()
+		tw2.tween_property(b, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
 	b.pressed.connect(func(): G.sfx("click"))
 	b.pressed.connect(cb)
 	return b
@@ -288,7 +303,7 @@ func _build_ui() -> void:
 	lbl_pop = Label.new()
 	lbl_pop.add_theme_font_size_override("font_size", 16)
 	hb.add_child(lbl_pop)
-	btn_chat = _btn("Чат", _show_chat, 84)
+	btn_chat = _btn("Чат", _show_chat, 84, "BtnChat", "u_chat")
 	btn_chat.custom_minimum_size.y = 34
 	hb.add_child(btn_chat)
 	btn_speed = _btn("x1", _cycle_speed, 64)
@@ -308,9 +323,10 @@ func _build_ui() -> void:
 	var bb := HBoxContainer.new()
 	bb.alignment = BoxContainer.ALIGNMENT_CENTER
 	bottom_bar.add_child(bb)
-	var defs := [["Строить", _show_build], ["Жители", _show_villagers], ["Склад", _show_inventory], ["Карта", _show_map], ["Меню", _show_menu]]
+	var defs := [["Строить", _show_build, "BtnBuild", "u_build"], ["Жители", _show_villagers, "BtnPeople", "u_people"],
+		["Склад", _show_inventory, "BtnStock", "u_bag"], ["Карта", _show_map, "BtnMap", "u_map"], ["Меню", _show_menu, "BtnMenu", "u_menu"]]
 	for d in defs:
-		var b := _btn(d[0], d[1], 130)
+		var b := _btn(d[0], d[1], 130, d[2], d[3])
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bb.add_child(b)
 
@@ -374,7 +390,9 @@ func _open_panel(title: String, kind: String = "") -> VBoxContainer:
 	panel_kind = kind if kind != "" else title
 	holder.visible = true
 	var pc := PanelContainer.new()
+	pc.modulate.a = 0.0
 	holder.add_child(pc)
+	pc.create_tween().tween_property(pc, "modulate:a", 1.0, 0.18)
 	var vb := VBoxContainer.new()
 	pc.add_child(vb)
 	var hb := HBoxContainer.new()
@@ -437,32 +455,68 @@ func _show_menu() -> void:
 func _show_build() -> void:
 	var box := _open_panel("Строительство", "build")
 	var hint := Label.new()
-	hint.text = "Выберите здание, затем коснитесь карты, чтобы выбрать место."
+	hint.text = "Выберите здание и коснитесь карты, чтобы поставить его."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+	hint.add_theme_font_size_override("font_size", 16)
 	box.add_child(hint)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	box.add_child(grid)
 	for k in G.BUILD_ORDER:
 		var info: Dictionary = G.BUILD[k]
-		var row := HBoxContainer.new()
-		row.add_child(_icon("i_wood" if k != "mine" else "i_pickaxe", 28))
-		var tx := Label.new()
-		tx.text = "%s — %s\n%s · %d с" % [info.name, _cost_text(info.cost), info.desc, int(info.time)]
-		tx.autowrap_mode = TextServer.AUTOWRAP_WORD
-		tx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tx.add_theme_font_size_override("font_size", 17)
-		if not world.can_afford(k):
-			tx.modulate = Color(1, 0.6, 0.55)
-		row.add_child(tx)
 		var need: int = int(info.get("lvl", 1))
-		var sel := _btn("Выбрать", _start_build.bind(k), 130)
+		var locked: bool = need > world.hall_level() or (k == "townhall" and world.has_hall())
+		var kind := "BtnBuild"
+		if k in ["wall", "tower", "barracks"]:
+			kind = "BtnClose"
+		elif k in ["workshop", "sawmill", "mine", "farm", "storage"]:
+			kind = "BtnStock"
+		elif k in ["townhall"]:
+			kind = "BtnChat"
+		var card_b := Button.new()
+		card_b.theme_type_variation = kind
+		card_b.custom_minimum_size = Vector2(0, 118)
+		card_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card_b.disabled = locked
+		card_b.pressed.connect(func(): G.sfx("click"))
+		card_b.pressed.connect(_start_build.bind(k))
+		card_b.clip_text = true
+		var hb := HBoxContainer.new()
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		hb.offset_left = 8
+		hb.offset_right = -8
+		card_b.add_child(hb)
+		var th := TextureRect.new()
+		var tx0: Texture2D = G.tex(info.tex)
+		var at := AtlasTexture.new()
+		at.atlas = tx0
+		var fw0: int = 32 if k == "campfire" else tx0.get_width()
+		at.region = Rect2(0, 0, fw0, tx0.get_height())
+		th.texture = at
+		th.custom_minimum_size = Vector2(64, 64)
+		th.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		th.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		th.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(th)
+		var lb := Label.new()
+		lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
+		lb.add_theme_font_size_override("font_size", 15)
+		var tt := "%s\n%s\n%d с" % [info.name, _cost_text(info.cost), int(info.time)]
 		if need > world.hall_level():
-			sel.disabled = true
-			tx.text += "\nНужна Ратуша ур. %d" % need
-			tx.modulate = Color(0.7, 0.7, 0.7)
-		elif k == "townhall" and world.has_hall():
-			sel.disabled = true
-			tx.text += "\nУже построена"
-		row.add_child(sel)
-		box.add_child(row)
+			tt += " · Ратуша ур. %d" % need
+		elif locked:
+			tt += " · уже есть"
+		lb.text = tt
+		if not world.can_afford(k) and not locked:
+			lb.modulate = Color(1, 0.65, 0.6)
+		hb.add_child(lb)
+		grid.add_child(card_b)
 
 
 func _start_build(t: String) -> void:
@@ -501,8 +555,36 @@ func _end_build() -> void:
 func _show_villagers() -> void:
 	var box := _open_panel("Жители (%d)" % world.villagers.size(), "villagers")
 	for v in world.villagers:
-		box.add_child(_btn("%s, %d л. — %s\nЗдор. %d  Еда %d  Вода %d  Сон %d  Тепло %d  · %s" % [v.vname, v.age, G.PROF_NAME[v.prof],
-			int(v.hp), int(v.hunger), int(v.thirst), int(v.energy), int(v.warmth), v.act], _show_villager.bind(v)))
+		var bt := Button.new()
+		bt.theme_type_variation = "BtnPeople" if not v.female else "BtnChat"
+		bt.custom_minimum_size = Vector2(0, 74)
+		bt.pressed.connect(func(): G.sfx("click"))
+		bt.pressed.connect(_show_villager.bind(v))
+		var hb := HBoxContainer.new()
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		hb.offset_left = 8
+		hb.offset_right = -8
+		bt.add_child(hb)
+		var pt := TextureRect.new()
+		var at := AtlasTexture.new()
+		at.atlas = G.tex("ch_%s_%d" % [v.prof, v.hair])
+		at.region = Rect2(0, 0, 16, 24)
+		pt.texture = at
+		pt.custom_minimum_size = Vector2(42, 62)
+		pt.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pt.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(pt)
+		var lb := Label.new()
+		lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lb.add_theme_font_size_override("font_size", 16)
+		lb.text = "%s, %d л. — %s\nЗдор. %d · Еда %d · Вода %d · Сон %d · %s" % [v.vname, v.age, G.PROF_NAME[v.prof],
+			int(v.hp), int(v.hunger), int(v.thirst), int(v.energy), v.act]
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
+		hb.add_child(lb)
+		box.add_child(bt)
 
 
 func _show_villager(v: Villager) -> void:
@@ -577,7 +659,7 @@ func _refresh_detail() -> void:
 	(detail_refs["act"] as Label).text = "Сейчас: " + v.act
 	for k in ["hp", "hunger", "thirst", "energy", "warmth"]:
 		var pb: ProgressBar = detail_refs[k]
-		var val: float = v.get(k) if k != "hp" else v.hp
+		var val: float = v.get(k) if k != "hp" else v.hp / Villager.MAXHP * 100.0
 		pb.value = val
 		var sb := StyleBoxFlat.new()
 		sb.set_corner_radius_all(4)
@@ -734,6 +816,17 @@ func _show_card() -> void:
 						var r: String = world.start_hall_upgrade(b)
 						_toast(r if r != "" else "Улучшение началось")
 						_show_card()))
+			if b.done and World.UPGRADABLE.has(b.type):
+				txt += "\nУровень: %d" % int(b.lvl)
+				if float(b.upg) > 0.0:
+					txt += " · улучшается: ещё %d с" % int(ceil(float(b.upg)))
+				elif int(b.lvl) < world.max_bld_level():
+					txt += "\nУлучшение: %s (строитель сделает сам)" % _cost_text(world.upgrade_cost(b))
+					card_box.add_child(_btn("Улучшить в первую очередь", func():
+						b.pri = true
+						_toast("Строитель займётся улучшением"), 0))
+				else:
+					txt += " (максимум; выше — после улучшения Ратуши)"
 			body.text = txt
 			card_box.add_child(_btn("Снести (вернёт половину)", _demolish.bind(b)))
 		"obj":

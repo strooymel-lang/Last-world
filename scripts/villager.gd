@@ -14,7 +14,8 @@ var female := false
 var voice := 1
 var vpitch := 1.0
 var age := 25
-var hp := 100.0
+const MAXHP := 170.0
+var hp := 170.0
 var hunger := 90.0
 var thirst := 90.0
 var energy := 90.0
@@ -90,7 +91,7 @@ func _mood_tick(dt: float) -> void:
 		mood_cd = randf_range(25.0, 60.0)
 		if emote_t > 0.0:
 			return
-		if hp < 40.0:
+		if hp < 60.0:
 			set_emote("hurt", 3.0)
 		elif hunger < 30.0:
 			set_emote("hungry", 3.0)
@@ -162,12 +163,12 @@ func _needs(dt: float) -> void:
 		dmg += 0.2
 		death_cause = "истощения"
 	if dmg > 0.0:
-		hp -= dmg * dt
+		hp -= dmg * dt * 0.5
 	elif hunger > 50.0 and thirst > 50.0 and warmth > 40.0:
-		hp = minf(100.0, hp + dt * (0.5 if sl else 0.15))
-	if hp < 55.0 and hp > 0.0 and w.get_stock("medicine") > 0:
+		hp = minf(MAXHP, hp + dt * (0.9 if sl else 0.3))
+	if hp < 80.0 and hp > 0.0 and w.get_stock("medicine") > 0:
 		w.take_stock("medicine", 1)
-		hp = minf(100.0, hp + 45.0)
+		hp = minf(MAXHP, hp + 60.0)
 		bubble("Принял лекарство")
 
 
@@ -274,7 +275,11 @@ func think() -> void:
 	var thr = w.nearest_hostile(pos, 150.0)
 	var fighter: bool = prof == "hunter" or prof == "guard"
 	if thr != null:
-		if fighter and hp > 40.0:
+		if fighter and hp > 60.0:
+			if _start_hunt(thr):
+				return
+		elif _can_defend(thr):
+			bubble("Держитесь, я помогу!", 2.0)
 			if _start_hunt(thr):
 				return
 		elif _flee():
@@ -363,6 +368,30 @@ func _seek_warmth() -> bool:
 	return _go(p, "warm", {})
 
 
+func help_call(att, victim) -> void:
+	if state == "hunt" or att == null or not att.alive:
+		return
+	bubble("Иду на помощь!", 2.0)
+	set_emote("angry", 2.0)
+	w.release_claim(self)
+	order = {}
+	_start_hunt(att)
+
+
+func _can_defend(thr) -> bool:
+	if hp < MAXHP * 0.5:
+		return false
+	var near_me: float = thr.pos.distance_to(pos)
+	var friends: int = w.count_villagers_near(thr.pos, 150.0)
+	if near_me < 45.0 and thr.hp < 50.0:
+		return true
+	if friends >= 3:
+		return true
+	if friends >= 2 and thr.kind != "bear":
+		return true
+	return thr.hp < 25.0 and near_me < 80.0
+
+
 func _flee() -> bool:
 	var b = w.nearest_building_of(pos, ["tower", "barracks", "house", "storage", "campfire"])
 	bubble("Звери!", 2.0)
@@ -413,7 +442,7 @@ func _do_order() -> bool:
 func _do_job() -> bool:
 	match prof:
 		"builder":
-			if _job_build():
+			if _job_build() or _job_upgrade():
 				return true
 			return _job_gather(w.rank_needs(["wood", "stone"]))
 		"miner":
@@ -452,6 +481,17 @@ func _do_job() -> bool:
 			act = "Патрулирует"
 			return _go(p2, "patrol", {})
 	return false
+
+
+func _job_upgrade() -> bool:
+	var b = w.find_upgrade(pos)
+	if b == null:
+		return false
+	var p = w.path_any(pos, w.access_cells(b))
+	if p == null:
+		return false
+	act = "Идёт улучшать: " + str(G.BUILD[b.type].name)
+	return _go(p, "upgrade", {"bid": b.id})
 
 
 func _job_build() -> bool:
@@ -570,6 +610,13 @@ func _arrive() -> void:
 			else:
 				_begin_work("build", 9999.0, "Строит: " + str(G.BUILD[sb.type].name))
 				timer = 0.5
+		"upgrade":
+			var ub = w.get_building(int(gdata.bid))
+			if ub == null or not ub.done or not w.begin_upgrade(ub):
+				_idle(0.3)
+			else:
+				_begin_work("upgrade", 9999.0, "Улучшает: " + str(G.BUILD[ub.type].name))
+				timer = 0.5
 		"fish":
 			_face(w.nearest_water_cell(cell()))
 			_begin_work("fish", 6.5 / (1.0 + sk(prof) * 0.05), "Ловит рыбу")
@@ -656,6 +703,22 @@ func _work(dt: float) -> void:
 				b.prog = 1.0
 				w.finish_building(b)
 				add_skill("builder", 0.5)
+				_idle(0.2)
+			return
+		"upgrade":
+			var ub2 = w.get_building(int(gdata.bid))
+			if ub2 == null or float(ub2.upg) <= 0.0:
+				_idle(0.2)
+				return
+			ub2.upg_stamp = w.time_s
+			ub2.upg = float(ub2.upg) - dt * (1.0 + sk("builder") * 0.08)
+			timer -= dt
+			if timer <= 0.0:
+				timer = 1.1
+				w.sfx_at(pos, "build")
+			if float(ub2.upg) <= 0.0:
+				w.finish_upgrade(ub2)
+				add_skill("builder", 0.4)
 				_idle(0.2)
 			return
 		"warm":
@@ -802,7 +865,7 @@ func _do_eat() -> void:
 func _sleep(dt: float) -> void:
 	energy = minf(100.0, energy + dt * (2.4 if inside else 1.3))
 	if inside:
-		hp = minf(100.0, hp + dt * 0.4)
+		hp = minf(MAXHP, hp + dt * 0.8)
 	var night: bool = w.is_night()
 	var danger: bool = (not inside) and w.nearest_hostile(pos, 110.0) != null
 	if thirst < 12.0 or hunger < 12.0 or energy >= 99.0 or (energy >= 85.0 and not night) or danger:
@@ -830,7 +893,7 @@ func _hunt(dt: float) -> void:
 		hunt_target = null
 		_idle(0.3)
 		return
-	if hp < 30.0 and a.hostile():
+	if hp < 50.0 and a.hostile():
 		hunt_target = null
 		_idle(0.0)
 		return
@@ -859,7 +922,8 @@ func _hunt(dt: float) -> void:
 			dir = 0 if d.y > 0.0 else 1
 		if atk_cd <= 0.0:
 			atk_cd = 0.9
-			var dmg := 9.0 + (8.0 if tools.has("spear") else 0.0) + sk(prof) * 0.4
+			var base_dmg := 9.0 if (prof == "hunter" or prof == "guard") else 7.0
+			var dmg := base_dmg + (8.0 if tools.has("spear") else (3.0 if tools.has("axe") else 0.0)) + sk(prof) * 0.4
 			w.hit_animal(a, dmg, self)
 			add_skill(prof, 0.03)
 
@@ -868,7 +932,7 @@ func _hunt(dt: float) -> void:
 func sprite_cell() -> Vector2i:
 	var f := int(frame) % 4
 	if state == "work":
-		if work_kind == "build" or work_kind == "gather" or work_kind == "mine" or work_kind.begins_with("farm"):
+		if work_kind == "build" or work_kind == "upgrade" or work_kind == "gather" or work_kind == "mine" or work_kind.begins_with("farm"):
 			return Vector2i(f, 3)
 		return Vector2i(0, 0)
 	if state == "hunt" and atk_cd > 0.45:

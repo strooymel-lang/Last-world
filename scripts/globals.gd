@@ -296,6 +296,15 @@ func _btn_style(bg: Color, border: Color) -> StyleBoxFlat:
 	return s
 
 
+func _variant(th: Theme, nm: String, bg: Color, border: Color) -> void:
+	th.set_type_variation(nm, "Button")
+	th.set_stylebox("normal", nm, _btn_style(bg, border))
+	th.set_stylebox("hover", nm, _btn_style(bg.lightened(0.12), border.lightened(0.12)))
+	th.set_stylebox("pressed", nm, _btn_style(bg.lightened(0.28), border.lightened(0.3)))
+	th.set_stylebox("disabled", nm, _btn_style(Color(0.12, 0.11, 0.1), Color(0.25, 0.22, 0.18)))
+	th.set_stylebox("focus", nm, StyleBoxEmpty.new())
+
+
 func make_theme() -> Theme:
 	var th := Theme.new()
 	th.default_font_size = 20
@@ -312,6 +321,14 @@ func make_theme() -> Theme:
 	th.set_stylebox("pressed", "Button", _btn_style(Color(0.36, 0.27, 0.14), Color(0.9, 0.7, 0.3)))
 	th.set_stylebox("disabled", "Button", _btn_style(Color(0.12, 0.11, 0.1), Color(0.25, 0.22, 0.18)))
 	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	_variant(th, "BtnBuild", Color(0.15, 0.30, 0.14), Color(0.42, 0.75, 0.32))
+	_variant(th, "BtnPeople", Color(0.13, 0.22, 0.38), Color(0.38, 0.58, 0.95))
+	_variant(th, "BtnStock", Color(0.38, 0.25, 0.09), Color(0.95, 0.65, 0.25))
+	_variant(th, "BtnMap", Color(0.09, 0.30, 0.31), Color(0.3, 0.78, 0.78))
+	_variant(th, "BtnMenu", Color(0.23, 0.21, 0.26), Color(0.65, 0.6, 0.7))
+	_variant(th, "BtnChat", Color(0.31, 0.14, 0.32), Color(0.78, 0.42, 0.8))
+	_variant(th, "BtnClose", Color(0.48, 0.12, 0.12), Color(0.95, 0.38, 0.32))
+	_variant(th, "BtnGo", Color(0.12, 0.34, 0.16), Color(0.4, 0.85, 0.4))
 	th.set_color("font_color", "Button", Color(0.96, 0.91, 0.8))
 	th.set_color("font_hover_color", "Button", Color(1, 0.96, 0.85))
 	th.set_color("font_pressed_color", "Button", Color(1, 1, 0.9))
