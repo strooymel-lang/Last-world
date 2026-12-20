@@ -983,10 +983,17 @@ func loot_obj(o: Dictionary, v) -> void:
 
 
 # =================================================================== здания
-func can_place(t: String, c: Vector2i) -> bool:
+func rot_size(t: String, rot: int) -> Vector2i:
 	var info: Dictionary = G.BUILD[t]
-	var sx: int = int(info.size[0])
-	var sy: int = int(info.size[1])
+	if rot % 2 == 1:
+		return Vector2i(int(info.size[1]), int(info.size[0]))
+	return Vector2i(int(info.size[0]), int(info.size[1]))
+
+
+func can_place(t: String, c: Vector2i, rot: int = 0) -> bool:
+	var rs := rot_size(t, rot)
+	var sx: int = rs.x
+	var sy: int = rs.y
 	var stone := 0
 	for dy in sy:
 		for dx in sx:
@@ -1132,18 +1139,19 @@ func finish_upgrade(b: Dictionary) -> void:
 	assign_homes()
 
 
-func place_building(t: String, c: Vector2i, free: bool = false) -> Variant:
+func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) -> Variant:
 	if not free:
 		if int(G.BUILD[t].get("lvl", 1)) > hall_level():
 			return null
 		if t == "townhall" and has_hall():
 			return null
-		if not can_place(t, c) or not can_afford(t):
+		if not can_place(t, c, rot) or not can_afford(t):
 			return null
 		for k in G.BUILD[t].cost:
 			take_stock(str(k), int(G.BUILD[t].cost[k]))
 	var info: Dictionary = G.BUILD[t]
-	var b := {"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": int(info.size[0]), "sy": int(info.size[1]),
+	var rs2 := rot_size(t, rot)
+	var b := {"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": rs2.x, "sy": rs2.y, "rot": rot,
 		"prog": 0.0, "done": false, "time": float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0, "upg": 0.0, "upg_t": 1.0, "upg_stamp": 0.0, "pri": false}
 	next_bid += 1
 	buildings[b.id] = b
@@ -2075,7 +2083,9 @@ func _draw_farm(b: Dictionary) -> void:
 
 func _draw_building(b: Dictionary) -> void:
 	var info: Dictionary = G.BUILD[b.type]
-	var tex: Texture2D = G.tex(info.tex)
+	var brot: int = int(b.get("rot", 0))
+	var tex: Texture2D = G.tex("b_wall_v" if (b.type == "wall" and brot % 2 == 1) else info.tex)
+	var bflip: bool = brot >= 2 and b.type != "wall" and b.type != "campfire" and b.type != "farm"
 	var bx := (int(b.x) + int(b.sx) * 0.5) * T
 	var by := (int(b.y) + int(b.sy)) * T - 2
 	var fw: int = tex.get_width()
@@ -2087,7 +2097,7 @@ func _draw_building(b: Dictionary) -> void:
 		var fr := 0
 		if b.type == "campfire":
 			fr = int(anim_t * 8.0 + int(b.id)) % 3
-		_spr(tex, Rect2(fr * fw, 0, fw, fh), Vector2(bx, by))
+		_spr(tex, Rect2(fr * fw, 0, fw, fh), Vector2(bx, by), bflip)
 		if b.type == "campfire":
 			var fbase := Vector2(bx, by - 12)
 			draw_circle(fbase, 26.0 + sin(anim_t * 7.0 + int(b.id)) * 2.0, Color(1.0, 0.6, 0.2, 0.07 + 0.2 * night_f * 0.3))
@@ -2133,21 +2143,23 @@ func _draw_overlay() -> void:
 		var t: String = ghost.type
 		var info: Dictionary = G.BUILD[t]
 		var c: Vector2i = ghost.cell
-		var sx: int = int(info.size[0])
-		var sy: int = int(info.size[1])
-		var ok: bool = can_place(t, c) and can_afford(t)
+		var grot: int = int(ghost.get("rot", 0))
+		var gs := rot_size(t, grot)
+		var sx: int = gs.x
+		var sy: int = gs.y
+		var ok: bool = can_place(t, c, grot) and can_afford(t)
 		ghost.ok = ok
 		var col := Color(0.3, 1, 0.4, 0.35) if ok else Color(1, 0.3, 0.25, 0.4)
 		for dy in sy:
 			for dx in sx:
 				draw_rect(Rect2((c.x + dx) * T, (c.y + dy) * T, T, T), col)
-		var tex: Texture2D = G.tex(info.tex)
+		var tex: Texture2D = G.tex("b_wall_v" if (t == "wall" and grot % 2 == 1) else info.tex)
 		var fw: int = 32 if t == "campfire" else tex.get_width()
 		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
 		if t == "farm":
 			draw_texture_rect(tex, Rect2(c.x * T, c.y * T, sx * T, sy * T), false, Color(1, 1, 1, 0.6))
 		else:
-			_spr(tex, Rect2(0, 0, fw, tex.get_height()), bc, false, Color(1, 1, 1, 0.65))
+			_spr(tex, Rect2(0, 0, fw, tex.get_height()), bc, grot >= 2 and t != "wall" and t != "campfire", Color(1, 1, 1, 0.65))
 
 
 # =================================================================== выбор объектов
@@ -2265,7 +2277,7 @@ func load_dict(d: Dictionary) -> bool:
 	for bd in d.b:
 		var b := {"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
-			"tender": 0, "users": 0, "cd": 0.0, "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false}
+			"tender": 0, "users": 0, "cd": 0.0, "rot": int(bd.get("rot", 0)), "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false}
 		buildings[b.id] = b
 		for fc in footprint_cells(b):
 			bgrid[fc.y * W + fc.x] = b.id

@@ -14,6 +14,11 @@ var lbl_time: Label
 var lbl_pop: Label
 var btn_speed: Button
 var btn_chat: Button
+var pscroll: ScrollContainer
+var p_active := false
+var p_drag := false
+var p_start := Vector2.ZERO
+var p_off: Array = []
 var chat_ver_shown := -1
 var toast_box: VBoxContainer
 var card: PanelContainer
@@ -28,6 +33,7 @@ var touches := {}
 var tap_info := {}
 var pinch_d := 0.0
 var build_type := ""
+var build_rot := 0
 var autosave_t := 45.0
 var ui_t := 0.0
 var speeds := [1.0, 2.0, 3.0, 0.0]
@@ -182,12 +188,59 @@ func _on_touch(ev: InputEvent) -> void:
 			cam.zoom = Vector2.ONE * clampf(cam.zoom.x / 1.1, 0.55, 3.6)
 
 
+func _collect_buttons(n: Node, out: Array) -> void:
+	for c in n.get_children():
+		if c is Button:
+			out.append(c)
+		_collect_buttons(c, out)
+
+
+func _freeze_buttons() -> void:
+	if pscroll == null:
+		return
+	var all: Array = []
+	_collect_buttons(pscroll, all)
+	for b in all:
+		if not b.disabled:
+			b.disabled = true
+			p_off.append(b)
+
+
+func _unfreeze_buttons() -> void:
+	await get_tree().create_timer(0.12).timeout
+	for b in p_off:
+		if is_instance_valid(b):
+			b.disabled = false
+	p_off.clear()
+
+
+func _input(ev: InputEvent) -> void:
+	if pscroll == null or not is_instance_valid(pscroll) or not holder.visible:
+		return
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		if ev.pressed:
+			p_active = pscroll.get_global_rect().has_point(ev.position)
+			p_drag = false
+			p_start = ev.position
+		else:
+			if p_drag:
+				_unfreeze_buttons()
+			p_active = false
+			p_drag = false
+	elif ev is InputEventMouseMotion and p_active and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		if not p_drag and ev.position.distance_to(p_start) > 12.0:
+			p_drag = true
+			_freeze_buttons()
+		if p_drag:
+			pscroll.scroll_vertical -= int(ev.relative.y)
+
+
 func _tap(sp: Vector2) -> void:
 	var wp := _screen_to_world(sp)
 	if build_type != "":
-		var info: Dictionary = G.BUILD[build_type]
-		var c := Vector2i(int(floor(wp.x / T - int(info.size[0]) / 2.0 + 0.5)), int(floor(wp.y / T - int(info.size[1]) / 2.0 + 0.5)))
-		world.ghost = {"type": build_type, "cell": c, "ok": false}
+		var rs := world.rot_size(build_type, build_rot)
+		var c := Vector2i(int(floor(wp.x / T - rs.x / 2.0 + 0.5)), int(floor(wp.y / T - rs.y / 2.0 + 0.5)))
+		world.ghost = {"type": build_type, "cell": c, "ok": false, "rot": build_rot}
 		return
 	var p := world.pick(wp)
 	world.selected = p
@@ -226,6 +279,15 @@ func _icon(name: String, sz: float = 24.0) -> TextureRect:
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	return tr
+
+
+func _missing_text(cost: Dictionary) -> String:
+	var parts: Array = []
+	for k in cost:
+		var lack: int = int(cost[k]) - world.get_stock(str(k))
+		if lack > 0:
+			parts.append("%s %d" % [str(G.RES_NAME.get(k, k)), lack])
+	return ", ".join(parts)
 
 
 func _cost_text(cost: Dictionary) -> String:
@@ -344,7 +406,8 @@ func _build_ui() -> void:
 	build_label.autowrap_mode = TextServer.AUTOWRAP_WORD
 	build_label.add_theme_font_size_override("font_size", 17)
 	bh.add_child(build_label)
-	bh.add_child(_btn("Поставить", _place_ghost, 150))
+	bh.add_child(_btn("Повернуть", _rotate_build, 130, "BtnBuild"))
+	bh.add_child(_btn("Поставить", _place_ghost, 150, "BtnGo"))
 	bh.add_child(_btn("X", _end_build, 56))
 
 	# карточка выбранного объекта
@@ -379,6 +442,7 @@ func _cycle_speed() -> void:
 # =================================================================== панели
 func _close_panel() -> void:
 	holder.visible = false
+	pscroll = null
 	panel_kind = ""
 	detail_v = null
 	for c in holder.get_children():
@@ -405,7 +469,8 @@ func _open_panel(title: String, kind: String = "") -> VBoxContainer:
 	hb.add_child(t)
 	hb.add_child(_btn("X", _close_panel, 56))
 	var sc := ScrollContainer.new()
-	sc.scroll_deadzone = 14
+	sc.scroll_deadzone = 100000
+	pscroll = sc
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(sc)
@@ -476,13 +541,8 @@ func _show_build() -> void:
 		var info: Dictionary = G.BUILD[k]
 		var need: int = int(info.get("lvl", 1))
 		var locked: bool = need > world.hall_level() or (k == "townhall" and world.has_hall())
-		var kind := "BtnBuild"
-		if k in ["wall", "tower", "barracks"]:
-			kind = "BtnClose"
-		elif k in ["workshop", "sawmill", "mine", "farm", "storage"]:
-			kind = "BtnStock"
-		elif k in ["townhall"]:
-			kind = "BtnChat"
+		var can_buy: bool = world.can_afford(k) and not locked
+		var kind := "BtnGo" if can_buy else "BtnMenu"
 		var card_b := Button.new()
 		card_b.theme_type_variation = kind
 		card_b.custom_minimum_size = Vector2(0, 118)
@@ -519,9 +579,19 @@ func _show_build() -> void:
 			tt += " · Ратуша ур. %d" % need
 		elif locked:
 			tt += " · уже есть"
+		elif can_buy:
+			tt += " · МОЖНО СТРОИТЬ"
+		else:
+			tt += "\nНе хватает: " + _missing_text(info.cost)
 		lb.text = tt
-		if not world.can_afford(k) and not locked:
-			lb.modulate = Color(1, 0.65, 0.6)
+		if can_buy:
+			lb.add_theme_color_override("font_color", Color(0.75, 1.0, 0.7))
+			th.modulate = Color(1, 1, 1)
+			card_b.modulate = Color(1.0, 1.0, 1.0)
+		else:
+			lb.add_theme_color_override("font_color", Color(0.7, 0.66, 0.62))
+			th.modulate = Color(0.55, 0.55, 0.58)
+			card_b.modulate = Color(0.8, 0.78, 0.78)
 		hb.add_child(lb)
 		grid.add_child(card_b)
 
@@ -530,12 +600,26 @@ func _start_build(t: String) -> void:
 	_close_panel()
 	build_type = t
 	var info: Dictionary = G.BUILD[t]
+	build_rot = 0
 	var c := world.cell_of(cam.position)
-	world.ghost = {"type": t, "cell": c - Vector2i(int(info.size[0]) / 2, int(info.size[1]) / 2), "ok": false}
+	world.ghost = {"type": t, "cell": c - Vector2i(int(info.size[0]) / 2, int(info.size[1]) / 2), "ok": false, "rot": 0}
 	bottom_bar.visible = false
 	build_bar.visible = true
 	card.visible = false
 	build_label.text = "%s: %s. Коснитесь карты, чтобы выбрать место." % [info.name, _cost_text(info.cost)]
+
+
+func _rotate_build() -> void:
+	if world.ghost.is_empty():
+		return
+	var t: String = world.ghost.type
+	var old := world.rot_size(t, build_rot)
+	build_rot = (build_rot + 1) % 4
+	var nw := world.rot_size(t, build_rot)
+	var c: Vector2i = world.ghost.cell
+	world.ghost.cell = Vector2i(c.x + (old.x - nw.x) / 2, c.y + (old.y - nw.y) / 2)
+	world.ghost.rot = build_rot
+	_toast("Поворот: %d°" % (build_rot * 90))
 
 
 func _place_ghost() -> void:
@@ -545,7 +629,7 @@ func _place_ghost() -> void:
 	if not world.can_afford(t):
 		_toast("Не хватает ресурсов: " + _cost_text(G.BUILD[t].cost))
 		return
-	var b = world.place_building(t, world.ghost.cell)
+	var b = world.place_building(t, world.ghost.cell, false, build_rot)
 	if b == null:
 		_toast("Здесь строить нельзя (занято, вода, туман или нет горной породы)")
 	else:
