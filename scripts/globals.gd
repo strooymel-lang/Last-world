@@ -4,7 +4,7 @@ extends Node
 const TILE := 32
 const W := 120
 const H := 120
-const DAY_LEN := 240.0          # секунд реального времени на игровые сутки
+const DAY_LEN := 480.0          # секунд реального времени на игровые сутки
 const SAVE_PATH := "user://save_v1.json"
 const SET_PATH := "user://settings.json"
 
@@ -56,19 +56,21 @@ const OBJ := {
 	"cave": {"name": "Пещера", "res": "", "time": 8.0, "yield": 0, "solid": true, "amt": 1},
 }
 
-const BUILD_ORDER := ["house", "storage", "campfire", "farm", "well", "workshop", "sawmill", "mine", "barracks", "wall", "tower"]
+const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "farm", "well", "workshop", "sawmill", "mine", "wall", "tower", "barracks"]
+const HALL_UP := {2: {"cost": {"wood": 80, "stone": 50, "plank": 20}, "pop": 6, "time": 45.0}, 3: {"cost": {"wood": 150, "stone": 100, "iron": 15, "plank": 40}, "pop": 10, "time": 70.0}}
 const BUILD := {
-	"campfire": {"name": "Костёр", "desc": "Тепло, свет, готовка. Хранит до 60 каждого ресурса.", "cost": {"wood": 5, "stone": 3}, "time": 6.0, "size": [1, 1], "tex": "b_campfire", "solid": false},
-	"house": {"name": "Дом", "desc": "Тёплый сон для 2 жителей.", "cost": {"wood": 20, "stone": 6}, "time": 25.0, "size": [2, 2], "tex": "b_house", "solid": true},
+	"townhall": {"name": "Ратуша", "desc": "Центр посёлка: уровни развития, новые здания. Одна на посёлок.", "cost": {"wood": 60, "stone": 40, "iron": 4}, "time": 70.0, "size": [3, 3], "tex": "b_townhall", "solid": true},
+	"campfire": {"name": "Костёр", "desc": "Тепло, свет, готовка. Хранит до 60 каждого ресурса.", "cost": {"wood": 5, "stone": 3}, "time": 3.0, "size": [1, 1], "tex": "b_campfire", "solid": false},
+	"house": {"name": "Дом", "desc": "Тёплый сон для 2 жителей.", "cost": {"wood": 20, "stone": 6}, "time": 18.0, "size": [2, 2], "tex": "b_house", "solid": true},
 	"storage": {"name": "Склад", "desc": "Увеличивает запас каждого ресурса на 120.", "cost": {"wood": 30, "stone": 8}, "time": 30.0, "size": [3, 2], "tex": "b_storage", "solid": true},
 	"farm": {"name": "Ферма", "desc": "Зерно. Нужен фермер.", "cost": {"wood": 15, "stone": 2}, "time": 20.0, "size": [3, 2], "tex": "b_farm", "solid": false},
-	"well": {"name": "Колодец", "desc": "Питьевая вода в посёлке.", "cost": {"stone": 12, "wood": 6}, "time": 15.0, "size": [1, 1], "tex": "b_well", "solid": true},
+	"well": {"name": "Колодец", "desc": "Питьевая вода в посёлке.", "cost": {"stone": 12, "wood": 6}, "time": 12.0, "size": [1, 1], "tex": "b_well", "solid": true},
 	"workshop": {"name": "Мастерская", "desc": "Инструменты: топор, кирка, копьё.", "cost": {"wood": 25, "stone": 15, "iron": 3}, "time": 40.0, "size": [3, 2], "tex": "b_workshop", "solid": true},
-	"sawmill": {"name": "Лесопилка", "desc": "Распиливает брёвна на доски.", "cost": {"wood": 30, "stone": 6, "iron": 2}, "time": 35.0, "size": [3, 2], "tex": "b_sawmill", "solid": true},
-	"mine": {"name": "Шахта", "desc": "Камень, железо, уголь без истощения. Только на горной породе.", "cost": {"wood": 30, "stone": 10, "iron": 4}, "time": 45.0, "size": [2, 2], "tex": "b_mine", "solid": true},
-	"barracks": {"name": "Казарма", "desc": "Открывает профессию стражника.", "cost": {"wood": 40, "stone": 30, "iron": 6}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "solid": true},
-	"wall": {"name": "Стена", "desc": "Частокол. Преграда для зверей.", "cost": {"wood": 4, "stone": 2}, "time": 6.0, "size": [1, 1], "tex": "b_wall", "solid": true},
-	"tower": {"name": "Смотровая башня", "desc": "Открывает обзор, стреляет по хищникам.", "cost": {"wood": 25, "stone": 15, "iron": 2}, "time": 40.0, "size": [1, 1], "tex": "b_tower", "solid": true},
+	"sawmill": {"name": "Лесопилка", "desc": "Распиливает брёвна на доски.", "cost": {"wood": 30, "stone": 6, "iron": 2}, "time": 35.0, "size": [3, 2], "tex": "b_sawmill", "lvl": 2, "solid": true},
+	"mine": {"name": "Шахта", "desc": "Камень, железо, уголь без истощения. Только на горной породе.", "cost": {"wood": 30, "stone": 10, "iron": 4}, "time": 45.0, "size": [2, 2], "tex": "b_mine", "lvl": 2, "solid": true},
+	"barracks": {"name": "Казарма", "desc": "Открывает профессию стражника.", "cost": {"wood": 40, "stone": 30, "iron": 6}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "lvl": 3, "solid": true},
+	"wall": {"name": "Стена", "desc": "Частокол. Преграда для зверей.", "cost": {"wood": 4, "stone": 2}, "time": 4.0, "size": [1, 1], "tex": "b_wall", "solid": true},
+	"tower": {"name": "Смотровая башня", "desc": "Открывает обзор, стреляет по хищникам.", "cost": {"wood": 25, "stone": 15, "iron": 2}, "time": 40.0, "size": [1, 1], "tex": "b_tower", "lvl": 2, "solid": true},
 }
 
 const RECIPES := [
@@ -84,10 +86,18 @@ const STATION_NAME := {"sawmill": "лесопилка", "workshop": "масте�
 const NAMES_M := ["Артём", "Борис", "Глеб", "Дмитрий", "Егор", "Ждан", "Игорь", "Кирилл", "Лев", "Матвей", "Назар", "Олег", "Роман", "Семён", "Тимур", "Фёдор", "Яромир", "Захар", "Гордей", "Мирон"]
 const NAMES_F := ["Алиса", "Вера", "Дарина", "Ева", "Злата", "Ирина", "Лада", "Мира", "Нина", "Ольга", "Полина", "Руслана", "София", "Таисия", "Ульяна", "Фаина", "Яна", "Белла", "Варя", "Майя"]
 
-var settings := {"music": 0.6, "sfx": 0.8, "low_gfx": false}
+var settings := {"music": 0.6, "sfx": 0.8, "amb": 0.7, "low_gfx": false}
 var want_continue := false
 var _tex := {}
-var _music: AudioStreamPlayer
+const TRACKS := ["m_t1", "m_t2", "m_t3", "m_t4", "m_t5"]
+const SFX_VARIANTS := {"chop": 3, "mine": 3, "sword": 2}
+var _mus: Array = []
+var _mus_cur := -1
+var _mus_track := -1
+var _mus_t := 0.0
+var _mus_switch := 200.0
+var _mus_fade := 1.0
+var _mus_cache := {}
 var _sfx_players: Array = []
 var _sfx_cache := {}
 var _sfx_last := {}
@@ -96,21 +106,72 @@ var _sfx_last := {}
 func _ready() -> void:
 	load_settings()
 	Input.set_use_accumulated_input(false)
-	_music = AudioStreamPlayer.new()
-	add_child(_music)
-	var m = load("res://assets/m_theme.wav")
-	if m is AudioStreamWAV:
-		m.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		m.loop_begin = 0
-		m.loop_end = int(m.data.size() / 2)
-	_music.stream = m
-	for i in 6:
+	for i in 2:
+		var mp := AudioStreamPlayer.new()
+		mp.volume_db = -80.0
+		add_child(mp)
+		_mus.append(mp)
+	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_sfx_players.append(p)
 	apply_settings()
-	if m != null:
-		_music.play()
+	_start_track()
+
+
+func _get_track(idx: int) -> AudioStreamWAV:
+	if _mus_cache.has(idx):
+		return _mus_cache[idx]
+	var m = load("res://assets/%s.wav" % TRACKS[idx])
+	if m is AudioStreamWAV:
+		m.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		m.loop_begin = 0
+		m.loop_end = int(m.data.size() / 2)
+		_mus_cache[idx] = m
+		return m
+	return null
+
+
+func _start_track() -> void:
+	var idx := randi() % TRACKS.size()
+	while idx == _mus_track:
+		idx = randi() % TRACKS.size()
+	var st := _get_track(idx)
+	if st == null:
+		return
+	_mus_track = idx
+	_mus_cur = 0 if _mus_cur != 0 else 1
+	var p: AudioStreamPlayer = _mus[_mus_cur]
+	p.stream = st
+	p.volume_db = -80.0
+	p.play()
+	_mus_fade = 0.0
+	_mus_t = 0.0
+	_mus_switch = randf_range(150.0, 260.0)
+
+
+func _process(delta: float) -> void:
+	if _mus.is_empty() or _mus_cur < 0:
+		return
+	_mus_t += delta
+	if _mus_fade < 1.0:
+		_mus_fade = minf(1.0, _mus_fade + delta / 6.0)
+	elif _mus_t >= _mus_switch:
+		_start_track()
+	var base := float(settings.music) * 0.95
+	for i in 2:
+		var p: AudioStreamPlayer = _mus[i]
+		var k := 0.0
+		if i == _mus_cur:
+			k = sin(_mus_fade * PI * 0.5)
+		else:
+			k = cos(_mus_fade * PI * 0.5)
+			if _mus_fade >= 1.0 and p.playing:
+				p.stop()
+		if base <= 0.001 or k <= 0.001:
+			p.volume_db = -80.0
+		else:
+			p.volume_db = linear_to_db(base * k)
 
 
 func tex(name: String) -> Texture2D:
@@ -121,15 +182,21 @@ func tex(name: String) -> Texture2D:
 	return t
 
 
-func sfx(name: String, vol: float = 1.0) -> void:
+func sfx(name: String, vol: float = 1.0, pitch: float = 0.0, ambient: bool = false) -> void:
 	var now := Time.get_ticks_msec()
-	if _sfx_last.has(name) and now - int(_sfx_last[name]) < 90:
+	var key := name
+	if SFX_VARIANTS.has(name):
+		var n := randi_range(1, int(SFX_VARIANTS[name]))
+		if n > 1:
+			name = "%s%d" % [name, n]
+	if _sfx_last.has(key) and now - int(_sfx_last[key]) < 90:
 		return
-	_sfx_last[name] = now
+	_sfx_last[key] = now
 	if not _sfx_cache.has(name):
 		_sfx_cache[name] = load("res://assets/s_%s.wav" % name)
 	var st = _sfx_cache[name]
-	if st == null or float(settings.sfx) <= 0.001:
+	var level := float(settings.amb) if ambient else float(settings.sfx)
+	if st == null or level <= 0.001:
 		return
 	var chosen: AudioStreamPlayer = _sfx_players[0]
 	for p in _sfx_players:
@@ -137,16 +204,12 @@ func sfx(name: String, vol: float = 1.0) -> void:
 			chosen = p
 			break
 	chosen.stream = st
-	chosen.volume_db = linear_to_db(float(settings.sfx) * vol)
-	chosen.pitch_scale = randf_range(0.92, 1.08)
+	chosen.volume_db = linear_to_db(level * vol)
+	chosen.pitch_scale = pitch * randf_range(0.97, 1.03) if pitch > 0.0 else randf_range(0.93, 1.07)
 	chosen.play()
 
 
 func apply_settings() -> void:
-	if _music != null:
-		_music.volume_db = linear_to_db(maxf(0.0001, float(settings.music) * 0.55))
-		if float(settings.music) <= 0.001:
-			_music.volume_db = -80.0
 	Engine.max_fps = 30 if bool(settings.low_gfx) else 60
 
 
@@ -202,8 +265,19 @@ func build_settings_box(parent: Control) -> void:
 	s2.custom_minimum_size = Vector2(300, 36)
 	s2.value_changed.connect(func(v: float): settings.sfx = v; save_settings(); sfx("click"))
 	box.add_child(s2)
+	var l3 := Label.new()
+	l3.text = "Звуки окружающего мира"
+	box.add_child(l3)
+	var s3 := HSlider.new()
+	s3.min_value = 0.0
+	s3.max_value = 1.0
+	s3.step = 0.05
+	s3.value = float(settings.amb)
+	s3.custom_minimum_size = Vector2(300, 36)
+	s3.value_changed.connect(func(v: float): settings.amb = v; save_settings())
+	box.add_child(s3)
 	var cb := CheckButton.new()
-	cb.text = "Экономная графика (30 FPS, без освещения и дождя)"
+	cb.text = "Экономная графика (30 FPS, меньше эффектов)"
 	cb.button_pressed = bool(settings.low_gfx)
 	cb.toggled.connect(func(on: bool): settings.low_gfx = on; apply_settings(); save_settings())
 	box.add_child(cb)

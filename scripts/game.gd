@@ -13,6 +13,7 @@ var top_labels := {}
 var lbl_time: Label
 var lbl_pop: Label
 var btn_speed: Button
+var btn_chat: Button
 var toast_box: VBoxContainer
 var card: PanelContainer
 var card_box: VBoxContainer
@@ -20,7 +21,7 @@ var bottom_bar: PanelContainer
 var build_bar: PanelContainer
 var build_label: Label
 var fx_ctl: Control
-var rain_player: AudioStreamPlayer
+var ambient: Ambient
 
 var touches := {}
 var tap_info := {}
@@ -55,14 +56,9 @@ func _ready() -> void:
 	world.message.connect(_toast)
 	world.game_over.connect(_on_game_over)
 	_build_ui()
-	rain_player = AudioStreamPlayer.new()
-	add_child(rain_player)
-	var rs = load("res://assets/s_rain.wav")
-	if rs is AudioStreamWAV:
-		rs.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		rs.loop_begin = 0
-		rs.loop_end = int(rs.data.size() / 2)
-	rain_player.stream = rs
+	ambient = Ambient.new()
+	ambient.world = world
+	add_child(ambient)
 	for i in 140:
 		particles.append(Vector2(randf(), randf()))
 	get_tree().set_auto_accept_quit(false)
@@ -175,14 +171,14 @@ func _on_touch(ev: InputEvent) -> void:
 		elif touches.size() >= 2:
 			var d := _pinch_dist()
 			if pinch_d > 10.0 and d > 10.0:
-				var z := clampf(cam.zoom.x * d / pinch_d, 1.1, 3.6)
+				var z := clampf(cam.zoom.x * d / pinch_d, 0.55, 3.6)
 				cam.zoom = Vector2(z, z)
 			pinch_d = d
 	elif ev is InputEventMouseButton and ev.pressed:
 		if ev.button_index == MOUSE_BUTTON_WHEEL_UP:
-			cam.zoom = Vector2.ONE * clampf(cam.zoom.x * 1.1, 1.1, 3.6)
+			cam.zoom = Vector2.ONE * clampf(cam.zoom.x * 1.1, 0.55, 3.6)
 		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			cam.zoom = Vector2.ONE * clampf(cam.zoom.x / 1.1, 1.1, 3.6)
+			cam.zoom = Vector2.ONE * clampf(cam.zoom.x / 1.1, 0.55, 3.6)
 
 
 func _tap(sp: Vector2) -> void:
@@ -292,6 +288,9 @@ func _build_ui() -> void:
 	lbl_pop = Label.new()
 	lbl_pop.add_theme_font_size_override("font_size", 16)
 	hb.add_child(lbl_pop)
+	btn_chat = _btn("Чат", _show_chat, 84)
+	btn_chat.custom_minimum_size.y = 34
+	hb.add_child(btn_chat)
 	btn_speed = _btn("x1", _cycle_speed, 64)
 	btn_speed.custom_minimum_size.y = 34
 	hb.add_child(btn_speed)
@@ -329,7 +328,7 @@ func _build_ui() -> void:
 	build_label.add_theme_font_size_override("font_size", 17)
 	bh.add_child(build_label)
 	bh.add_child(_btn("Поставить", _place_ghost, 150))
-	bh.add_child(_btn("Готово", _end_build, 110))
+	bh.add_child(_btn("X", _end_build, 56))
 
 	# карточка выбранного объекта
 	card = PanelContainer.new()
@@ -396,6 +395,34 @@ func _open_panel(title: String, kind: String = "") -> VBoxContainer:
 	return content
 
 
+func _show_chat() -> void:
+	if panel_kind == "chat":
+		_close_panel()
+		return
+	var box := _open_panel("Чат посёлка", "chat")
+	world.chat_unread = 0
+	if world.chat_log.is_empty():
+		var e := Label.new()
+		e.text = "Пока тихо. Жители разговаривают, когда отдыхают рядом."
+		e.autowrap_mode = TextServer.AUTOWRAP_WORD
+		box.add_child(e)
+	var i := world.chat_log.size() - 1
+	while i >= 0:
+		var m: Dictionary = world.chat_log[i]
+		var h: float = float(m.h)
+		var l := Label.new()
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD
+		l.add_theme_font_size_override("font_size", 17)
+		var who: String = str(m.w)
+		if who == "":
+			l.text = "День %d, %02d:%02d · %s" % [int(m.d), int(h), int((h - int(h)) * 60.0), str(m.t)]
+			l.modulate = Color(0.85, 0.8, 0.55)
+		else:
+			l.text = "День %d, %02d:%02d · %s: %s" % [int(m.d), int(h), int((h - int(h)) * 60.0), who, str(m.t)]
+		box.add_child(l)
+		i -= 1
+
+
 func _show_menu() -> void:
 	if panel_kind == "menu":
 		_close_panel()
@@ -425,7 +452,16 @@ func _show_build() -> void:
 		if not world.can_afford(k):
 			tx.modulate = Color(1, 0.6, 0.55)
 		row.add_child(tx)
-		row.add_child(_btn("Выбрать", _start_build.bind(k), 130))
+		var need: int = int(info.get("lvl", 1))
+		var sel := _btn("Выбрать", _start_build.bind(k), 130)
+		if need > world.hall_level():
+			sel.disabled = true
+			tx.text += "\nНужна Ратуша ур. %d" % need
+			tx.modulate = Color(0.7, 0.7, 0.7)
+		elif k == "townhall" and world.has_hall():
+			sel.disabled = true
+			tx.text += "\nУже построена"
+		row.add_child(sel)
 		box.add_child(row)
 
 
@@ -649,19 +685,27 @@ func _show_card() -> void:
 	var body := Label.new()
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD
 	body.add_theme_font_size_override("font_size", 17)
-	card_box.add_child(title)
+	var trow := HBoxContainer.new()
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trow.add_child(title)
+	trow.add_child(_btn("X", func():
+		world.selected = {}
+		card.visible = false, 52))
+	card_box.add_child(trow)
 	card_box.add_child(body)
 	match str(s.kind):
 		"villager":
 			var v: Villager = s.ref
 			title.text = "%s — %s" % [v.vname, G.PROF_NAME[v.prof]]
-			body.text = "Здор. %d · Еда %d · Вода %d · Энергия %d · Тепло %d\n%s" % [int(v.hp), int(v.hunger), int(v.thirst), int(v.energy), int(v.warmth), v.act]
+			body.text = "%d л. · Здор. %d · Еда %d · Вода %d · Энергия %d · Тепло %d\nНавык: %.1f · Инструменты: %s\nЗадача: %s" % [v.age, int(v.hp), int(v.hunger), int(v.thirst),
+				int(v.energy), int(v.warmth), v.sk(v.prof), ", ".join(v.tools.keys()) if not v.tools.is_empty() else "нет", v.act]
 			card_box.add_child(_btn("Подробнее / профессия", _show_villager.bind(v)))
 		"animal":
 			var a: Animal = s.ref
 			var st: Dictionary = Animal.STATS[a.kind]
 			title.text = str(st.name)
-			body.text = "Здоровье %d/%d. %s" % [int(a.hp), int(a.maxhp), "Опасен!" if a.hostile() else "Добыча: мясо"]
+			body.text = "Здоровье %d/%d · Скорость %d · Урон %d\nНрав: %s\nСостояние: %s · Мясо: %d" % [int(a.hp), int(a.maxhp),
+				int(st.speed), int(st.dmg), str(st.aggr), a.state_text(), int(st.meat)]
 			card_box.add_child(_btn("Отправить на охоту", _order.bind("hunt")))
 		"building":
 			var b: Dictionary = s.ref
@@ -678,6 +722,18 @@ func _show_card() -> void:
 					if v2.home == b.id:
 						n += 1
 				txt += "\nЖильцов: %d/2" % n
+			if b.type == "townhall" and b.done:
+				txt += "\nУровень: %d" % int(b.lvl)
+				var nl: int = int(b.lvl) + 1
+				if float(b.up) > 0.0:
+					txt += "\nУлучшение: ещё %d с (нужен строитель)" % int(ceil(float(b.up)))
+				elif G.HALL_UP.has(nl):
+					var hu: Dictionary = G.HALL_UP[nl]
+					txt += "\nДо ур. %d: %s, жителей %d" % [nl, _cost_text(hu.cost), int(hu.pop)]
+					card_box.add_child(_btn("Улучшить Ратушу", func():
+						var r: String = world.start_hall_upgrade(b)
+						_toast(r if r != "" else "Улучшение началось")
+						_show_card()))
 			body.text = txt
 			card_box.add_child(_btn("Снести (вернёт половину)", _demolish.bind(b)))
 		"obj":
@@ -692,9 +748,6 @@ func _show_card() -> void:
 				body.text = "Запас: %d %s" % [int(o.amt), str(G.RES_NAME.get(oi.res, ""))]
 				if int(o.amt) > 0:
 					card_box.add_child(_btn("Добыть", _order.bind("gather")))
-	card_box.add_child(_btn("Закрыть", func():
-		world.selected = {}
-		card.visible = false))
 
 
 func _demolish(b: Dictionary) -> void:
@@ -732,9 +785,13 @@ func _order(kind: String) -> void:
 	if best == null:
 		_toast("Свободных жителей нет")
 		return
-	best.order = od
-	best.interrupt()
-	_toast("%s выполнит приказ" % best.vname)
+	if best.order.is_empty() and best.state != "hunt":
+		best.order = od
+		best.interrupt()
+		_toast("%s выполнит приказ" % best.vname)
+	else:
+		best.order_q.append(od)
+		_toast("%s: приказ в очереди (%d)" % [best.vname, best.order_q.size()])
 	world.selected = {}
 	card.visible = false
 
@@ -758,12 +815,6 @@ func _process(delta: float) -> void:
 		elif sk == "villager" and not world.selected.ref.alive:
 			world.selected = {}
 			card.visible = false
-	var rainy := (world.weather == "rain" or world.weather == "storm") and not bool(G.settings.low_gfx)
-	if rainy and not rain_player.playing and float(G.settings.sfx) > 0.01:
-		rain_player.volume_db = linear_to_db(float(G.settings.sfx) * 0.35)
-		rain_player.play()
-	elif not rainy and rain_player.playing:
-		rain_player.stop()
 	if world.weather == "storm" and randf() < delta * 0.15:
 		flash = 0.6
 	flash = maxf(0.0, flash - delta * 1.5)
@@ -792,8 +843,16 @@ func _update_hud() -> void:
 			n = world.get_stock(k)
 		(top_labels[k] as Label).text = str(n)
 	var h := world.hour()
-	lbl_time.text = "День %d · %02d:%02d · %s · %d°C · %s   " % [world.day_num(), int(h), int((h - int(h)) * 60.0),
+	var phase := "Ночь"
+	if h >= 5.0 and h < 11.0:
+		phase = "Утро"
+	elif h >= 11.0 and h < 17.0:
+		phase = "День"
+	elif h >= 17.0 and h < 22.0:
+		phase = "Вечер"
+	lbl_time.text = "День %d · %02d:%02d %s · %s · %d°C · %s   " % [world.day_num(), int(h), int((h - int(h)) * 60.0), phase,
 		World.SEASON_NAME[world.season()], int(round(world.ambient_temp())), World.WEATHER_NAME[world.weather]]
+	btn_chat.text = "Чат (%d)" % mini(world.chat_unread, 99) if world.chat_unread > 0 else "Чат"
 	lbl_pop.text = "Жителей: %d  " % world.villagers.size()
 	if build_type != "" and not world.ghost.is_empty():
 		var ok: bool = bool(world.ghost.get("ok", false))

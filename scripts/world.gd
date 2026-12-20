@@ -27,9 +27,10 @@ const WEATHER_NAME := {"clear": "Ясно", "cloudy": "Облачно", "rain": 
 const SEASON_NAME := ["Весна", "Лето", "Осень", "Зима"]
 const SEASON_BASE := [11.0, 21.0, 8.0, -9.0]
 const WEATHER_TEMP := {"clear": 0.0, "cloudy": -1.5, "rain": -4.0, "storm": -6.0, "snow": -3.0}
-const DAY_KEYS := [[0.0, Color(0.20, 0.25, 0.42)], [5.0, Color(0.24, 0.28, 0.45)], [6.5, Color(0.85, 0.62, 0.55)],
-	[8.0, Color(1.0, 0.95, 0.9)], [12.0, Color(1, 1, 1)], [17.0, Color(1.0, 0.93, 0.85)], [19.0, Color(0.9, 0.55, 0.45)],
-	[21.0, Color(0.35, 0.32, 0.5)], [24.0, Color(0.20, 0.25, 0.42)]]
+const DAY_KEYS := [[0.0, Color(0.27, 0.32, 0.52)], [4.5, Color(0.28, 0.33, 0.53)], [5.5, Color(0.50, 0.45, 0.62)],
+	[6.5, Color(0.95, 0.68, 0.55)], [8.0, Color(1.0, 0.96, 0.9)], [10.0, Color(1, 1, 1)], [16.0, Color(1, 1, 1)],
+	[18.0, Color(1.0, 0.9, 0.78)], [19.5, Color(0.98, 0.62, 0.42)], [20.5, Color(0.75, 0.48, 0.55)],
+	[22.0, Color(0.40, 0.38, 0.58)], [24.0, Color(0.27, 0.32, 0.52)]]
 
 var seed_val := 0
 var tiles := PackedByteArray()
@@ -59,6 +60,9 @@ var poi: Array = []
 var lights := {}
 var fxs: Array = []
 var shots: Array = []
+var stumps: Array = []
+var avoid := {}
+var falls: Array = []
 var speed := 1.0
 var anim_t := 0.0
 var camera: Camera2D
@@ -100,7 +104,7 @@ func season() -> int:
 
 func is_night() -> bool:
 	var h := hour()
-	return h >= 21.5 or h < 5.5
+	return h >= 22.0 or h < 5.0
 
 
 func ambient_temp() -> float:
@@ -135,6 +139,97 @@ func is_shallow_px(p: Vector2) -> bool:
 
 func msg(t: String) -> void:
 	message.emit(t)
+	add_chat("", t)
+
+
+var chat_log: Array = []
+var chat_unread := 0
+
+const QUARRELS := [["Ты опять ничего не делаешь!", "А ты сам-то много наработал?"], ["Это мой инструмент!", "Не жадничай, он общий"],
+	["Опять болтаешь, а работа стоит!", "Отстань, я устал"], ["Ты занял моё место у костра!", "Тут всем хватит"],
+	["Кто съел мои ягоды?!", "Не я, честное слово"]]
+
+
+func add_chat(who: String, text: String) -> void:
+	chat_log.append({"d": day_num(), "h": hour(), "w": who, "t": text})
+	if chat_log.size() > 80:
+		chat_log.pop_front()
+	chat_unread += 1
+
+
+func _topic_lines(v) -> Array:
+	var out: Array = ["Тяжёлые времена...", "Держимся, друг", "Что там, за горами?", "Мой дед говорил: мир ещё оживёт"]
+	match weather:
+		"rain":
+			out += ["Опять дождь...", "Промок до нитки", "После дождя грибы пойдут"]
+		"storm":
+			out += ["Гроза! Лучше не выходить", "Слышишь, как гремит?"]
+		"snow":
+			out += ["Снег пошёл, пора греться", "Холодает с каждым днём"]
+		"cloudy":
+			out += ["Небо хмурится"]
+		_:
+			out += ["Погода сегодня отличная", "Солнышко — красота"]
+	if is_night():
+		out += ["Ночью в лесу страшно", "Скоро рассвет?"]
+	elif hour() > 17.0:
+		out += ["Скоро стемнеет", "Пора заканчивать дела"]
+	if food_total() < 12:
+		out += ["Еды маловато, надо охотиться", "Живот урчит"]
+	else:
+		out += ["Запасов хватит надолго"]
+	if get_stock("wood") < 10:
+		out += ["Надо запасти больше дров"]
+	if nearest_hostile(v.pos, 420.0) != null:
+		out += ["Слышал вой волков?", "Звери рядом, держитесь вместе"]
+	match str(v.prof):
+		"builder":
+			out += ["Стройка идёт, нужны доски", "Хороший дом — крепкий дом"]
+		"hunter":
+			out += ["Видел свежие следы", "Мясо — залог зимы"]
+		"farmer":
+			out += ["Урожай будет хорошим", "Земля здесь плодородная"]
+		"miner":
+			out += ["Руды в горах много", "Кирка совсем затупилась"]
+		"fisher":
+			out += ["Рыба сегодня клюёт", "У воды всегда спокойно"]
+		"explorer":
+			out += ["За холмами что-то есть", "Руины хранят тайны"]
+		"gatherer":
+			out += ["Ягод в этом году много", "Грибы любят сырость"]
+	return out
+
+
+func _voice(v, angry: bool) -> void:
+	var nm := ""
+	if angry:
+		nm = "vf_angry" if v.female else "vm_angry"
+	else:
+		nm = ("vf%d" if v.female else "vm%d") % v.voice
+	sfx_at(v.pos, nm, float(v.vpitch))
+
+
+func start_chat(v, o) -> void:
+	var quarrel := rng.randf() < 0.1
+	var a_line := ""
+	var b_line := ""
+	if quarrel:
+		var q: Array = QUARRELS[rng.randi() % QUARRELS.size()]
+		a_line = str(q[0])
+		b_line = str(q[1])
+	else:
+		var l1: Array = _topic_lines(v)
+		var l2: Array = _topic_lines(o)
+		a_line = str(l1[rng.randi() % l1.size()])
+		b_line = str(l2[rng.randi() % l2.size()])
+	v.bubble(a_line, 4.0)
+	o.bubble(b_line, 4.0)
+	add_chat(v.vname, a_line)
+	add_chat(o.vname, b_line)
+	v.set_emote("angry" if quarrel else "talk", 3.5)
+	o.set_emote("angry" if quarrel else "talk", 3.5)
+	_voice(v, quarrel)
+	get_tree().create_timer(0.9).timeout.connect(func(): _voice(o, quarrel))
 
 
 func warn(t: String) -> void:
@@ -147,12 +242,12 @@ func fx_text(p: Vector2, t: String, c: Color) -> void:
 	fxs.append({"p": p + Vector2(0, -22), "t": 1.6, "txt": t, "c": c})
 
 
-func sfx_at(p: Vector2, name: String) -> void:
+func sfx_at(p: Vector2, name: String, pitch: float = 0.0) -> void:
 	if camera == null:
 		return
 	var d := camera.get_screen_center_position().distance_to(p)
-	if d < 520.0:
-		G.sfx(name, clampf(1.0 - d / 560.0, 0.15, 1.0))
+	if d < 900.0:
+		G.sfx(name, clampf(1.0 - d / 1000.0, 0.15, 1.0), pitch)
 
 
 func get_stock(r: String) -> int:
@@ -590,26 +685,60 @@ func _gen_caves() -> void:
 			break
 
 
+func _biome_ok(kind: String, t: int, d: float) -> bool:
+	match kind:
+		"wolf":
+			return d >= 24.0 and (t == G.T_DARK or t == G.T_GRASS)
+		"bear":
+			return d >= 32.0 and (t == G.T_DARK or t == G.T_STONE)
+		"boar":
+			return d >= 14.0 and (t == G.T_DARK or t == G.T_DIRT)
+		"fox":
+			return d >= 12.0 and (t == G.T_DARK or t == G.T_GRASS)
+		"sheep", "ram":
+			return d >= 9.0 and t == G.T_GRASS
+		"deer":
+			return d >= 11.0 and (t == G.T_DARK or t == G.T_GRASS)
+		_:
+			return d >= 11.0 and (t == G.T_GRASS or t == G.T_DARK)
+
+
+const ANIMAL_TARGET := {"deer": 24, "rabbit": 22, "fox": 9, "sheep": 14, "ram": 6, "boar": 9, "wolf": 11, "bear": 5}
+
+
 func _gen_animals() -> void:
-	var counts := {"deer": 28, "rabbit": 22, "wolf": 14, "bear": 5}
-	for kind in counts:
+	for kind in ANIMAL_TARGET:
 		var made := 0
 		var tries := 0
-		while made < int(counts[kind]) and tries < 1500:
+		while made < int(ANIMAL_TARGET[kind]) and tries < 2500:
 			tries += 1
 			var c := Vector2i(rng.randi_range(5, W - 6), rng.randi_range(5, H - 6))
 			var d := Vector2(c - spawn_cell).length()
 			var t := int(tiles[c.y * W + c.x])
 			if solid[c.y * W + c.x] == 1 or t <= G.T_SHALLOW:
 				continue
-			if kind == "wolf" and (d < 24.0 or t == G.T_SAND):
-				continue
-			if kind == "bear" and (d < 32.0 or (t != G.T_DARK and t != G.T_STONE)):
-				continue
-			if (kind == "deer" or kind == "rabbit") and d < 11.0:
+			if not _biome_ok(kind, t, d):
 				continue
 			spawn_animal(kind, center_of(c))
 			made += 1
+
+
+func _someone_near(p: Vector2) -> bool:
+	for v in villagers:
+		if v.alive and v.pos.distance_to(p) < 20.0:
+			return true
+	for a in animals:
+		if a.alive and a.pos.distance_to(p) < 20.0:
+			return true
+	return false
+
+
+func count_villagers_near(p: Vector2, r: float) -> int:
+	var n := 0
+	for v in villagers:
+		if v.alive and not v.inside and v.pos.distance_to(p) < r:
+			n += 1
+	return n
 
 
 func spawn_animal(kind: String, p: Vector2) -> Animal:
@@ -694,6 +823,9 @@ func add_villager(c: Vector2i, prof: String) -> Villager:
 	next_vid += 1
 	var fem := rng.randf() < 0.45
 	var names: Array = G.NAMES_F if fem else G.NAMES_M
+	v.female = fem
+	v.voice = rng.randi_range(1, 3)
+	v.vpitch = rng.randf_range(0.88, 1.15)
 	v.vname = str(names[rng.randi() % names.size()])
 	v.age = rng.randi_range(17, 52)
 	v.hair = rng.randi() % 3
@@ -746,6 +878,12 @@ func deplete_obj(o: Dictionary) -> void:
 	if o.t == "bush" or o.t == "mush":
 		o.rg = 0.0
 	else:
+		if o.t == "tree" or o.t == "dead":
+			var fp := Vector2(int(o.x) * T + T * 0.5, int(o.y) * T + 30)
+			falls.append({"p": fp, "v": int(o.v), "t": 0.0, "dead": o.t == "dead"})
+			sfx_at(fp, "treefall")
+			if o.t == "tree":
+				stumps.append({"x": int(o.x), "y": int(o.y), "v": int(o.v), "t": 0.0})
 		remove_obj(Vector2i(o.x, o.y))
 
 
@@ -775,6 +913,8 @@ func find_resource(res: String, pos: Vector2, vid: int, maxd: int = 45) -> Varia
 			if G.OBJ[o.t].res != res:
 				continue
 			if claimed.has(i) and claimed[i] != vid:
+				continue
+			if float(avoid.get(i, 0.0)) > time_s:
 				continue
 			var d := float((x - pc.x) * (x - pc.x) + (y - pc.y) * (y - pc.y))
 			if d < bd:
@@ -869,15 +1009,52 @@ func can_afford(t: String) -> bool:
 	return true
 
 
+func hall_level() -> int:
+	for b in buildings.values():
+		if b.type == "townhall" and b.done:
+			return int(b.get("lvl", 1))
+	return 1
+
+
+func has_hall() -> bool:
+	for b in buildings.values():
+		if b.type == "townhall":
+			return true
+	return false
+
+
+func start_hall_upgrade(b: Dictionary) -> String:
+	var nl := int(b.get("lvl", 1)) + 1
+	if not G.HALL_UP.has(nl):
+		return "Достигнут максимальный уровень"
+	if float(b.get("up", 0.0)) > 0.0:
+		return "Улучшение уже идёт"
+	var info: Dictionary = G.HALL_UP[nl]
+	if villagers.size() < int(info.pop):
+		return "Нужно жителей: %d" % int(info.pop)
+	for k in info.cost:
+		if get_stock(str(k)) < int(info.cost[k]):
+			return "Не хватает ресурсов"
+	for k in info.cost:
+		take_stock(str(k), int(info.cost[k]))
+	b.up = float(info.time)
+	msg("Ратуша: началось улучшение до уровня %d" % nl)
+	return ""
+
+
 func place_building(t: String, c: Vector2i, free: bool = false) -> Variant:
 	if not free:
+		if int(G.BUILD[t].get("lvl", 1)) > hall_level():
+			return null
+		if t == "townhall" and has_hall():
+			return null
 		if not can_place(t, c) or not can_afford(t):
 			return null
 		for k in G.BUILD[t].cost:
 			take_stock(str(k), int(G.BUILD[t].cost[k]))
 	var info: Dictionary = G.BUILD[t]
 	var b := {"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": int(info.size[0]), "sy": int(info.size[1]),
-		"prog": 0.0, "done": false, "time": float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0}
+		"prog": 0.0, "done": false, "time": float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0}
 	next_bid += 1
 	buildings[b.id] = b
 	for fc in footprint_cells(b):
@@ -1172,7 +1349,7 @@ func hurt_villager(v, dmg: float, src: String) -> void:
 	v.hp -= dmg
 	v.death_cause = "нападения (%s)" % src
 	fx_text(v.pos, "-%d" % int(dmg), Color(1, 0.4, 0.35))
-	sfx_at(v.pos, "chop")
+	sfx_at(v.pos, "hurt_f" if v.female else "hurt_m")
 	if v.state != "hunt":
 		v.interrupt()
 
@@ -1181,7 +1358,8 @@ func hit_animal(a, dmg: float, by) -> void:
 	var was: bool = a.alive
 	a.hurt(dmg, by)
 	fx_text(a.pos, str(int(dmg)), Color(1, 0.85, 0.4))
-	sfx_at(a.pos, "chop")
+	sfx_at(a.pos, "hit")
+	sfx_at(a.pos, str(Animal.STATS[a.kind].snd))
 	if was and not a.alive and by != null:
 		var meat: int = int(Animal.STATS[a.kind].meat)
 		by.carry["meat"] = int(by.carry.get("meat", 0)) + meat
@@ -1244,6 +1422,20 @@ func _sim(dt: float) -> void:
 		a.tick(dt)
 		if not a.alive:
 			animals.erase(a)
+	# ратуша: улучшение идёт, пока в посёлке есть строитель
+	for hb in buildings.values():
+		if hb.type == "townhall" and float(hb.get("up", 0.0)) > 0.0:
+			var has_builder := false
+			for vv in villagers:
+				if vv.alive and vv.prof == "builder":
+					has_builder = true
+					break
+			if has_builder:
+				hb.up = float(hb.up) - dt
+				if float(hb.up) <= 0.0:
+					hb.up = 0.0
+					hb.lvl = int(hb.lvl) + 1
+					msg("Ратуша достигла уровня %d! Открыты новые здания." % int(hb.lvl))
 	# башни
 	for b in buildings.values():
 		if b.done and b.type == "tower":
@@ -1292,6 +1484,14 @@ func _sim(dt: float) -> void:
 
 
 func _regrow(dt: float) -> void:
+	for st in stumps.duplicate():
+		st.t = float(st.t) + dt
+		if float(st.t) >= 60.0:
+			if _cell_free(int(st.x), int(st.y)) and not _someone_near(center_of(Vector2i(int(st.x), int(st.y)))):
+				_put(int(st.x), int(st.y), "tree", int(st.v))
+				stumps.erase(st)
+			elif float(st.t) >= 120.0:
+				stumps.erase(st)
 	for o in objs:
 		if o != null and (o.t == "bush" or o.t == "mush"):
 			var mx: int = int(G.OBJ[o.t].amt)
@@ -1397,26 +1597,23 @@ func _events(dt: float) -> void:
 
 
 func _respawn_animals() -> void:
-	var deer := 0
-	var wolves := 0
+	var have := {}
 	for a in animals:
-		if a.kind == "deer" or a.kind == "rabbit":
-			deer += 1
-		elif a.kind == "wolf":
-			wolves += 1
-	for k in 40:
-		if deer >= 26 and wolves >= 9:
-			break
-		var c := Vector2i(rng.randi_range(5, W - 6), rng.randi_range(5, H - 6))
-		var i := c.y * W + c.x
-		if revealed[i] == 1 or solid[i] == 1 or tiles[i] <= G.T_SHALLOW:
+		if a.alive:
+			have[a.kind] = int(have.get(a.kind, 0)) + 1
+	for kind in ANIMAL_TARGET:
+		var want := int(ANIMAL_TARGET[kind])
+		if int(have.get(kind, 0)) >= int(want * 0.7):
 			continue
-		if deer < 26:
-			spawn_animal("deer" if rng.randf() < 0.6 else "rabbit", center_of(c))
-			deer += 1
-		elif wolves < 9:
-			spawn_animal("wolf", center_of(c))
-			wolves += 1
+		for k in 30:
+			var c := Vector2i(rng.randi_range(5, W - 6), rng.randi_range(5, H - 6))
+			var i := c.y * W + c.x
+			if revealed[i] == 1 or solid[i] == 1 or tiles[i] <= G.T_SHALLOW:
+				continue
+			if not _biome_ok(kind, int(tiles[i]), Vector2(c - spawn_cell).length()):
+				continue
+			spawn_animal(kind, center_of(c))
+			break
 
 
 func _update_visuals(delta: float) -> void:
@@ -1427,6 +1624,9 @@ func _update_visuals(delta: float) -> void:
 	for s in shots:
 		s.t = float(s.t) - delta
 	shots = shots.filter(func(s): return float(s.t) > 0.0)
+	for fl in falls:
+		fl.t = float(fl.t) + delta
+	falls = falls.filter(func(fl): return float(fl.t) < 1.4)
 	# день и ночь
 	var h := hour()
 	var col := Color(1, 1, 1)
@@ -1533,6 +1733,7 @@ func _draw() -> void:
 		var br := int(b.y) + int(b.sy) - 1
 		if br >= y0 and br <= y1 and int(b.x) <= x1 + 2 and int(b.x) + int(b.sx) >= x0 - 2:
 			buckets[br - y0].append([float(int(b.y) + int(b.sy)) * T - 1.0, 2, b])
+	_draw_stumps(x0, x1, y0, y1)
 	for ry in range(y0, y1 + 1):
 		var bk: Array = buckets[ry - y0]
 		for x in range(x0, x1 + 1):
@@ -1554,6 +1755,7 @@ func _draw() -> void:
 						_draw_building(it[2])
 					3:
 						_draw_obj(it[2])
+	_draw_falls()
 	# --- туман войны
 	var fog := Color(0.015, 0.02, 0.03, 1.0)
 	for y in range(y0, y1 + 1):
@@ -1574,6 +1776,50 @@ func _draw() -> void:
 				if n > 0:
 					draw_rect(Rect2(x * T, y * T, T, T), Color(0.015, 0.02, 0.03, 0.2 * n))
 	_draw_overlay()
+
+
+func _tree_tex(v: int) -> Array:
+	if v < 3:
+		return [G.tex("o_pine"), 40, 64, v]
+	return [G.tex("o_oak"), 48, 64, v - 3]
+
+
+func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
+	for st in stumps:
+		var sx := int(st.x)
+		var sy := int(st.y)
+		if sx < x0 or sx > x1 or sy < y0 or sy > y1 or revealed[sy * W + sx] == 0:
+			continue
+		var bc := Vector2(sx * T + T * 0.5, sy * T + 30)
+		var tt := float(st.t)
+		draw_rect(Rect2(bc + Vector2(-5, -5), Vector2(10, 5)), Color(0.36, 0.24, 0.14))
+		draw_rect(Rect2(bc + Vector2(-5, -6), Vector2(10, 2)), Color(0.55, 0.4, 0.25))
+		if tt > 15.0:
+			var sc := clampf(0.18 + (tt - 15.0) / 45.0 * 0.82, 0.18, 0.95)
+			var ti := _tree_tex(int(st.v))
+			var fw: int = int(ti[1])
+			var fh: int = int(ti[2])
+			draw_texture_rect_region(ti[0], Rect2(bc + Vector2(-fw * sc * 0.5, -fh * sc), Vector2(fw * sc, fh * sc)), Rect2(int(ti[3]) * fw, 0, fw, fh))
+
+
+func _draw_falls() -> void:
+	for fl in falls:
+		var tt := float(fl.t)
+		var ang := 0.0
+		var al := 1.0
+		var dirn := 1.0 if int(fl.v) % 2 == 0 else -1.0
+		if tt < 0.9:
+			var k := tt / 0.9
+			ang = dirn * k * k * 1.45
+		else:
+			ang = dirn * 1.45
+			al = clampf(1.0 - (tt - 0.9) / 0.5, 0.0, 1.0)
+		var ti := _tree_tex(int(fl.v))
+		var fw: int = int(ti[1])
+		var fh: int = int(ti[2])
+		draw_set_transform(fl.p, ang, Vector2.ONE)
+		draw_texture_rect_region(ti[0], Rect2(Vector2(-fw * 0.5, -fh), Vector2(fw, fh)), Rect2(int(ti[3]) * fw, 0, fw, fh), Color(1, 1, 1, al))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_obj(o: Dictionary) -> void:
@@ -1625,6 +1871,7 @@ func _draw_villager(v: Villager) -> void:
 		draw_arc(v.pos + Vector2(0, -6), 12.0, 0.0, TAU, 18, Color(1, 0.9, 0.3), 2.0)
 		draw_string_outline(font, v.pos + Vector2(-24, -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 		draw_string(font, v.pos + Vector2(-24, -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1))
+	_draw_emote(v)
 	if v.say_t > 0.0 and v.say != "":
 		var sz := font.get_string_size(v.say, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
 		var bp := v.pos + Vector2(-sz.x * 0.5, -40)
@@ -1633,6 +1880,49 @@ func _draw_villager(v: Villager) -> void:
 	if v.hp < 60.0:
 		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16, 2)), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16.0 * v.hp / 100.0, 2)), Color(0.85, 0.2, 0.2))
+
+
+func _draw_emote(v: Villager) -> void:
+	if v.emote == "" or v.emote_t <= 0.0 or v.state == "sleep":
+		return
+	var al := clampf(v.emote_t, 0.0, 0.5) * 2.0
+	var c := v.pos + Vector2(10, -33 + sin(anim_t * 3.0) * 1.2)
+	var wh := Color(1, 1, 1, 0.92 * al)
+	draw_circle(c, 8.0, wh)
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-5, 5), c + Vector2(-3, 11), c + Vector2(1, 6)]), wh)
+	var dk := Color(0.15, 0.12, 0.1, al)
+	match v.emote:
+		"happy":
+			draw_arc(c + Vector2(0, 0), 4.0, 0.3, PI - 0.3, 8, Color(0.9, 0.55, 0.05, al), 2.0)
+			draw_circle(c + Vector2(-3, -3), 1.0, dk)
+			draw_circle(c + Vector2(3, -3), 1.0, dk)
+		"angry":
+			var rd := Color(0.85, 0.15, 0.1, al)
+			draw_line(c + Vector2(-5, -4), c + Vector2(-1, -2), rd, 2.0)
+			draw_line(c + Vector2(5, -4), c + Vector2(1, -2), rd, 2.0)
+			draw_line(c + Vector2(-3, 3), c + Vector2(3, 3), rd, 2.0)
+		"hurt":
+			var bl := Color(0.2, 0.4, 0.85, al)
+			draw_arc(c + Vector2(0, 5), 3.5, PI + 0.4, TAU - 0.4, 8, bl, 2.0)
+			draw_circle(c + Vector2(-3, -2), 1.0, dk)
+			draw_circle(c + Vector2(3, -2), 1.0, dk)
+		"hungry":
+			var og := Color(0.9, 0.5, 0.1, al)
+			draw_circle(c + Vector2(-4, 0), 1.4, og)
+			draw_circle(c + Vector2(0, 0), 1.4, og)
+			draw_circle(c + Vector2(4, 0), 1.4, og)
+		"cold":
+			var cb := Color(0.3, 0.6, 0.95, al)
+			draw_line(c + Vector2(-4, 0), c + Vector2(4, 0), cb, 1.5)
+			draw_line(c + Vector2(-3, -3), c + Vector2(3, 3), cb, 1.5)
+			draw_line(c + Vector2(-3, 3), c + Vector2(3, -3), cb, 1.5)
+		"tired":
+			draw_string(font, c + Vector2(-3, 4), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.3, 0.3, 0.6, al))
+		_:
+			var gr := Color(0.4, 0.4, 0.45, al)
+			draw_circle(c + Vector2(-3.5, 0), 1.2, gr)
+			draw_circle(c + Vector2(0, 0), 1.2, gr)
+			draw_circle(c + Vector2(3.5, 0), 1.2, gr)
 
 
 func _draw_animal(a: Animal) -> void:
@@ -1686,8 +1976,13 @@ func _draw_building(b: Dictionary) -> void:
 		if b.type == "campfire":
 			fr = int(anim_t * 8.0 + int(b.id)) % 3
 		_spr(tex, Rect2(fr * fw, 0, fw, fh), Vector2(bx, by))
-		if b.type == "farm":
-			pass
+		if b.type == "campfire":
+			var fbase := Vector2(bx, by - 12)
+			draw_circle(fbase, 26.0 + sin(anim_t * 7.0 + int(b.id)) * 2.0, Color(1.0, 0.6, 0.2, 0.07 + 0.2 * night_f * 0.3))
+			for k in 5:
+				var ph := fmod(anim_t * 0.8 + float(k) * 0.2 + float(int(b.id)) * 0.37, 1.0)
+				var sp := fbase + Vector2(sin(ph * 9.0 + float(k) * 2.0) * 7.0, -8.0 - ph * 30.0)
+				draw_circle(sp, 1.3 - ph * 0.6, Color(1.0, 0.75 - ph * 0.3, 0.2, 1.0 - ph))
 	else:
 		var p := float(b.prog)
 		var shown := maxf(2.0, fh * p)
@@ -1700,6 +1995,8 @@ func _draw_building(b: Dictionary) -> void:
 		draw_texture_rect(sc, Rect2(bc + Vector2(-sw * 0.5, -sh), Vector2(sw, sh)), false, Color(1, 1, 1, 0.8))
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32, 4)), Color(0, 0, 0, 0.75))
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32.0 * p, 4)), Color(0.95, 0.75, 0.25))
+		draw_string_outline(font, bc + Vector2(-16, 16), "ещё %d с" % int(ceil(float(b.time) * (1.0 - p))), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
+		draw_string(font, bc + Vector2(-16, 16), "ещё %d с" % int(ceil(float(b.time) * (1.0 - p))), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.7))
 	if selected.get("kind", "") == "building" and selected.ref == b:
 		draw_rect(Rect2(int(b.x) * T, int(b.y) * T, int(b.sx) * T, int(b.sy) * T), Color(1, 0.9, 0.3), false, 2.0)
 
@@ -1811,10 +2108,10 @@ func to_dict() -> Dictionary:
 	var al: Array = []
 	for a in animals:
 		al.append(a.to_dict())
-	return {"ver": 1, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
+	return {"ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
-		"event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count}
+		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count}
 
 
 func load_dict(d: Dictionary) -> bool:
@@ -1848,12 +2145,15 @@ func load_dict(d: Dictionary) -> bool:
 	for bd in d.b:
 		var b := {"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
-			"tender": 0, "users": 0, "cd": 0.0}
+			"tender": 0, "users": 0, "cd": 0.0, "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0))}
 		buildings[b.id] = b
 		for fc in footprint_cells(b):
 			bgrid[fc.y * W + fc.x] = b.id
 			if bool(G.BUILD[b.type].solid):
 				solid[fc.y * W + fc.x] = 1
+	stumps = []
+	for se in d.get("stumps", []):
+		stumps.append({"x": int(se[0]), "y": int(se[1]), "v": int(se[2]), "t": float(se[3])})
 	craft_queue = []
 	for q in d.craft:
 		craft_queue.append({"id": str(q.id), "left": float(q.left), "name": str(q.name)})

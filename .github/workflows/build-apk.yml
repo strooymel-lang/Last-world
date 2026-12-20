@@ -62,9 +62,12 @@ jobs:
       - name: Import and export APK
         run: |
           mkdir -p build
-          godot --headless --path . --import || true
-          godot --headless --path . --export-debug "Android" build/LastWorld.apk
+          sed -i "s/^version\/code=.*/version\/code=${GITHUB_RUN_NUMBER}/" export_presets.cfg
+          sed -i "s/^version\/name=.*/version\/name=\"0.2.${GITHUB_RUN_NUMBER}\"/" export_presets.cfg
+          godot --headless --path . --import 2>&1 | tee build/import.log || true
+          godot --headless --path . --export-debug "Android" build/LastWorld.apk 2>&1 | tee build/export.log
           ls -la build
+          if grep -E "SCRIPT ERROR|Parse Error" build/import.log build/export.log; then echo "::warning::В скриптах есть ошибки"; fi
 
       - uses: actions/upload-artifact@v4
         with:

@@ -514,6 +514,14 @@ def make_buildings():
     rect(img, 10, 52, 22, 66, STONE[1])
     rect(img, 12, 54, 20, 58, C('#c85a1a'))
     save(outline(img), "b_workshop")
+    # ратуша: большое здание с колокольней и флагом
+    img = cottage(96, 104, PLASTER, REDROOF, 860, wins=3, wallh=40, roofh=26, chimney=False, timber=True)
+    rect(img, 44, 2, 45, 22, WOOD[1])
+    fill_poly(img, [(46, 3), (58, 7), (46, 11)], lambda x, y: C('#b02830'))
+    shaded_rect(img, 38, 18, 53, 34, STONE, random.Random(861), brick=True)
+    rect(img, 43, 22, 48, 30, C('#2a2420'))
+    rect(img, 45, 25, 46, 28, C('#e0b840'))
+    save(outline(img), "b_townhall")
     # казарма
     img = cottage(96, 72, STONE, SHINGLE, 840, wins=2, wallh=28, roofh=20, brick=True, timber=False, chimney=False)
     for bx in (14, 76):
@@ -776,6 +784,59 @@ def animal_frame(kind, f):
         rect(img, 32, 10, 32, 10, C('#e8d040'))
         rect(img, 29, 6, 30, 7, body[1]); rect(img, 33, 6, 34, 7, body[1])
         return outline(img)
+    if kind == "boar":
+        img = new(32, 22)
+        step = [0, 2, 0, -2][f]
+        shadow(img, 15, 19, 11, 2, 70)
+        body = [C('#1e1612'), C('#3a2a20'), C('#5a4232'), C('#7a5e48')]
+        for lx in (8, 11, 20, 23):
+            off = step if lx in (8, 20) else -step
+            rect(img, lx, 13, lx + 1, 18 + (1 if off > 0 else 0), body[0])
+        blob(img, 15, 11, 10, 6, body, rng)
+        blob(img, 25, 11, 4.5, 4, body, rng)
+        rect(img, 28, 11, 30, 13, C('#8a6a5a'))
+        line(img, (27, 14), (29, 12), C('#e8e0c0'), 1)
+        rect(img, 26, 9, 26, 9, C('#d8c040'))
+        fill_poly(img, [(23, 7), (24, 4), (26, 7)], lambda x, y: body[1])
+        line(img, (5, 8), (3, 6), body[1], 1)
+        for x in range(8, 22, 2):
+            rect(img, x, 5, x, 6, body[0])
+        return outline(img)
+    if kind == "fox":
+        img = new(28, 16)
+        step = [0, 2, 0, -2][f]
+        shadow(img, 13, 14, 9, 2, 60)
+        body = [C('#6a2a0c'), C('#a84a14'), C('#d8681c'), C('#f08a34')]
+        for lx in (7, 9, 16, 18):
+            off = step if lx in (7, 16) else -step
+            rect(img, lx, 9, lx, 13 + (1 if off > 0 else 0), C('#2a1208'))
+        blob(img, 12, 8, 7, 3.6, body, rng)
+        blob(img, 20, 6, 3.2, 2.8, body, rng)
+        fill_poly(img, [(19, 4), (20, 0), (22, 4)], lambda x, y: body[1])
+        rect(img, 23, 7, 25, 8, C('#2a1208'))
+        rect(img, 21, 5, 21, 5, C('#101010'))
+        rect(img, 15, 9, 20, 10, C('#f4ece0'))
+        blob(img, 4, 8, 4, 2.4, body, rng)
+        rect(img, 0, 8, 2, 9, C('#f4ece0'))
+        return outline(img)
+    if kind == "sheep" or kind == "ram":
+        big = kind == "ram"
+        img = new(28 if big else 24, 22 if big else 20)
+        step = [0, 2, 0, -2][f]
+        wool = [C('#8e8a80'), C('#b4b0a4'), C('#d0ccc0'), C('#ece8dc')] if big else [C('#a8a8a0'), C('#cfcfc6'), C('#e8e8e0'), C('#fafaf4')]
+        cx = 13 if big else 12
+        shadow(img, cx, 20 if big else 18, 9, 2, 60)
+        for lx in (cx - 5, cx - 3, cx + 3, cx + 5):
+            off = step if lx in (cx - 5, cx + 3) else -step
+            rect(img, lx, 14 if big else 13, lx, (19 if big else 17) + (1 if off > 0 else 0), C('#2a2420'))
+        blob(img, cx, 12 if big else 10, 8.5 if big else 7.5, 6 if big else 5.5, wool, rng, noise=0.3)
+        head = [C('#201a16'), C('#3a302a'), C('#524438'), C('#6a5848')]
+        blob(img, cx + 8, 11 if big else 9, 3.6 if big else 3, 3.2 if big else 2.8, head, rng)
+        rect(img, cx + 9, 10 if big else 8, cx + 9, 10 if big else 8, C('#f0f0e0'))
+        if big:
+            for (x0, y0, x1, y1) in ((cx + 6, 8, cx + 4, 6), (cx + 4, 6, cx + 5, 4), (cx + 9, 8, cx + 11, 6), (cx + 11, 6, cx + 10, 4)):
+                line(img, (x0, y0), (x1, y1), C('#cdbf9f'), 1)
+        return outline(img)
     img = new(16, 12)
     hop = [0, -2, -1, 0][f]
     body = [C('#3a3028'), C('#6a5a48'), C('#8a7a64'), C('#b0a088')]
@@ -788,7 +849,7 @@ def animal_frame(kind, f):
 
 
 def make_animals():
-    for k in ("deer", "wolf", "bear", "rabbit"):
+    for k in ("deer", "wolf", "bear", "rabbit", "boar", "fox", "sheep", "ram"):
         save(strip([animal_frame(k, f) for f in range(4)]), "a_" + k)
 
 
@@ -993,6 +1054,11 @@ def make_sounds():
 
 
 if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1:
+        for fn in sys.argv[1:]:
+            globals()[fn]()
+        raise SystemExit
     make_terrain(); make_trees(); make_rocks(); make_plants(); make_ruins()
-    make_buildings(); make_chars(); make_animals(); make_icons(); make_misc(); make_sounds()
+    make_buildings(); make_chars(); make_animals(); make_icons(); make_misc()
     print("assets:", len(os.listdir(OUT)))

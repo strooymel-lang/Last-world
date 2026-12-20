@@ -10,6 +10,9 @@ const WANT_TOOLS := {"miner": ["axe", "pickaxe"], "hunter": ["spear"], "guard": 
 
 var id := 0
 var vname := ""
+var female := false
+var voice := 1
+var vpitch := 1.0
 var age := 25
 var hp := 100.0
 var hunger := 90.0
@@ -33,6 +36,11 @@ var tools := {}
 var home := 0
 var inside := false
 var order := {}
+var order_q: Array = []
+var emote := ""
+var emote_t := 0.0
+var mood_cd := 20.0
+var stuck_t := 0.0
 var w
 var say := ""
 var say_t := 0.0
@@ -70,6 +78,30 @@ func carry_total() -> int:
 	return n
 
 
+func set_emote(e: String, secs: float = 3.0) -> void:
+	emote = e
+	emote_t = secs
+
+
+func _mood_tick(dt: float) -> void:
+	emote_t = maxf(0.0, emote_t - dt)
+	mood_cd -= dt
+	if mood_cd <= 0.0:
+		mood_cd = randf_range(25.0, 60.0)
+		if emote_t > 0.0:
+			return
+		if hp < 40.0:
+			set_emote("hurt", 3.0)
+		elif hunger < 30.0:
+			set_emote("hungry", 3.0)
+		elif warmth < 30.0:
+			set_emote("cold", 3.0)
+		elif energy < 25.0:
+			set_emote("tired", 3.0)
+		elif state == "work" and randf() < 0.5:
+			set_emote("happy", 2.5)
+
+
 func bubble(t: String, secs: float = 3.0) -> void:
 	say = t
 	say_t = secs
@@ -82,6 +114,7 @@ func tick(dt: float) -> void:
 	say_t = maxf(0.0, say_t - dt)
 	chat_cd = maxf(0.0, chat_cd - dt)
 	atk_cd = maxf(0.0, atk_cd - dt)
+	_mood_tick(dt)
 	_needs(dt)
 	if hp <= 0.0:
 		return
@@ -151,17 +184,43 @@ func _move(dt: float) -> bool:
 	if state == "hunt":
 		sp *= 1.25
 	var stp := sp * dt
+	var before := pos
+	if path_i < path.size() - 1 and not w.walkable_px(tgt):
+		_blocked()
+		return true
 	if dist <= stp:
 		pos = tgt
 		path_i += 1
 	else:
 		pos += d / dist * stp
+	if pos.distance_to(before) < stp * 0.3:
+		stuck_t += dt
+	else:
+		stuck_t = 0.0
+	if stuck_t > 1.5:
+		_blocked()
+		return true
 	if absf(d.x) > absf(d.y):
 		dir = 3 if d.x > 0.0 else 2
 	elif dist > 0.01:
 		dir = 0 if d.y > 0.0 else 1
 	frame += dt * 8.0
 	return path_i >= path.size()
+
+
+func _blocked() -> void:
+	stuck_t = 0.0
+	if claim_idx >= 0:
+		w.avoid[claim_idx] = w.time_s + 45.0
+	path = PackedVector2Array()
+	path_i = 0
+	w.release_claim(self)
+	state = "idle"
+	goal = ""
+	timer = 0.3
+	if not order.is_empty():
+		order = {}
+		bubble("Не пройти — иду другим путём")
 
 
 func _go(p, g: String, data: Dictionary) -> bool:
@@ -229,6 +288,8 @@ func think() -> void:
 		return
 	if warmth < 32.0 and _seek_warmth():
 		return
+	if order.is_empty() and not order_q.is_empty():
+		order = order_q.pop_front()
 	if not order.is_empty() and _do_order():
 		return
 	if carry_total() >= 6 and _deliver():
@@ -470,8 +531,7 @@ func _wander() -> bool:
 		if o != null:
 			chat_cd = 30.0
 			o.chat_cd = 30.0
-			bubble(PHRASES[randi() % PHRASES.size()], 3.5)
-			o.bubble(PHRASES[randi() % PHRASES.size()], 3.5)
+			w.start_chat(self, o)
 			add_skill(prof, 0.04)
 			o.add_skill(o.prof, 0.04)
 			o.interrupt()
@@ -825,7 +885,7 @@ func sprite_cell() -> Vector2i:
 
 func to_dict() -> Dictionary:
 	return {"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth,
-		"pr": prof, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools, "home": home}
+		"pr": prof, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools, "home": home, "fem": female, "vo": voice, "vp": vpitch}
 
 
 static func from_dict(d: Dictionary, world) -> Villager:
@@ -848,4 +908,7 @@ static func from_dict(d: Dictionary, world) -> Villager:
 		v.carry[k] = int(d.carry[k])
 	v.tools = d.tools
 	v.home = int(d.home)
+	v.female = bool(d.get("fem", G.NAMES_F.has(v.vname)))
+	v.voice = int(d.get("vo", 1))
+	v.vpitch = float(d.get("vp", 1.0))
 	return v

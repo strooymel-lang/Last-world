@@ -1,12 +1,25 @@
 class_name Animal
 extends RefCounted
-# Дикие животные: олень и кролик убегают, волк и медведь нападают на жителей.
+# Дикие животные и экосистема. Хищники охотятся на добычу, мирные звери убегают
+# (но устают), опасные звери нападают редко, с отдыхом и с учётом численности стаи.
 
 const STATS := {
-	"deer": {"name": "Олень", "hp": 30.0, "speed": 40.0, "hostile": false, "meat": 6, "tex": "a_deer", "fw": 32, "fh": 28},
-	"rabbit": {"name": "Кролик", "hp": 8.0, "speed": 34.0, "hostile": false, "meat": 2, "tex": "a_rabbit", "fw": 16, "fh": 12},
-	"wolf": {"name": "Волк", "hp": 45.0, "speed": 60.0, "hostile": true, "meat": 3, "dmg": 7.0, "cd": 1.0, "aggro": 130.0, "tex": "a_wolf", "fw": 32, "fh": 22},
-	"bear": {"name": "Медведь", "hp": 110.0, "speed": 48.0, "hostile": true, "meat": 10, "dmg": 16.0, "cd": 1.5, "aggro": 105.0, "tex": "a_bear", "fw": 40, "fh": 30},
+	"deer": {"name": "Олень", "hp": 30.0, "speed": 40.0, "hostile": false, "meat": 6, "tex": "a_deer", "fw": 32, "fh": 28,
+		"dmg": 0.0, "aggr": "Пугливый", "snd": "yelp", "prey": []},
+	"rabbit": {"name": "Заяц", "hp": 8.0, "speed": 34.0, "hostile": false, "meat": 2, "tex": "a_rabbit", "fw": 16, "fh": 12,
+		"dmg": 0.0, "aggr": "Пугливый", "snd": "yelp", "prey": []},
+	"fox": {"name": "Лиса", "hp": 16.0, "speed": 50.0, "hostile": false, "meat": 2, "tex": "a_fox", "fw": 28, "fh": 16,
+		"dmg": 5.0, "cd": 1.2, "aggr": "Осторожная, охотится на зайцев", "snd": "yelp", "prey": ["rabbit"]},
+	"sheep": {"name": "Овца", "hp": 22.0, "speed": 26.0, "hostile": false, "meat": 5, "tex": "a_sheep", "fw": 24, "fh": 20,
+		"dmg": 0.0, "aggr": "Мирная", "snd": "sheep", "prey": [], "tame": true},
+	"ram": {"name": "Баран", "hp": 40.0, "speed": 30.0, "hostile": false, "meat": 6, "tex": "a_ram", "fw": 28, "fh": 22,
+		"dmg": 6.0, "cd": 1.8, "aggr": "Бодается, если напасть", "snd": "sheep", "prey": [], "retal": true, "tame": true},
+	"boar": {"name": "Кабан", "hp": 65.0, "speed": 44.0, "hostile": false, "meat": 7, "tex": "a_boar", "fw": 32, "fh": 22,
+		"dmg": 9.0, "cd": 1.6, "aggr": "Опасен, если напасть", "snd": "grunt", "prey": [], "retal": true},
+	"wolf": {"name": "Волк", "hp": 45.0, "speed": 58.0, "hostile": true, "meat": 3, "tex": "a_wolf", "fw": 32, "fh": 22,
+		"dmg": 5.0, "cd": 1.6, "aggro": 95.0, "aggr": "Хищник, стайный", "snd": "growl", "prey": ["deer", "rabbit", "sheep"], "limit": 16.0},
+	"bear": {"name": "Медведь", "hp": 110.0, "speed": 46.0, "hostile": true, "meat": 10, "tex": "a_bear", "fw": 40, "fh": 30,
+		"dmg": 12.0, "cd": 1.9, "aggro": 80.0, "aggr": "Хищник, одиночка", "snd": "growl", "prey": ["ram", "sheep", "deer"], "limit": 30.0},
 }
 
 var kind := "deer"
@@ -23,6 +36,15 @@ var atk_cd := 0.0
 var alive := true
 var moving := false
 var w
+var stam := 100.0
+var rest_t := 0.0
+var angry_t := 0.0
+var dealt := 0.0
+var scan_t := 0.0
+var foe = null
+var prey_ref = null
+var threat_t := 0.0
+var threat = null
 
 
 func setup(k: String, p: Vector2, world) -> void:
@@ -34,45 +56,124 @@ func setup(k: String, p: Vector2, world) -> void:
 	maxhp = float(STATS[k].hp)
 	hp = maxhp
 	timer = randf_range(0.5, 3.0)
+	scan_t = randf_range(0.0, 2.0)
 
 
 func hostile() -> bool:
 	return bool(STATS[kind].hostile)
 
 
+func state_text() -> String:
+	match state:
+		"chase":
+			return "Нападает"
+		"stalk":
+			return "Выслеживает добычу"
+		"flee":
+			return "Убегает"
+		"rest":
+			return "Отдыхает"
+		"tired":
+			return "Выбился из сил"
+		_:
+			return "Бродит"
+
+
+func _pack() -> int:
+	var n := 0
+	for a in w.animals:
+		if a.alive and a.kind == kind and a.pos.distance_to(pos) < 130.0:
+			n += 1
+	return n
+
+
 func tick(dt: float) -> void:
 	var st: Dictionary = STATS[kind]
 	atk_cd = maxf(0.0, atk_cd - dt)
+	rest_t = maxf(0.0, rest_t - dt)
+	angry_t = maxf(0.0, angry_t - dt)
+	scan_t -= dt
+	threat_t -= dt
 	moving = false
 	var spd: float = float(st.speed)
-	if hostile():
-		var night_mul: float = 1.5 if w.night_f > 0.5 else 1.0
+	stam = minf(100.0, stam + dt * 12.0)
+	# --- опасные хищники против жителей (редко и с отдыхом)
+	if hostile() and rest_t <= 0.0 and hp > maxhp * 0.35:
+		var night_mul: float = 1.25 if w.night_f > 0.5 else 1.0
 		var v = w.nearest_villager(pos, float(st.aggro) * night_mul)
-		if v != null and hp > maxhp * 0.3:
-			state = "chase"
-			var d: Vector2 = v.pos - pos
-			var dist := d.length()
-			if dist > 17.0:
-				_step(d / maxf(dist, 0.01), spd * 1.1, dt)
-			elif atk_cd <= 0.0:
-				atk_cd = float(st.cd)
-				w.hurt_villager(v, float(st.dmg), st.name)
+		if v != null:
+			var crowd: int = w.count_villagers_near(v.pos, 70.0)
+			if kind == "bear" or _pack() >= crowd or v.hp < 50.0:
+				if _fight(v, st, spd, dt):
+					return
+			else:
+				var away0: Vector2 = pos - v.pos
+				if away0.length() < 85.0:
+					_step(away0.normalized(), spd * 0.7, dt)
+					frame += dt * 6.0
+				state = "stalk"
+				return
+	elif hostile() and hp <= maxhp * 0.35:
+		var vv = w.nearest_villager(pos, 110.0)
+		if vv != null:
+			_step((pos - vv.pos).normalized(), spd, dt)
 			frame += dt * 9.0
-			return
-		elif v != null:
-			var away: Vector2 = pos - v.pos
-			_step(away.normalized(), spd, dt)
-			frame += dt * 9.0
-			return
-	else:
-		var v2 = w.nearest_villager(pos, 80.0)
-		if v2 != null:
-			var away2: Vector2 = pos - v2.pos
-			_step(away2.normalized(), spd * 1.9, dt)
-			frame += dt * 12.0
 			state = "flee"
 			return
-	# блуждание
+	# --- звери, которые дают сдачи
+	if bool(st.get("retal", false)) and angry_t > 0.0 and foe != null and foe.alive and rest_t <= 0.0:
+		if _fight(foe, st, spd, dt):
+			return
+	# --- мирные звери убегают от жителей и хищников
+	if not hostile():
+		var flee_r := 80.0
+		if bool(st.get("tame", false)):
+			flee_r = 40.0
+		var tp = null
+		var v2 = w.nearest_villager(pos, flee_r)
+		if v2 != null and not (bool(st.get("retal", false)) and angry_t > 0.0):
+			tp = v2.pos
+		if tp == null and threat_t <= 0.0:
+			threat_t = 0.6
+			threat = _find_threat(70.0)
+		if tp == null and threat != null and threat.alive and threat.pos.distance_to(pos) < 75.0:
+			tp = threat.pos
+		if tp != null:
+			var away: Vector2 = pos - tp
+			var run := 1.5 if stam > 0.0 else 0.65
+			stam = maxf(-20.0, stam - dt * 22.0)
+			_step(away.normalized(), spd * run, dt)
+			frame += dt * (12.0 if stam > 0.0 else 6.0)
+			state = "flee" if stam > 0.0 else "tired"
+			return
+	# --- хищник охотится на подходящую добычу
+	var prey: Array = st.prey
+	if not prey.is_empty() and rest_t <= 0.0:
+		if (prey_ref == null or not prey_ref.alive) and scan_t <= 0.0:
+			scan_t = randf_range(1.5, 2.5)
+			prey_ref = _find_prey(prey, 150.0)
+		if prey_ref != null and prey_ref.alive:
+			var dd0: Vector2 = prey_ref.pos - pos
+			var dist0 := dd0.length()
+			if dist0 > 13.0:
+				_step(dd0 / maxf(dist0, 0.01), spd * 1.1, dt)
+				frame += dt * 9.0
+				state = "stalk"
+				return
+			elif atk_cd <= 0.0:
+				atk_cd = float(st.get("cd", 1.5))
+				prey_ref.hurt(float(st.dmg), null)
+				w.sfx_at(pos, "hit")
+				if not prey_ref.alive:
+					w.fx_text(prey_ref.pos, "добыча", Color(1, 0.6, 0.5))
+					prey_ref = null
+					rest_t = 45.0
+				return
+			state = "stalk"
+			return
+	# --- блуждание, отдых
+	if rest_t > 0.0 and state != "wander":
+		state = "rest"
 	timer -= dt
 	if timer <= 0.0:
 		if randf() < 0.55:
@@ -85,7 +186,58 @@ func tick(dt: float) -> void:
 	if dd.length() > 3.0:
 		_step(dd.normalized(), spd * 0.45, dt)
 		frame += dt * 5.0
-	state = "wander"
+		state = "wander"
+	else:
+		state = "rest"
+
+
+func _fight(v, st: Dictionary, spd: float, dt: float) -> bool:
+	state = "chase"
+	var d: Vector2 = v.pos - pos
+	var dist := d.length()
+	if dist > 17.0:
+		_step(d / maxf(dist, 0.01), spd * 1.05, dt)
+	elif atk_cd <= 0.0:
+		atk_cd = float(st.cd)
+		var dm := float(st.dmg)
+		w.hurt_villager(v, dm, st.name)
+		w.sfx_at(pos, str(st.snd))
+		dealt += dm
+		if dealt >= float(st.get("limit", 20.0)):
+			dealt = 0.0
+			rest_t = 35.0
+			foe = null
+			angry_t = 0.0
+			target = home + Vector2(randf_range(-120, 120), randf_range(-120, 120))
+			timer = 4.0
+	frame += dt * 9.0
+	return true
+
+
+func _find_prey(kinds: Array, r: float) -> Variant:
+	var best = null
+	var bd := r
+	for a in w.animals:
+		if a != self and a.alive and kinds.has(a.kind):
+			var d: float = a.pos.distance_to(pos)
+			if d < bd:
+				bd = d
+				best = a
+	return best
+
+
+func _find_threat(r: float) -> Variant:
+	var best = null
+	var bd := r
+	for a in w.animals:
+		if a != self and a.alive:
+			var pr: Array = STATS[a.kind].prey
+			if pr.has(kind):
+				var d: float = a.pos.distance_to(pos)
+				if d < bd:
+					bd = d
+					best = a
+	return best
 
 
 func _step(dirv: Vector2, speed: float, dt: float) -> void:
@@ -100,6 +252,7 @@ func _step(dirv: Vector2, speed: float, dt: float) -> void:
 		pos.y = np.y
 	else:
 		timer = 0.0
+		target = home
 	if absf(dirv.x) > 0.1:
 		face = 1 if dirv.x > 0.0 else -1
 	moving = true
@@ -109,6 +262,11 @@ func hurt(dmg: float, by) -> void:
 	hp -= dmg
 	if hp <= 0.0:
 		alive = false
+		return
+	var st: Dictionary = STATS[kind]
+	if by != null and bool(st.get("retal", false)):
+		foe = by
+		angry_t = 10.0
 	elif not hostile():
 		timer = 3.0
 
