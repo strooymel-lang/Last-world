@@ -1,0 +1,851 @@
+class_name Villager
+extends RefCounted
+# Житель посёлка: потребности, профессия и собственный ИИ (конечный автомат).
+
+const SPEED := 54.0
+const PHRASES := ["Тяжёлые времена...", "Хоть бы зима была мягкой", "Слышал вой волков?", "Надо запасти больше дров",
+	"Что там, за горами?", "Держимся, друг", "Скоро стемнеет", "Руины хранят тайны", "Мой дед говорил: мир ещё оживёт",
+	"Костёр — это жизнь", "Пахнет дождём"]
+const WANT_TOOLS := {"miner": ["axe", "pickaxe"], "hunter": ["spear"], "guard": ["spear"]}
+
+var id := 0
+var vname := ""
+var age := 25
+var hp := 100.0
+var hunger := 90.0
+var thirst := 90.0
+var energy := 90.0
+var warmth := 85.0
+var prof := "none"
+var skills := {}
+var pos := Vector2.ZERO
+var dir := 0
+var frame := 0.0
+var hair := 0
+var state := "idle"
+var timer := 0.5
+var path := PackedVector2Array()
+var path_i := 0
+var goal := ""
+var gdata := {}
+var carry := {}
+var tools := {}
+var home := 0
+var inside := false
+var order := {}
+var w
+var say := ""
+var say_t := 0.0
+var act := "Отдыхает"
+var work_kind := ""
+var work_tot := 1.0
+var snd_t := 0.0
+var claim_idx := -1
+var claim_b := 0
+var chat_cd := 0.0
+var alive := true
+var reveal_cd := 0.0
+var hunt_target = null
+var hunt_repath := 0.0
+var atk_cd := 0.0
+var death_cause := "ран"
+
+
+func sk(p: String) -> float:
+	return float(skills.get(p, 0.0))
+
+
+func add_skill(p: String, x: float) -> void:
+	skills[p] = minf(20.0, sk(p) + x)
+
+
+func cell() -> Vector2i:
+	return w.cell_of(pos)
+
+
+func carry_total() -> int:
+	var n := 0
+	for k in carry:
+		n += int(carry[k])
+	return n
+
+
+func bubble(t: String, secs: float = 3.0) -> void:
+	say = t
+	say_t = secs
+
+
+# ------------------------------------------------------------------ тик
+func tick(dt: float) -> void:
+	if not alive:
+		return
+	say_t = maxf(0.0, say_t - dt)
+	chat_cd = maxf(0.0, chat_cd - dt)
+	atk_cd = maxf(0.0, atk_cd - dt)
+	_needs(dt)
+	if hp <= 0.0:
+		return
+	match state:
+		"idle":
+			timer -= dt
+			if timer <= 0.0:
+				think()
+		"walk":
+			if _move(dt):
+				_arrive()
+		"work":
+			_work(dt)
+		"sleep":
+			_sleep(dt)
+		"hunt":
+			_hunt(dt)
+
+
+func _needs(dt: float) -> void:
+	var sl := state == "sleep"
+	hunger = maxf(0.0, hunger - dt * (0.15 if sl else 0.30))
+	thirst = maxf(0.0, thirst - dt * (0.2 if sl else 0.42))
+	if not sl:
+		energy = maxf(0.0, energy - dt * (0.2 if (state == "work" or state == "hunt") else 0.12))
+	var amb: float = w.ambient_temp()
+	var fire: bool = inside or w.near_fire(pos)
+	if fire:
+		warmth = minf(100.0, warmth + dt * 1.6)
+	elif amb < 8.0:
+		warmth = maxf(0.0, warmth - dt * (8.0 - amb) * 0.013)
+	else:
+		warmth = minf(100.0, warmth + dt * 0.5)
+	var dmg := 0.0
+	if hunger <= 0.0:
+		dmg += 0.4
+		death_cause = "голода"
+	if thirst <= 0.0:
+		dmg += 0.6
+		death_cause = "жажды"
+	if warmth <= 0.0:
+		dmg += 0.5
+		death_cause = "холода"
+	if energy <= 0.0:
+		dmg += 0.2
+		death_cause = "истощения"
+	if dmg > 0.0:
+		hp -= dmg * dt
+	elif hunger > 50.0 and thirst > 50.0 and warmth > 40.0:
+		hp = minf(100.0, hp + dt * (0.5 if sl else 0.15))
+	if hp < 55.0 and hp > 0.0 and w.get_stock("medicine") > 0:
+		w.take_stock("medicine", 1)
+		hp = minf(100.0, hp + 45.0)
+		bubble("Принял лекарство")
+
+
+# ------------------------------------------------------------------ движение
+func _move(dt: float) -> bool:
+	if path_i >= path.size():
+		return true
+	var tgt: Vector2 = path[path_i]
+	var d := tgt - pos
+	var dist := d.length()
+	var sp := SPEED * (0.85 if warmth < 25.0 else 1.0)
+	if w.is_shallow_px(pos):
+		sp *= 0.6
+	if state == "hunt":
+		sp *= 1.25
+	var stp := sp * dt
+	if dist <= stp:
+		pos = tgt
+		path_i += 1
+	else:
+		pos += d / dist * stp
+	if absf(d.x) > absf(d.y):
+		dir = 3 if d.x > 0.0 else 2
+	elif dist > 0.01:
+		dir = 0 if d.y > 0.0 else 1
+	frame += dt * 8.0
+	return path_i >= path.size()
+
+
+func _go(p, g: String, data: Dictionary) -> bool:
+	if p == null:
+		return false
+	path = p
+	path_i = 0
+	goal = g
+	gdata = data
+	state = "walk"
+	return true
+
+
+func _idle(t: float) -> void:
+	w.release_claim(self)
+	state = "idle"
+	timer = t
+	goal = ""
+	work_kind = ""
+
+
+func interrupt() -> void:
+	w.release_claim(self)
+	if state == "sleep":
+		inside = false
+	state = "idle"
+	timer = 0.0
+	goal = ""
+	hunt_target = null
+
+
+func _begin_work(kind: String, dur: float, text: String) -> void:
+	state = "work"
+	work_kind = kind
+	work_tot = dur
+	timer = dur
+	snd_t = 0.2
+	act = text
+
+
+func _face(c: Vector2i) -> void:
+	var d: Vector2 = w.center_of(c) - pos
+	if absf(d.x) > absf(d.y):
+		dir = 3 if d.x > 0.0 else 2
+	else:
+		dir = 0 if d.y > 0.0 else 1
+
+
+# ------------------------------------------------------------------ принятие решений
+func think() -> void:
+	var thr = w.nearest_hostile(pos, 150.0)
+	var fighter: bool = prof == "hunter" or prof == "guard"
+	if thr != null:
+		if fighter and hp > 40.0:
+			if _start_hunt(thr):
+				return
+		elif _flee():
+			return
+	var night: bool = w.is_night()
+	if thirst < 35.0 and _seek_water():
+		return
+	if hunger < 38.0 and _seek_food():
+		return
+	if (energy < 22.0 or (night and energy < 95.0 and prof != "guard")) and _seek_sleep():
+		return
+	if warmth < 32.0 and _seek_warmth():
+		return
+	if not order.is_empty() and _do_order():
+		return
+	if carry_total() >= 6 and _deliver():
+		return
+	if _do_job():
+		return
+	if carry_total() > 0 and _deliver():
+		return
+	if not _wander():
+		timer = randf_range(1.0, 2.0)
+
+
+func _seek_water() -> bool:
+	var cands: Array = w.water_spots(pos)
+	if cands.is_empty():
+		if randf() < 0.1:
+			bubble("Нужна вода!")
+		return false
+	var p = w.path_any(pos, cands)
+	if p == null:
+		return false
+	act = "Идёт к воде"
+	return _go(p, "drink", {})
+
+
+func _seek_food() -> bool:
+	if w.food_total() > 0:
+		var b = w.nearest_storage(pos)
+		if b != null:
+			var p = w.path_any(pos, w.access_cells(b))
+			if p != null:
+				act = "Идёт поесть"
+				return _go(p, "eat_storage", {})
+	var o = w.find_forage(pos, id)
+	if o != null:
+		var p2 = w.path_any(pos, w.target_cells(Vector2i(o.x, o.y)))
+		if p2 != null:
+			w.claim_obj(o, self)
+			act = "Ищет еду"
+			return _go(p2, "gather", {"cell": Vector2i(o.x, o.y), "eat": true})
+	if randf() < 0.1:
+		bubble("Голодно...")
+	return false
+
+
+func _seek_sleep() -> bool:
+	var hb = w.get_building(home)
+	if hb != null and hb.done:
+		var p = w.path_any(pos, w.access_cells(hb))
+		if p != null:
+			act = "Идёт спать"
+			return _go(p, "sleep_home", {})
+	var fb = w.nearest_building_of(pos, ["campfire"])
+	if fb != null:
+		var p2 = w.path_any(pos, w.access_cells(fb))
+		if p2 != null:
+			act = "Идёт спать"
+			return _go(p2, "sleep_ground", {})
+	_start_sleep()
+	return true
+
+
+func _seek_warmth() -> bool:
+	var fb = w.nearest_building_of(pos, ["campfire", "workshop"])
+	if fb == null:
+		return false
+	var p = w.path_any(pos, w.access_cells(fb))
+	if p == null:
+		return false
+	act = "Идёт греться"
+	return _go(p, "warm", {})
+
+
+func _flee() -> bool:
+	var b = w.nearest_building_of(pos, ["tower", "barracks", "house", "storage", "campfire"])
+	bubble("Звери!", 2.0)
+	if b != null:
+		var p = w.path_any(pos, w.access_cells(b))
+		if p != null:
+			act = "Убегает"
+			return _go(p, "wander", {})
+	return false
+
+
+func _deliver() -> bool:
+	var b = w.nearest_storage(pos)
+	if b == null:
+		return false
+	var p = w.path_any(pos, w.access_cells(b))
+	if p == null:
+		return false
+	act = "Несёт добычу"
+	return _go(p, "deliver", {})
+
+
+func _do_order() -> bool:
+	var t: String = str(order.get("type", ""))
+	if t == "gather" or t == "loot":
+		var c: Vector2i = order.cell
+		var o = w.obj_at(c)
+		if o == null or int(o.amt) <= 0:
+			order = {}
+			return false
+		var p = w.path_any(pos, w.target_cells(c))
+		if p == null:
+			order = {}
+			bubble("Не дойти туда")
+			return false
+		w.claim_obj(o, self)
+		act = "Выполняет приказ"
+		return _go(p, "loot" if t == "loot" else "gather", {"cell": c})
+	if t == "hunt":
+		var a = order.get("animal")
+		order = {}
+		if a != null and a.alive:
+			return _start_hunt(a)
+	order = {}
+	return false
+
+
+func _do_job() -> bool:
+	match prof:
+		"builder":
+			if _job_build():
+				return true
+			return _job_gather(w.rank_needs(["wood", "stone"]))
+		"miner":
+			return _job_miner()
+		"gatherer":
+			return _job_gather(w.rank_needs(["berries", "mushrooms"]))
+		"hunter":
+			var a = w.find_prey(pos)
+			if a != null:
+				return _start_hunt(a)
+			return false
+		"farmer":
+			return _job_farm()
+		"fisher":
+			var c = w.find_bank(pos)
+			if c == null:
+				return false
+			var p = w.path_any(pos, [c])
+			if p == null:
+				return false
+			act = "Идёт рыбачить"
+			return _go(p, "fish", {"cell": c})
+		"explorer":
+			return _job_explore()
+		"guard":
+			var th = w.nearest_hostile(pos, 260.0)
+			if th != null:
+				return _start_hunt(th)
+			var bb = w.nearest_building_of(pos, ["barracks", "tower"])
+			if bb == null:
+				return false
+			var c2: Vector2i = Vector2i(bb.x, bb.y) + Vector2i(randi_range(-4, bb.sx + 3), randi_range(-3, bb.sy + 4))
+			var p2 = w.path_any(pos, [c2])
+			if p2 == null:
+				return false
+			act = "Патрулирует"
+			return _go(p2, "patrol", {})
+	return false
+
+
+func _job_build() -> bool:
+	var b = w.find_site(pos)
+	if b == null:
+		return false
+	var p = w.path_any(pos, w.access_cells(b))
+	if p == null:
+		return false
+	act = "Идёт строить"
+	return _go(p, "build", {"bid": b.id})
+
+
+func _job_gather(res_list: Array) -> bool:
+	for res in res_list:
+		var o = w.find_resource(res, pos, id)
+		if o != null:
+			var p = w.path_any(pos, w.target_cells(Vector2i(o.x, o.y)))
+			if p != null:
+				w.claim_obj(o, self)
+				act = "Идёт добывать: " + str(G.RES_NAME[res])
+				return _go(p, "gather", {"cell": Vector2i(o.x, o.y)})
+	return false
+
+
+func _job_miner() -> bool:
+	var ranked: Array = w.rank_needs(["wood", "stone", "iron", "coal"])
+	for res in ranked:
+		if res != "wood":
+			var m = w.find_mine(pos)
+			if m != null:
+				var pm = w.path_any(pos, w.access_cells(m))
+				if pm != null:
+					m.users = int(m.users) + 1
+					claim_b = m.id
+					act = "Идёт в шахту"
+					return _go(pm, "mine", {"bid": m.id, "res": res})
+	return _job_gather(ranked)
+
+
+func _job_farm() -> bool:
+	var f = w.find_farm_job(pos)
+	if f == null:
+		return false
+	var b = f.b
+	var p = w.path_any(pos, w.footprint_cells(b))
+	if p == null:
+		return false
+	b.tender = id
+	claim_b = b.id
+	act = "Идёт на ферму"
+	return _go(p, "farm", {"bid": b.id, "act": f.act})
+
+
+func _job_explore() -> bool:
+	var t = w.find_explore(pos, id)
+	if t == null:
+		return false
+	if t.kind == "loot":
+		var o = t.obj
+		var p = w.path_any(pos, w.target_cells(Vector2i(o.x, o.y)))
+		if p == null:
+			return false
+		w.claim_obj(o, self)
+		act = "Идёт обыскивать"
+		return _go(p, "loot", {"cell": Vector2i(o.x, o.y)})
+	var p2 = w.path_any(pos, [t.cell])
+	if p2 == null:
+		return false
+	act = "Исследует земли"
+	return _go(p2, "explore", {})
+
+
+func _wander() -> bool:
+	if chat_cd <= 0.0:
+		var o = w.idle_neighbor(self, 52.0)
+		if o != null:
+			chat_cd = 30.0
+			o.chat_cd = 30.0
+			bubble(PHRASES[randi() % PHRASES.size()], 3.5)
+			o.bubble(PHRASES[randi() % PHRASES.size()], 3.5)
+			add_skill(prof, 0.04)
+			o.add_skill(o.prof, 0.04)
+			o.interrupt()
+			o.act = "Беседует"
+			o.timer = 3.5
+			act = "Беседует"
+			timer = 3.5
+			return true
+	var c: Vector2i = cell() + Vector2i(randi_range(-5, 5), randi_range(-5, 5))
+	var p = w.path_any(pos, [c])
+	if p == null:
+		return false
+	act = "Прогуливается"
+	return _go(p, "wander", {})
+
+
+# ------------------------------------------------------------------ прибытие
+func _arrive() -> void:
+	match goal:
+		"gather":
+			_begin_gather()
+		"mine":
+			var b = w.get_building(int(gdata.bid))
+			if b == null or not b.done:
+				_end_mine()
+				_idle(0.3)
+			else:
+				var t: float = 7.0 / (1.0 + sk(prof) * 0.05)
+				if tools.has("pickaxe"):
+					t *= 0.65
+				_begin_work("mine", t, "Работает в шахте")
+		"build":
+			var sb = w.get_building(int(gdata.bid))
+			if sb == null or sb.done:
+				_idle(0.2)
+			else:
+				_begin_work("build", 9999.0, "Строит: " + str(G.BUILD[sb.type].name))
+				timer = 0.5
+		"fish":
+			_face(w.nearest_water_cell(cell()))
+			_begin_work("fish", 6.5 / (1.0 + sk(prof) * 0.05), "Ловит рыбу")
+		"farm":
+			var fb = w.get_building(int(gdata.bid))
+			if fb == null or not fb.done:
+				_end_farm()
+				_idle(0.3)
+			elif str(gdata.act) == "plant" and int(fb.stage) == 0:
+				_begin_work("farm_plant", 5.0, "Сажает зерно")
+			elif str(gdata.act) == "harvest" and int(fb.stage) == 2:
+				_begin_work("farm_harvest", 6.5, "Собирает урожай")
+			else:
+				_end_farm()
+				_idle(0.3)
+		"deliver":
+			_do_deliver()
+		"eat_storage":
+			_do_eat()
+		"drink":
+			_face(w.nearest_water_cell(cell()))
+			_begin_work("drink", 2.5, "Пьёт воду")
+		"warm":
+			_begin_work("warm", 14.0, "Греется у огня")
+		"sleep_home":
+			inside = true
+			state = "sleep"
+			act = "Спит дома"
+		"sleep_ground":
+			_start_sleep()
+		"loot":
+			var o = w.obj_at(gdata.cell)
+			if o == null or int(o.amt) <= 0:
+				_idle(0.2)
+			else:
+				_face(gdata.cell)
+				_begin_work("loot", 6.0, "Обыскивает")
+		"explore":
+			_idle(0.8)
+		"patrol", "wander":
+			_idle(randf_range(1.0, 3.0))
+		_:
+			_idle(0.3)
+
+
+func _start_sleep() -> void:
+	inside = false
+	state = "sleep"
+	act = "Спит на земле"
+
+
+func _begin_gather() -> void:
+	var c: Vector2i = gdata.cell
+	var o = w.obj_at(c)
+	if o == null or int(o.amt) <= 0:
+		_idle(0.2)
+		return
+	var info: Dictionary = G.OBJ[o.t]
+	var dur: float = float(info.time) / (1.0 + sk(prof) * 0.05)
+	if info.res == "wood" and tools.has("axe"):
+		dur *= 0.6
+	if (info.res == "stone" or info.res == "iron" or info.res == "coal" or info.res == "crystal") and tools.has("pickaxe"):
+		dur *= 0.6
+	_face(c)
+	_begin_work("gather", dur, "Добывает: " + str(info.name))
+
+
+# ------------------------------------------------------------------ работа
+func _work(dt: float) -> void:
+	frame += dt * 6.0
+	snd_t -= dt
+	match work_kind:
+		"build":
+			var b = w.get_building(int(gdata.bid))
+			if b == null or b.done:
+				_idle(0.2)
+				return
+			b.prog = float(b.prog) + dt * (1.0 + sk("builder") * 0.08) / float(b.time)
+			timer -= dt
+			if timer <= 0.0:
+				timer = 1.1
+				w.sfx_at(pos, "build")
+			if float(b.prog) >= 1.0:
+				b.prog = 1.0
+				w.finish_building(b)
+				add_skill("builder", 0.5)
+				_idle(0.2)
+			return
+		"warm":
+			if warmth >= 92.0:
+				_idle(0.3)
+				return
+		"gather", "mine":
+			if snd_t <= 0.0:
+				snd_t = 1.0
+				w.sfx_at(pos, "chop" if (work_kind == "gather" and _gather_is_wood()) else "mine")
+	timer -= dt
+	if timer <= 0.0:
+		_finish_work()
+
+
+func _gather_is_wood() -> bool:
+	var o = w.obj_at(gdata.cell)
+	return o != null and G.OBJ[o.t].res == "wood"
+
+
+func _finish_work() -> void:
+	match work_kind:
+		"gather":
+			_finish_gather()
+		"mine":
+			var res: String = str(gdata.res)
+			var n: int = 2 + (1 if tools.has("pickaxe") else 0)
+			carry[res] = int(carry.get(res, 0)) + n
+			w.fx_text(pos, "+%d %s" % [n, G.RES_NAME[res]], Color(1, 0.95, 0.7))
+			add_skill(prof, 0.06)
+			_end_mine()
+			_idle(0.15)
+		"fish":
+			var n2: int = 1 + (1 if randf() < 0.25 + sk(prof) * 0.03 else 0)
+			carry["fish"] = int(carry.get("fish", 0)) + n2
+			w.fx_text(pos, "+%d Рыба" % n2, Color(0.7, 0.9, 1))
+			add_skill(prof, 0.06)
+			_idle(0.15)
+		"drink":
+			thirst = 100.0
+			_idle(0.2)
+		"eat":
+			_idle(0.2)
+		"farm_plant":
+			var pb = w.get_building(int(gdata.bid))
+			if pb != null:
+				pb.stage = 1
+				pb.grow = 0.0
+			add_skill(prof, 0.08)
+			_end_farm()
+			_idle(0.2)
+		"farm_harvest":
+			var hb = w.get_building(int(gdata.bid))
+			if hb != null:
+				var n3: int = 8 + int(sk(prof) * 0.4) + (2 if w.weather == "rain" else 0)
+				carry["grain"] = int(carry.get("grain", 0)) + n3
+				hb.stage = 0
+				w.fx_text(pos, "+%d Зерно" % n3, Color(0.95, 0.85, 0.4))
+			add_skill(prof, 0.12)
+			_end_farm()
+			_idle(0.2)
+		"loot":
+			var o = w.obj_at(gdata.cell)
+			if o != null and int(o.amt) > 0:
+				w.loot_obj(o, self)
+			add_skill(prof, 0.1)
+			_idle(0.2)
+		_:
+			_idle(0.2)
+
+
+func _finish_gather() -> void:
+	var c: Vector2i = gdata.cell
+	var o = w.obj_at(c)
+	if o == null or int(o.amt) <= 0:
+		_idle(0.2)
+		return
+	var info: Dictionary = G.OBJ[o.t]
+	var res: String = str(info.res)
+	var y: int = int(info.yield)
+	if res == "wood" and tools.has("axe"):
+		y += 1
+	if (res == "stone" or res == "iron" or res == "coal" or res == "crystal") and tools.has("pickaxe"):
+		y += 1
+	if randf() < sk(prof) * 0.03:
+		y += 1
+	y = mini(y, int(o.amt))
+	o.amt = int(o.amt) - y
+	if bool(gdata.get("eat", false)):
+		hunger = minf(100.0, hunger + float(G.FOOD_VAL.get(res, 8.0)) * y)
+		w.fx_text(pos, "+еда", Color(0.6, 1, 0.5))
+	else:
+		carry[res] = int(carry.get(res, 0)) + y
+		w.fx_text(pos, "+%d %s" % [y, G.RES_NAME[res]], Color(1, 0.95, 0.7))
+	add_skill(prof, 0.06)
+	if int(o.amt) <= 0:
+		w.deplete_obj(o)
+	_idle(0.15)
+
+
+func _end_mine() -> void:
+	var b = w.get_building(claim_b)
+	if b != null:
+		b.users = maxi(0, int(b.users) - 1)
+	claim_b = 0
+
+
+func _end_farm() -> void:
+	var b = w.get_building(claim_b)
+	if b != null and int(b.tender) == id:
+		b.tender = 0
+	claim_b = 0
+
+
+func _do_deliver() -> void:
+	for res in carry.keys():
+		var n: int = int(carry[res])
+		var added: int = w.add_stock(str(res), n)
+		if added < n:
+			w.warn("Склад переполнен: нужен ещё склад!")
+	carry.clear()
+	var wants: Array = WANT_TOOLS.get(prof, [])
+	for t in wants:
+		if not tools.has(t) and w.take_stock(t, 1):
+			tools[t] = true
+			bubble("Новый инструмент!")
+	_idle(0.2)
+
+
+func _do_eat() -> void:
+	var ate := 0
+	for f in G.FOOD_ORDER:
+		while hunger < 88.0 and w.take_stock(f, 1):
+			hunger = minf(100.0, hunger + float(G.FOOD_VAL[f]))
+			ate += 1
+		if hunger >= 88.0:
+			break
+	if ate > 0:
+		_begin_work("eat", 2.5, "Ест")
+	else:
+		_idle(0.5)
+
+
+func _sleep(dt: float) -> void:
+	energy = minf(100.0, energy + dt * (2.4 if inside else 1.3))
+	if inside:
+		hp = minf(100.0, hp + dt * 0.4)
+	var night: bool = w.is_night()
+	var danger: bool = (not inside) and w.nearest_hostile(pos, 110.0) != null
+	if thirst < 12.0 or hunger < 12.0 or energy >= 99.0 or (energy >= 85.0 and not night) or danger:
+		inside = false
+		state = "idle"
+		timer = 0.3
+		act = "Проснулся"
+
+
+# ------------------------------------------------------------------ охота и бой
+func _start_hunt(a) -> bool:
+	hunt_target = a
+	state = "hunt"
+	goal = "hunt"
+	act = "Охота: " + str(Animal.STATS[a.kind].name)
+	hunt_repath = 0.0
+	path = PackedVector2Array()
+	path_i = 0
+	return true
+
+
+func _hunt(dt: float) -> void:
+	var a = hunt_target
+	if a == null or not a.alive:
+		hunt_target = null
+		_idle(0.3)
+		return
+	if hp < 30.0 and a.hostile():
+		hunt_target = null
+		_idle(0.0)
+		return
+	var d: Vector2 = a.pos - pos
+	var dist := d.length()
+	if dist > 24.0:
+		hunt_repath -= dt
+		if hunt_repath <= 0.0 or path_i >= path.size():
+			hunt_repath = 0.6
+			var p = w.path_any(pos, w.target_cells(w.cell_of(a.pos)))
+			if p == null:
+				hunt_target = null
+				_idle(1.0)
+				return
+			path = p
+			path_i = 0
+		_move(dt)
+		if dist > 560.0:
+			hunt_target = null
+			_idle(1.0)
+	else:
+		frame += dt * 4.0
+		if absf(d.x) > absf(d.y):
+			dir = 3 if d.x > 0.0 else 2
+		else:
+			dir = 0 if d.y > 0.0 else 1
+		if atk_cd <= 0.0:
+			atk_cd = 0.9
+			var dmg := 9.0 + (8.0 if tools.has("spear") else 0.0) + sk(prof) * 0.4
+			w.hit_animal(a, dmg, self)
+			add_skill(prof, 0.03)
+
+
+# ------------------------------------------------------------------ отрисовка и сохранение
+func sprite_cell() -> Vector2i:
+	var f := int(frame) % 4
+	if state == "work":
+		if work_kind == "build" or work_kind == "gather" or work_kind == "mine" or work_kind.begins_with("farm"):
+			return Vector2i(f, 3)
+		return Vector2i(0, 0)
+	if state == "hunt" and atk_cd > 0.45:
+		return Vector2i(f, 3)
+	var row := 0
+	if dir == 1:
+		row = 1
+	elif dir == 2 or dir == 3:
+		row = 2
+	if state == "walk" or state == "hunt":
+		return Vector2i(f, row)
+	return Vector2i(0, row)
+
+
+func to_dict() -> Dictionary:
+	return {"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth,
+		"pr": prof, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools, "home": home}
+
+
+static func from_dict(d: Dictionary, world) -> Villager:
+	var v := Villager.new()
+	v.w = world
+	v.id = int(d.id)
+	v.vname = str(d.n)
+	v.age = int(d.age)
+	v.hp = float(d.hp)
+	v.hunger = float(d.hu)
+	v.thirst = float(d.th)
+	v.energy = float(d.en)
+	v.warmth = float(d.wa)
+	v.prof = str(d.pr)
+	v.skills = d.sk
+	v.pos = Vector2(float(d.x), float(d.y))
+	v.hair = int(d.hair)
+	v.carry = {}
+	for k in d.carry:
+		v.carry[k] = int(d.carry[k])
+	v.tools = d.tools
+	v.home = int(d.home)
+	return v

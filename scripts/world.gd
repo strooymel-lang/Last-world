@@ -1,0 +1,1871 @@
+class_name World
+extends Node2D
+# Мир: генерация, симуляция, отрисовка, сохранение.
+
+signal message(text: String)
+signal game_over
+
+const T := 32
+const TL_SAND := 2
+const TL_GRASS := 3
+const TL_DARK := 4
+const TL_DIRT := 5
+const TL_STONE := 6
+const W := 120
+const H := 120
+
+# [текстура, ширина кадра, высота кадра, число кадров]
+const OBJ_SPR := {
+	"dead": ["o_dead", 40, 56, 2], "rock": ["o_rock", 32, 28, 3], "iron": ["o_iron", 32, 28, 2],
+	"coal": ["o_coal", 32, 28, 2], "crystal": ["o_crystal", 32, 32, 2], "bush": ["o_bush", 32, 24, 2],
+	"mush": ["o_mush", 24, 16, 2], "ruin": ["o_ruin", 64, 56, 2], "ruinwall": ["o_ruinwall", 32, 32, 3],
+	"cave": ["o_cave", 48, 40, 1],
+}
+const TARGET := {"wood": 80, "stone": 50, "iron": 25, "coal": 20, "berries": 40, "mushrooms": 25}
+const LIGHT_SCALE := {"campfire": 3.4, "tower": 2.6, "house": 1.7, "workshop": 2.0, "barracks": 2.0}
+const WEATHER_NAME := {"clear": "Ясно", "cloudy": "Облачно", "rain": "Дождь", "storm": "Гроза", "snow": "Снег"}
+const SEASON_NAME := ["Весна", "Лето", "Осень", "Зима"]
+const SEASON_BASE := [11.0, 21.0, 8.0, -9.0]
+const WEATHER_TEMP := {"clear": 0.0, "cloudy": -1.5, "rain": -4.0, "storm": -6.0, "snow": -3.0}
+const DAY_KEYS := [[0.0, Color(0.20, 0.25, 0.42)], [5.0, Color(0.24, 0.28, 0.45)], [6.5, Color(0.85, 0.62, 0.55)],
+	[8.0, Color(1.0, 0.95, 0.9)], [12.0, Color(1, 1, 1)], [17.0, Color(1.0, 0.93, 0.85)], [19.0, Color(0.9, 0.55, 0.45)],
+	[21.0, Color(0.35, 0.32, 0.5)], [24.0, Color(0.20, 0.25, 0.42)]]
+
+var seed_val := 0
+var tiles := PackedByteArray()
+var tvar := PackedByteArray()
+var revealed := PackedByteArray()
+var solid := PackedByteArray()
+var objs: Array = []
+var bgrid := PackedInt32Array()
+var buildings := {}
+var next_bid := 1
+var next_vid := 1
+var villagers: Array = []
+var animals: Array = []
+var stock := {}
+var astar := AStarGrid2D.new()
+var astar_ready := false
+var time_s := 0.0
+var weather := "clear"
+var weather_t := 90.0
+var temp_mod := 0.0
+var temp_mod_t := 0.0
+var claimed := {}
+var craft_queue: Array = []
+var spawn_cell := Vector2i(60, 60)
+var bank_cells: Array = []
+var poi: Array = []
+var lights := {}
+var fxs: Array = []
+var shots: Array = []
+var speed := 1.0
+var anim_t := 0.0
+var camera: Camera2D
+var mod_node: CanvasModulate
+var ghost := {}
+var selected := {}
+var event_t := 80.0
+var respawn_t := 60.0
+var assign_t := 2.0
+var dead_count := 0
+var rng := RandomNumberGenerator.new()
+var night_f := 0.0
+var tile_tex: Array = []
+var warn_cd := 0.0
+var frozen := false
+var font: Font
+
+
+func _ready() -> void:
+	font = ThemeDB.fallback_font
+	mod_node = CanvasModulate.new()
+	add_child(mod_node)
+	for n in G.TILE_TEX:
+		tile_tex.append(G.tex(n))
+
+
+# =================================================================== утилиты
+func hour() -> float:
+	return fmod(time_s, G.DAY_LEN) / G.DAY_LEN * 24.0
+
+
+func day_num() -> int:
+	return int(time_s / G.DAY_LEN) + 1
+
+
+func season() -> int:
+	return int(time_s / G.DAY_LEN / 3.0) % 4
+
+
+func is_night() -> bool:
+	var h := hour()
+	return h >= 21.5 or h < 5.5
+
+
+func ambient_temp() -> float:
+	var h := hour()
+	var daily := -5.0 * cos((h - 3.0) / 24.0 * TAU)
+	return float(SEASON_BASE[season()]) + daily + float(WEATHER_TEMP.get(weather, 0.0)) + temp_mod
+
+
+func cell_of(p: Vector2) -> Vector2i:
+	return Vector2i(clampi(int(floor(p.x / T)), 0, W - 1), clampi(int(floor(p.y / T)), 0, H - 1))
+
+
+func center_of(c: Vector2i) -> Vector2:
+	return Vector2(c.x * T + T * 0.5, c.y * T + T * 0.5)
+
+
+func in_map(c: Vector2i) -> bool:
+	return c.x >= 0 and c.y >= 0 and c.x < W and c.y < H
+
+
+func walkable_px(p: Vector2) -> bool:
+	var c := Vector2i(int(floor(p.x / T)), int(floor(p.y / T)))
+	if not in_map(c):
+		return false
+	return solid[c.y * W + c.x] == 0
+
+
+func is_shallow_px(p: Vector2) -> bool:
+	var c := cell_of(p)
+	return tiles[c.y * W + c.x] == G.T_SHALLOW
+
+
+func msg(t: String) -> void:
+	message.emit(t)
+
+
+func warn(t: String) -> void:
+	if warn_cd <= 0.0:
+		warn_cd = 25.0
+		msg(t)
+
+
+func fx_text(p: Vector2, t: String, c: Color) -> void:
+	fxs.append({"p": p + Vector2(0, -22), "t": 1.6, "txt": t, "c": c})
+
+
+func sfx_at(p: Vector2, name: String) -> void:
+	if camera == null:
+		return
+	var d := camera.get_screen_center_position().distance_to(p)
+	if d < 520.0:
+		G.sfx(name, clampf(1.0 - d / 560.0, 0.15, 1.0))
+
+
+func get_stock(r: String) -> int:
+	return int(stock.get(r, 0))
+
+
+func take_stock(r: String, n: int) -> bool:
+	if get_stock(r) >= n:
+		stock[r] = get_stock(r) - n
+		return true
+	return false
+
+
+func stock_cap() -> int:
+	var cap := 0
+	for b in buildings.values():
+		if b.done:
+			if b.type == "campfire":
+				cap += 60
+			elif b.type == "storage":
+				cap += 120
+	return maxi(cap, 40)
+
+
+func add_stock(r: String, n: int) -> int:
+	var cur := get_stock(r)
+	var a := clampi(stock_cap() - cur, 0, n)
+	stock[r] = cur + a
+	return a
+
+
+func food_total() -> int:
+	var n := 0
+	for f in G.FOOD_VAL:
+		n += get_stock(f)
+	return n
+
+
+func get_building(id: int) -> Variant:
+	return buildings.get(id, null)
+
+
+func obj_at(c: Vector2i) -> Variant:
+	if not in_map(c):
+		return null
+	return objs[c.y * W + c.x]
+
+
+func footprint_cells(b: Dictionary) -> Array:
+	var out: Array = []
+	for dy in int(b.sy):
+		for dx in int(b.sx):
+			out.append(Vector2i(int(b.x) + dx, int(b.y) + dy))
+	return out
+
+
+func access_cells(b: Dictionary) -> Array:
+	var out: Array = []
+	for dy in range(-1, int(b.sy) + 1):
+		for dx in range(-1, int(b.sx) + 1):
+			if dx >= 0 and dx < int(b.sx) and dy >= 0 and dy < int(b.sy):
+				continue
+			out.append(Vector2i(int(b.x) + dx, int(b.y) + dy))
+	return out
+
+
+func target_cells(c: Vector2i) -> Array:
+	var out: Array = [c]
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if dx != 0 or dy != 0:
+				out.append(c + Vector2i(dx, dy))
+	return out
+
+
+func _set_blocked(c: Vector2i, on: bool) -> void:
+	var i := c.y * W + c.x
+	solid[i] = 1 if on else 0
+	if astar_ready:
+		astar.set_point_solid(c, on)
+
+
+# =================================================================== пути
+func _free_neighbor(c: Vector2i) -> Variant:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var n := c + Vector2i(dx, dy)
+			if in_map(n) and solid[n.y * W + n.x] == 0:
+				return n
+	return null
+
+
+func _astar_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var f := from
+	if solid[f.y * W + f.x] == 1:
+		var nb = _free_neighbor(f)
+		if nb == null:
+			return out
+		f = nb
+		out.append(center_of(f))
+	var p = astar.get_id_path(f, to)
+	if p.is_empty():
+		return PackedVector2Array()
+	for k in range(1, p.size()):
+		out.append(center_of(p[k]))
+	if p.size() == 1 and out.is_empty():
+		out.append(center_of(to))
+	return out
+
+
+func path_any(pos: Vector2, cands: Array) -> Variant:
+	var from := cell_of(pos)
+	var list: Array = []
+	for c in cands:
+		if in_map(c) and solid[c.y * W + c.x] == 0:
+			list.append(c)
+	if list.is_empty():
+		return null
+	list.sort_custom(func(a, b): return (a - from).length_squared() < (b - from).length_squared())
+	var tries := 0
+	for c in list:
+		if c == from:
+			return PackedVector2Array([center_of(c)])
+		var p := _astar_path(from, c)
+		if p.size() > 0:
+			return p
+		tries += 1
+		if tries >= 4:
+			break
+	return null
+
+
+# =================================================================== генерация
+func _quantile(arr: PackedFloat32Array, q: float) -> float:
+	var c := arr.duplicate()
+	c.sort()
+	return c[int(q * (c.size() - 1))]
+
+
+func new_world(sd: int) -> void:
+	seed_val = sd
+	rng.seed = sd
+	_alloc()
+	_gen_terrain()
+	_gen_objects()
+	_finish_setup()
+	_gen_animals()
+	_start_settlement()
+
+
+func _alloc() -> void:
+	var n := W * H
+	tiles.resize(n)
+	tvar.resize(n)
+	revealed.resize(n)
+	solid.resize(n)
+	bgrid.resize(n)
+	objs.resize(n)
+	for i in n:
+		objs[i] = null
+
+
+func _noise(sd: int, freq: float, oct: int) -> FastNoiseLite:
+	var nz := FastNoiseLite.new()
+	nz.seed = sd
+	nz.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	nz.frequency = freq
+	nz.fractal_type = FastNoiseLite.FRACTAL_FBM
+	nz.fractal_octaves = oct
+	return nz
+
+
+func _gen_terrain() -> void:
+	var n := W * H
+	var ne := _noise(seed_val, 0.03, 4)
+	var nm := _noise(seed_val + 101, 0.05, 3)
+	var nr := _noise(seed_val + 202, 0.018, 2)
+	var nf := _noise(seed_val + 303, 0.09, 1)
+	var ev := PackedFloat32Array()
+	var mv := PackedFloat32Array()
+	var rv := PackedFloat32Array()
+	var fv := PackedFloat32Array()
+	ev.resize(n)
+	mv.resize(n)
+	rv.resize(n)
+	fv.resize(n)
+	for y in H:
+		for x in W:
+			var i := y * W + x
+			ev[i] = ne.get_noise_2d(x, y)
+			mv[i] = nm.get_noise_2d(x, y)
+			rv[i] = absf(nr.get_noise_2d(x, y))
+			fv[i] = nf.get_noise_2d(x, y)
+	var q_deep := _quantile(ev, 0.10)
+	var q_shal := _quantile(ev, 0.14)
+	var q_sand := _quantile(ev, 0.17)
+	var q_rock := _quantile(ev, 0.81)
+	var q_mount := _quantile(ev, 0.88)
+	var q_forest := _quantile(mv, 0.60)
+	var q_rdeep := _quantile(rv, 0.035)
+	var q_rshal := _quantile(rv, 0.065)
+	var q_ford := _quantile(fv, 0.70)
+	for y in H:
+		for x in W:
+			var i := y * W + x
+			var e: float = ev[i]
+			var edge := mini(mini(x, y), mini(W - 1 - x, H - 1 - y))
+			if edge < 7:
+				e -= float(7 - edge) * 0.07
+			var d := Vector2(x - spawn_cell.x, y - spawn_cell.y).length()
+			var t: int = G.T_GRASS
+			if e < q_deep:
+				t = G.T_DEEP
+			elif e < q_shal:
+				t = G.T_SHALLOW
+			elif e < q_sand:
+				t = G.T_SAND
+			elif ev[i] > q_mount:
+				t = G.T_STONE
+			elif ev[i] > q_rock:
+				t = G.T_DIRT
+			else:
+				t = G.T_DARK if mv[i] > q_forest else G.T_GRASS
+			if d > 10.0 and t != G.T_STONE and edge >= 3:
+				if rv[i] < q_rdeep:
+					t = G.T_SHALLOW if fv[i] > q_ford else G.T_DEEP
+				elif rv[i] < q_rshal and t != G.T_DEEP:
+					t = G.T_SHALLOW
+			if edge < 3:
+				t = G.T_DEEP
+			if d < 9.0:
+				t = G.T_GRASS
+			tiles[i] = t
+			tvar[i] = rng.randi() % 4
+	# песок у берегов
+	for y in range(1, H - 1):
+		for x in range(1, W - 1):
+			var i2 := y * W + x
+			var t2 := int(tiles[i2])
+			if t2 == G.T_GRASS or t2 == G.T_DARK:
+				if tiles[i2 - 1] <= G.T_SHALLOW or tiles[i2 + 1] <= G.T_SHALLOW or tiles[i2 - W] <= G.T_SHALLOW or tiles[i2 + W] <= G.T_SHALLOW:
+					if rng.randf() < 0.75 and Vector2(x - spawn_cell.x, y - spawn_cell.y).length() > 9.0:
+						tiles[i2] = G.T_SAND
+
+
+func _put(cx: int, cy: int, t: String, v: int = -1) -> void:
+	var i := cy * W + cx
+	var o := {"t": t, "x": cx, "y": cy, "amt": int(G.OBJ[t].amt), "v": (v if v >= 0 else rng.randi() % 6), "rg": 0.0}
+	objs[i] = o
+	if bool(G.OBJ[t].solid):
+		solid[i] = 1
+
+
+func _cell_free(cx: int, cy: int) -> bool:
+	if cx < 2 or cy < 2 or cx >= W - 2 or cy >= H - 2:
+		return false
+	var i := cy * W + cx
+	return objs[i] == null and tiles[i] > G.T_SHALLOW and solid[i] == 0 and bgrid[i] == 0
+
+
+func _scatter_near(t: String, count: int, rmin: float, rmax: float) -> void:
+	for k in count:
+		for tr in 40:
+			var ang := rng.randf() * TAU
+			var r := rng.randf_range(rmin, rmax)
+			var cx := spawn_cell.x + int(cos(ang) * r)
+			var cy := spawn_cell.y + int(sin(ang) * r)
+			if _cell_free(cx, cy):
+				_put(cx, cy, t)
+				break
+
+
+func _gen_objects() -> void:
+	for y in range(3, H - 3):
+		for x in range(3, W - 3):
+			var i := y * W + x
+			if objs[i] != null:
+				continue
+			var d := Vector2(x - spawn_cell.x, y - spawn_cell.y).length()
+			if d < 6.0:
+				continue
+			var t := int(tiles[i])
+			var r := rng.randf()
+			match t:
+				TL_GRASS:
+					if r < 0.045:
+						_put(x, y, "tree")
+					elif r < 0.060:
+						_put(x, y, "bush")
+					elif r < 0.068:
+						_put(x, y, "mush")
+					elif r < 0.076:
+						_put(x, y, "rock")
+				TL_DARK:
+					if r < 0.42:
+						if rng.randf() < 0.08:
+							_put(x, y, "dead")
+						else:
+							_put(x, y, "tree")
+					elif r < 0.435:
+						_put(x, y, "mush")
+					elif r < 0.445:
+						_put(x, y, "bush")
+					elif r < 0.452:
+						_put(x, y, "rock")
+				TL_DIRT:
+					if r < 0.05:
+						_put(x, y, "rock")
+					elif r < 0.08:
+						_put(x, y, "dead")
+					elif r < 0.09:
+						_put(x, y, "iron")
+				TL_STONE:
+					if r < 0.16:
+						_put(x, y, "rock")
+					elif r < 0.21:
+						_put(x, y, "iron")
+					elif r < 0.255:
+						_put(x, y, "coal")
+					elif r < 0.261:
+						_put(x, y, "crystal")
+				TL_SAND:
+					if r < 0.004:
+						_put(x, y, "rock")
+	# гарантированные ресурсы у старта
+	_scatter_near("tree", 16, 6.5, 12.0)
+	_scatter_near("bush", 7, 5.5, 10.0)
+	_scatter_near("mush", 4, 6.0, 11.0)
+	_scatter_near("rock", 5, 6.5, 11.0)
+	_gen_outcrop()
+	_gen_ruins()
+	_gen_caves()
+
+
+func _gen_outcrop() -> void:
+	var cands := [Vector2i(-13, -7), Vector2i(13, -8), Vector2i(-12, 9), Vector2i(12, 10), Vector2i(0, -15), Vector2i(0, 15)]
+	for off in cands:
+		var c: Vector2i = spawn_cell + off
+		var t := int(tiles[c.y * W + c.x])
+		if t == G.T_GRASS or t == G.T_DARK or t == G.T_DIRT:
+			for dy in range(-3, 4):
+				for dx in range(-3, 4):
+					if Vector2(dx, dy).length() <= 3.4:
+						var i := (c.y + dy) * W + c.x + dx
+						if tiles[i] > G.T_SHALLOW:
+							tiles[i] = G.T_DIRT
+							objs[i] = null
+							solid[i] = 0
+			for k in 8:
+				var cc := c + Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3))
+				if _cell_free(cc.x, cc.y):
+					_put(cc.x, cc.y, "rock")
+			for k in 5:
+				var cc2 := c + Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3))
+				if _cell_free(cc2.x, cc2.y):
+					_put(cc2.x, cc2.y, "iron")
+			for k in 4:
+				var cc3 := c + Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3))
+				if _cell_free(cc3.x, cc3.y):
+					_put(cc3.x, cc3.y, "coal")
+			return
+
+
+func _gen_ruins() -> void:
+	var made := 0
+	var tries := 0
+	var centers: Array = []
+	while made < 6 and tries < 600:
+		tries += 1
+		var c := Vector2i(rng.randi_range(14, W - 15), rng.randi_range(14, H - 15))
+		if Vector2(c - spawn_cell).length() < 24.0:
+			continue
+		var ok := true
+		for o in centers:
+			if Vector2(c - o).length() < 22.0:
+				ok = false
+		if not ok:
+			continue
+		var t0 := int(tiles[c.y * W + c.x])
+		if t0 != G.T_GRASS and t0 != G.T_DARK and t0 != G.T_DIRT:
+			continue
+		centers.append(c)
+		made += 1
+		for dy in range(-5, 6):
+			for dx in range(-5, 6):
+				var x := c.x + dx
+				var y := c.y + dy
+				var i := y * W + x
+				if tiles[i] <= G.T_SHALLOW or tiles[i] == G.T_STONE:
+					continue
+				if Vector2(dx, dy).length() < 5.2:
+					tiles[i] = G.T_COBBLE if rng.randf() < 0.5 else G.T_DIRT
+					objs[i] = null
+					solid[i] = 0
+		var placed: Array = []
+		var nh := rng.randi_range(3, 5)
+		for k in nh:
+			for tr in 20:
+				var cc := c + Vector2i(rng.randi_range(-4, 4), rng.randi_range(-4, 4))
+				var near := false
+				for pp in placed:
+					if absi(pp.x - cc.x) < 3 and absi(pp.y - cc.y) < 3:
+						near = true
+				if not near and _cell_free(cc.x, cc.y):
+					_put(cc.x, cc.y, "ruin")
+					placed.append(cc)
+					break
+		for k in 7:
+			var cw := c + Vector2i(rng.randi_range(-4, 4), rng.randi_range(-4, 4))
+			if _cell_free(cw.x, cw.y):
+				_put(cw.x, cw.y, "ruinwall")
+
+
+func _gen_caves() -> void:
+	var cands: Array = []
+	for y in range(8, H - 8):
+		for x in range(8, W - 8):
+			var i := y * W + x
+			if tiles[i] == G.T_STONE and objs[i] == null:
+				if tiles[i - 1] != G.T_STONE or tiles[i + 1] != G.T_STONE or tiles[i - W] != G.T_STONE or tiles[i + W] != G.T_STONE:
+					if Vector2(x - spawn_cell.x, y - spawn_cell.y).length() > 20.0:
+						cands.append(Vector2i(x, y))
+	cands.shuffle()
+	var chosen: Array = []
+	for c in cands:
+		var ok := true
+		for o in chosen:
+			if Vector2(c - o).length() < 16.0:
+				ok = false
+		if ok:
+			chosen.append(c)
+			_put(c.x, c.y, "cave", 0)
+		if chosen.size() >= 7:
+			break
+
+
+func _gen_animals() -> void:
+	var counts := {"deer": 28, "rabbit": 22, "wolf": 14, "bear": 5}
+	for kind in counts:
+		var made := 0
+		var tries := 0
+		while made < int(counts[kind]) and tries < 1500:
+			tries += 1
+			var c := Vector2i(rng.randi_range(5, W - 6), rng.randi_range(5, H - 6))
+			var d := Vector2(c - spawn_cell).length()
+			var t := int(tiles[c.y * W + c.x])
+			if solid[c.y * W + c.x] == 1 or t <= G.T_SHALLOW:
+				continue
+			if kind == "wolf" and (d < 24.0 or t == G.T_SAND):
+				continue
+			if kind == "bear" and (d < 32.0 or (t != G.T_DARK and t != G.T_STONE)):
+				continue
+			if (kind == "deer" or kind == "rabbit") and d < 11.0:
+				continue
+			spawn_animal(kind, center_of(c))
+			made += 1
+
+
+func spawn_animal(kind: String, p: Vector2) -> Animal:
+	var a := Animal.new()
+	a.setup(kind, p, self)
+	animals.append(a)
+	return a
+
+
+func _finish_setup() -> void:
+	for i in W * H:
+		if tiles[i] == G.T_DEEP:
+			solid[i] = 1
+	poi.clear()
+	for o in objs:
+		if o != null and (o.t == "ruin" or o.t == "cave"):
+			poi.append(o)
+	astar = AStarGrid2D.new()
+	astar.region = Rect2i(0, 0, W, H)
+	astar.cell_size = Vector2(1, 1)
+	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	astar.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	astar.update()
+	for i in W * H:
+		var c := Vector2i(i % W, i / W)
+		if solid[i] == 1:
+			astar.set_point_solid(c, true)
+		elif tiles[i] == G.T_SHALLOW:
+			astar.set_point_weight_scale(c, 2.0)
+	astar_ready = true
+	bank_cells.clear()
+	for y in range(2, H - 2):
+		for x in range(2, W - 2):
+			var i2 := y * W + x
+			if tiles[i2] > G.T_SHALLOW and solid[i2] == 0:
+				if tiles[i2 - 1] <= G.T_SHALLOW or tiles[i2 + 1] <= G.T_SHALLOW or tiles[i2 - W] <= G.T_SHALLOW or tiles[i2 + W] <= G.T_SHALLOW:
+					bank_cells.append(Vector2i(x, y))
+
+
+func _ensure_path(a: Vector2i, b: Vector2i) -> void:
+	if not astar.get_id_path(a, b).is_empty():
+		return
+	var steps := int(Vector2(b - a).length()) + 1
+	for k in steps + 1:
+		var c := Vector2i(Vector2(a).lerp(Vector2(b), float(k) / steps).round())
+		var i := c.y * W + c.x
+		if tiles[i] == G.T_DEEP:
+			tiles[i] = G.T_SHALLOW
+		if tiles[i] == G.T_STONE:
+			tiles[i] = G.T_DIRT
+		objs[i] = null
+		_set_blocked(c, false)
+		if tiles[i] == G.T_SHALLOW:
+			astar.set_point_weight_scale(c, 2.0)
+
+
+func _start_settlement() -> void:
+	# проходимость стартовой зоны
+	for off in [Vector2i(-13, -7), Vector2i(13, -8), Vector2i(-12, 9), Vector2i(12, 10)]:
+		var c: Vector2i = spawn_cell + off
+		if tiles[c.y * W + c.x] == G.T_DIRT:
+			_ensure_path(spawn_cell + Vector2i(0, 2), c)
+	stock = {"wood": 30, "stone": 12, "berries": 14, "mushrooms": 6, "grain": 6}
+	reveal(spawn_cell, 11)
+	var fire = place_building("campfire", spawn_cell, true)
+	fire.done = true
+	fire.prog = 1.0
+	_make_light(fire)
+	var profs := ["builder", "gatherer", "miner", "hunter"]
+	for k in 4:
+		var c2 := spawn_cell + Vector2i(k - 2, 2)
+		add_villager(c2, profs[k])
+	time_s = G.DAY_LEN * 8.0 / 24.0
+	msg("Вы очнулись в чужом мире. Соберите ресурсы и постройте дом.")
+
+
+func add_villager(c: Vector2i, prof: String) -> Villager:
+	var v := Villager.new()
+	v.w = self
+	v.id = next_vid
+	next_vid += 1
+	var fem := rng.randf() < 0.45
+	var names: Array = G.NAMES_F if fem else G.NAMES_M
+	v.vname = str(names[rng.randi() % names.size()])
+	v.age = rng.randi_range(17, 52)
+	v.hair = rng.randi() % 3
+	v.prof = prof
+	v.pos = center_of(c) + Vector2(rng.randf_range(-6, 6), rng.randf_range(-4, 4))
+	for p in G.PROF_ORDER:
+		if p != "none":
+			v.skills[p] = float(rng.randi_range(0, 2))
+	if prof != "none":
+		v.skills[prof] = float(v.skills.get(prof, 0.0)) + 2.0
+	v.timer = rng.randf_range(0.2, 1.2)
+	villagers.append(v)
+	reveal(c, 5)
+	return v
+
+
+# =================================================================== туман и объекты
+func reveal(c: Vector2i, r: int) -> void:
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			if dx * dx + dy * dy <= r * r + r:
+				var x := c.x + dx
+				var y := c.y + dy
+				if x >= 0 and y >= 0 and x < W and y < H:
+					revealed[y * W + x] = 1
+
+
+func _near_revealed(c: Vector2i, r: int) -> bool:
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var x := c.x + dx
+			var y := c.y + dy
+			if x >= 0 and y >= 0 and x < W and y < H and revealed[y * W + x] == 1:
+				return true
+	return false
+
+
+func remove_obj(c: Vector2i) -> void:
+	var i := c.y * W + c.x
+	var o = objs[i]
+	objs[i] = null
+	if o != null and (o.t == "ruin" or o.t == "cave"):
+		poi.erase(o)
+	if bgrid[i] == 0 and tiles[i] != G.T_DEEP:
+		_set_blocked(c, false)
+	claimed.erase(i)
+
+
+func deplete_obj(o: Dictionary) -> void:
+	if o.t == "bush" or o.t == "mush":
+		o.rg = 0.0
+	else:
+		remove_obj(Vector2i(o.x, o.y))
+
+
+func claim_obj(o: Dictionary, v) -> void:
+	release_claim(v)
+	v.claim_idx = int(o.y) * W + int(o.x)
+	claimed[v.claim_idx] = v.id
+
+
+func release_claim(v) -> void:
+	if v.claim_idx >= 0:
+		if claimed.get(v.claim_idx, -1) == v.id:
+			claimed.erase(v.claim_idx)
+		v.claim_idx = -1
+
+
+func find_resource(res: String, pos: Vector2, vid: int, maxd: int = 45) -> Variant:
+	var pc := cell_of(pos)
+	var best = null
+	var bd := 1e9
+	for y in range(maxi(0, pc.y - maxd), mini(H, pc.y + maxd + 1)):
+		for x in range(maxi(0, pc.x - maxd), mini(W, pc.x + maxd + 1)):
+			var i := y * W + x
+			var o = objs[i]
+			if o == null or revealed[i] == 0 or int(o.amt) <= 0:
+				continue
+			if G.OBJ[o.t].res != res:
+				continue
+			if claimed.has(i) and claimed[i] != vid:
+				continue
+			var d := float((x - pc.x) * (x - pc.x) + (y - pc.y) * (y - pc.y))
+			if d < bd:
+				bd = d
+				best = o
+	return best
+
+
+func find_forage(pos: Vector2, vid: int) -> Variant:
+	var a = find_resource("berries", pos, vid, 30)
+	var b = find_resource("mushrooms", pos, vid, 30)
+	if a == null:
+		return b
+	if b == null:
+		return a
+	var pc := cell_of(pos)
+	var da := Vector2(a.x - pc.x, a.y - pc.y).length()
+	var db := Vector2(b.x - pc.x, b.y - pc.y).length()
+	return a if da <= db else b
+
+
+func rank_needs(list: Array) -> Array:
+	var out := list.duplicate()
+	out.sort_custom(func(a, b): return float(get_stock(a)) / float(TARGET.get(a, 40)) < float(get_stock(b)) / float(TARGET.get(b, 40)))
+	return out
+
+
+func loot_obj(o: Dictionary, v) -> void:
+	o.amt = 0
+	poi.erase(o)
+	var c := Vector2i(o.x, o.y)
+	if o.t == "ruin":
+		var items := {"iron": rng.randi_range(0, 4), "grain": rng.randi_range(2, 6), "plank": rng.randi_range(0, 4), "wood": rng.randi_range(2, 8)}
+		if rng.randf() < 0.25:
+			items["crystal"] = 1
+		if rng.randf() < 0.3:
+			items["medicine"] = 1
+		for k in items:
+			if int(items[k]) > 0:
+				add_stock(str(k), int(items[k]))
+		var text := "%s нашёл припасы в руинах." % v.vname
+		if rng.randf() < 0.45 and villagers.size() < 40:
+			var nv := add_villager(c + Vector2i(0, 1), "none")
+			nv.bubble("Спасибо, что нашли меня!", 4.0)
+			text += " Выживший присоединился к посёлку!"
+		msg(text)
+	elif o.t == "cave":
+		if rng.randf() < 0.25:
+			var bear := spawn_animal("bear", center_of(c + Vector2i(0, 1)))
+			bear.home = bear.pos
+			msg("Из пещеры вышел медведь!")
+		else:
+			add_stock("iron", rng.randi_range(2, 5))
+			add_stock("coal", rng.randi_range(2, 6))
+			var tx := "%s обыскал пещеру: железо и уголь." % v.vname
+			if rng.randf() < 0.3:
+				add_stock("crystal", rng.randi_range(1, 2))
+				tx += " Найдены кристаллы!"
+			msg(tx)
+	fx_text(center_of(c), "Находка!", Color(0.6, 1, 0.9))
+	G.sfx("click")
+
+
+# =================================================================== здания
+func can_place(t: String, c: Vector2i) -> bool:
+	var info: Dictionary = G.BUILD[t]
+	var sx: int = int(info.size[0])
+	var sy: int = int(info.size[1])
+	var stone := 0
+	for dy in sy:
+		for dx in sx:
+			var x := c.x + dx
+			var y := c.y + dy
+			if x < 2 or y < 2 or x >= W - 2 or y >= H - 2:
+				return false
+			var i := y * W + x
+			if revealed[i] == 0 or solid[i] == 1 or bgrid[i] != 0 or objs[i] != null:
+				return false
+			if tiles[i] <= G.T_SHALLOW:
+				return false
+			if tiles[i] == G.T_STONE:
+				stone += 1
+	if t == "mine" and stone < 2:
+		return false
+	return true
+
+
+func can_afford(t: String) -> bool:
+	for k in G.BUILD[t].cost:
+		if get_stock(str(k)) < int(G.BUILD[t].cost[k]):
+			return false
+	return true
+
+
+func place_building(t: String, c: Vector2i, free: bool = false) -> Variant:
+	if not free:
+		if not can_place(t, c) or not can_afford(t):
+			return null
+		for k in G.BUILD[t].cost:
+			take_stock(str(k), int(G.BUILD[t].cost[k]))
+	var info: Dictionary = G.BUILD[t]
+	var b := {"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": int(info.size[0]), "sy": int(info.size[1]),
+		"prog": 0.0, "done": false, "time": float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0}
+	next_bid += 1
+	buildings[b.id] = b
+	for fc in footprint_cells(b):
+		bgrid[fc.y * W + fc.x] = b.id
+		if bool(info.solid):
+			_set_blocked(fc, true)
+	if not free:
+		G.sfx("click")
+	return b
+
+
+func finish_building(b: Dictionary) -> void:
+	b.done = true
+	b.prog = 1.0
+	var r := 5
+	if b.type == "tower":
+		r = 11
+	reveal(Vector2i(int(b.x) + int(b.sx) / 2, int(b.y) + int(b.sy) / 2), r)
+	_make_light(b)
+	assign_homes()
+	msg("Построено: " + str(G.BUILD[b.type].name))
+	sfx_at(center_of(Vector2i(b.x, b.y)), "build")
+
+
+func demolish(b: Dictionary) -> void:
+	for k in G.BUILD[b.type].cost:
+		add_stock(str(k), int(int(G.BUILD[b.type].cost[k]) / 2))
+	for fc in footprint_cells(b):
+		bgrid[fc.y * W + fc.x] = 0
+		if tiles[fc.y * W + fc.x] != G.T_DEEP and objs[fc.y * W + fc.x] == null:
+			_set_blocked(fc, false)
+	if lights.has(b.id):
+		lights[b.id].queue_free()
+		lights.erase(b.id)
+	buildings.erase(b.id)
+	for v in villagers:
+		if v.home == b.id:
+			v.home = 0
+	assign_homes()
+	msg("Здание снесено: " + str(G.BUILD[b.type].name))
+
+
+func _make_light(b: Dictionary) -> void:
+	if bool(G.settings.low_gfx) or not LIGHT_SCALE.has(b.type) or lights.has(b.id):
+		return
+	var l := PointLight2D.new()
+	l.texture = G.tex("fx_light")
+	l.texture_scale = float(LIGHT_SCALE[b.type])
+	l.color = Color(1.0, 0.72, 0.42)
+	l.energy = 0.0
+	l.position = Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy)) * T - (44 if b.type == "tower" else 12))
+	add_child(l)
+	lights[b.id] = l
+
+
+func assign_homes() -> void:
+	var cap := {}
+	for b in buildings.values():
+		if b.type == "house" and b.done:
+			cap[b.id] = 2
+	for v in villagers:
+		if cap.has(v.home) and int(cap[v.home]) > 0:
+			cap[v.home] = int(cap[v.home]) - 1
+		else:
+			v.home = 0
+	for v in villagers:
+		if v.home == 0:
+			for hid in cap:
+				if int(cap[hid]) > 0:
+					v.home = hid
+					cap[hid] = int(cap[hid]) - 1
+					break
+
+
+func free_beds() -> int:
+	var n := 0
+	for b in buildings.values():
+		if b.type == "house" and b.done:
+			n += 2
+	return n - villagers.size()
+
+
+func nearest_building_of(pos: Vector2, types: Array) -> Variant:
+	var best = null
+	var bd := 1e9
+	for b in buildings.values():
+		if b.done and types.has(b.type):
+			var d := pos.distance_to(Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy) * 0.5) * T))
+			if d < bd:
+				bd = d
+				best = b
+	return best
+
+
+func nearest_storage(pos: Vector2) -> Variant:
+	return nearest_building_of(pos, ["campfire", "storage"])
+
+
+func near_fire(pos: Vector2) -> bool:
+	for b in buildings.values():
+		if b.done and (b.type == "campfire" or b.type == "workshop"):
+			var c := Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy) * 0.5) * T)
+			if pos.distance_squared_to(c) < 160.0 * 160.0:
+				return true
+	return false
+
+
+func find_site(pos: Vector2) -> Variant:
+	var best = null
+	var bd := 1e9
+	for b in buildings.values():
+		if not b.done:
+			var d := pos.distance_to(Vector2(int(b.x) * T, int(b.y) * T))
+			if d < bd:
+				bd = d
+				best = b
+	return best
+
+
+func find_mine(pos: Vector2) -> Variant:
+	var best = null
+	var bd := 1e9
+	for b in buildings.values():
+		if b.done and b.type == "mine" and int(b.users) < 2:
+			var d := pos.distance_to(Vector2(int(b.x) * T, int(b.y) * T))
+			if d < bd:
+				bd = d
+				best = b
+	return best
+
+
+func find_farm_job(pos: Vector2) -> Variant:
+	var best = null
+	var bd := 1e9
+	for b in buildings.values():
+		if b.done and b.type == "farm" and int(b.tender) == 0:
+			var a := ""
+			if int(b.stage) == 0:
+				a = "plant"
+			elif int(b.stage) == 2:
+				a = "harvest"
+			if a != "":
+				var d := pos.distance_to(Vector2(int(b.x) * T, int(b.y) * T))
+				if d < bd:
+					bd = d
+					best = {"b": b, "act": a}
+	return best
+
+
+func water_spots(pos: Vector2) -> Array:
+	var out: Array = []
+	var well = nearest_building_of(pos, ["well"])
+	if well != null:
+		out.append_array(access_cells(well))
+	var pc := cell_of(pos)
+	var picks: Array = []
+	for c in bank_cells:
+		if revealed[c.y * W + c.x] == 0:
+			continue
+		var d := (c.x - pc.x) * (c.x - pc.x) + (c.y - pc.y) * (c.y - pc.y)
+		if d > 2500:
+			continue
+		picks.append([d, c])
+	picks.sort_custom(func(a, b): return a[0] < b[0])
+	for k in mini(6, picks.size()):
+		out.append(picks[k][1])
+	return out
+
+
+func find_bank(pos: Vector2) -> Variant:
+	var pc := cell_of(pos)
+	var picks: Array = []
+	for c in bank_cells:
+		if revealed[c.y * W + c.x] == 0:
+			continue
+		var d := (c.x - pc.x) * (c.x - pc.x) + (c.y - pc.y) * (c.y - pc.y)
+		if d > 2500 or objs[c.y * W + c.x] != null:
+			continue
+		var near_deep := tiles[c.y * W + c.x - 1] == G.T_DEEP or tiles[c.y * W + c.x + 1] == G.T_DEEP or tiles[c.y * W + c.x - W] == G.T_DEEP or tiles[c.y * W + c.x + W] == G.T_DEEP
+		picks.append([d - (400 if near_deep else 0), c])
+	if picks.is_empty():
+		return null
+	picks.sort_custom(func(a, b): return a[0] < b[0])
+	return picks[rng.randi() % mini(5, picks.size())][1]
+
+
+func nearest_water_cell(c: Vector2i) -> Vector2i:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var n := c + Vector2i(dx, dy)
+			if in_map(n) and tiles[n.y * W + n.x] <= G.T_SHALLOW:
+				return n
+	return c
+
+
+func base_center() -> Vector2:
+	var s := Vector2.ZERO
+	var n := 0
+	for b in buildings.values():
+		s += Vector2(int(b.x), int(b.y))
+		n += 1
+	if n == 0:
+		return Vector2(spawn_cell)
+	return s / n
+
+
+func find_explore(pos: Vector2, vid: int) -> Variant:
+	var pc := cell_of(pos)
+	var best_o = null
+	var bd := 1e9
+	for o in poi:
+		if int(o.amt) <= 0:
+			continue
+		var i := int(o.y) * W + int(o.x)
+		if revealed[i] == 0 or (claimed.has(i) and claimed[i] != vid):
+			continue
+		var d := Vector2(o.x - pc.x, o.y - pc.y).length()
+		if d < bd:
+			bd = d
+			best_o = o
+	if best_o != null and bd < 75.0:
+		return {"kind": "loot", "obj": best_o}
+	var bc := base_center()
+	var best = null
+	bd = 1e9
+	for k in 50:
+		var ang := rng.randf() * TAU
+		var r := rng.randf_range(5.0, 46.0)
+		var c := Vector2i(int(bc.x + cos(ang) * r), int(bc.y + sin(ang) * r))
+		if c.x < 3 or c.y < 3 or c.x >= W - 3 or c.y >= H - 3:
+			continue
+		var i2 := c.y * W + c.x
+		if revealed[i2] == 1 or solid[i2] == 1 or not _near_revealed(c, 3):
+			continue
+		var d2 := Vector2(c - pc).length()
+		if d2 < bd:
+			bd = d2
+			best = c
+	if best != null:
+		return {"kind": "explore", "cell": best}
+	return null
+
+
+func idle_neighbor(v, r: float) -> Variant:
+	for o in villagers:
+		if o != v and o.state == "idle" and not o.inside and o.chat_cd <= 0.0 and o.pos.distance_to(v.pos) < r:
+			return o
+	return null
+
+
+# =================================================================== животные и бой
+func nearest_hostile(pos: Vector2, r: float) -> Variant:
+	var best = null
+	var bd := r
+	for a in animals:
+		if a.alive and a.hostile():
+			var d: float = a.pos.distance_to(pos)
+			if d < bd:
+				bd = d
+				best = a
+	return best
+
+
+func nearest_villager(pos: Vector2, r: float) -> Variant:
+	var best = null
+	var bd := r
+	for v in villagers:
+		if v.alive and not v.inside:
+			var d: float = v.pos.distance_to(pos)
+			if d < bd:
+				bd = d
+				best = v
+	return best
+
+
+func find_prey(pos: Vector2) -> Variant:
+	var best = null
+	var bd := 35.0 * T
+	for a in animals:
+		if a.alive and not a.hostile():
+			var c := cell_of(a.pos)
+			if revealed[c.y * W + c.x] == 0:
+				continue
+			var d: float = a.pos.distance_to(pos)
+			if d < bd:
+				bd = d
+				best = a
+	return best
+
+
+func hurt_villager(v, dmg: float, src: String) -> void:
+	v.hp -= dmg
+	v.death_cause = "нападения (%s)" % src
+	fx_text(v.pos, "-%d" % int(dmg), Color(1, 0.4, 0.35))
+	sfx_at(v.pos, "chop")
+	if v.state != "hunt":
+		v.interrupt()
+
+
+func hit_animal(a, dmg: float, by) -> void:
+	var was: bool = a.alive
+	a.hurt(dmg, by)
+	fx_text(a.pos, str(int(dmg)), Color(1, 0.85, 0.4))
+	sfx_at(a.pos, "chop")
+	if was and not a.alive and by != null:
+		var meat: int = int(Animal.STATS[a.kind].meat)
+		by.carry["meat"] = int(by.carry.get("meat", 0)) + meat
+		by.add_skill(by.prof, 0.2)
+		fx_text(by.pos, "+%d Мясо" % meat, Color(1, 0.6, 0.5))
+		if a.hostile():
+			msg("%s одолел: %s" % [by.vname, Animal.STATS[a.kind].name])
+
+
+# =================================================================== крафт
+func has_station(st: String) -> bool:
+	for b in buildings.values():
+		if b.done and b.type == st:
+			return true
+	return false
+
+
+func start_craft(rid: String) -> String:
+	for r in G.RECIPES:
+		if r.id == rid:
+			if not has_station(r.st):
+				return "Нужно построить: " + str(G.STATION_NAME[r.st])
+			for k in r["in"]:
+				if get_stock(str(k)) < int(r["in"][k]):
+					return "Не хватает: " + str(G.RES_NAME[k])
+			for k in r["in"]:
+				take_stock(str(k), int(r["in"][k]))
+			craft_queue.append({"id": rid, "left": float(r.t), "name": r.name})
+			G.sfx("click")
+			return ""
+	return "Неизвестный рецепт"
+
+
+# =================================================================== симуляция
+func _process(delta: float) -> void:
+	anim_t += delta
+	if speed > 0.0 and not frozen:
+		_sim(minf(delta, 0.1) * speed)
+	_update_visuals(delta)
+	queue_redraw()
+
+
+func _sim(dt: float) -> void:
+	time_s += dt
+	warn_cd = maxf(0.0, warn_cd - dt)
+	_update_weather(dt)
+	if temp_mod_t > 0.0:
+		temp_mod_t -= dt
+		if temp_mod_t <= 0.0:
+			temp_mod = 0.0
+	for v in villagers.duplicate():
+		v.tick(dt)
+		v.reveal_cd -= dt
+		if v.reveal_cd <= 0.0:
+			v.reveal_cd = 0.5
+			reveal(cell_of(v.pos), 8 if v.prof == "explorer" else 4)
+		if v.hp <= 0.0 and v.alive:
+			_kill_villager(v)
+	for a in animals.duplicate():
+		a.tick(dt)
+		if not a.alive:
+			animals.erase(a)
+	# башни
+	for b in buildings.values():
+		if b.done and b.type == "tower":
+			b.cd = maxf(0.0, float(b.cd) - dt)
+			if float(b.cd) <= 0.0:
+				var tp := Vector2((int(b.x) + 0.5) * T, (int(b.y) - 1) * T)
+				var tg = nearest_hostile(tp, 7.0 * T)
+				if tg != null:
+					b.cd = 1.5
+					shots.append({"a": tp, "b": tg.pos, "t": 0.15})
+					hit_animal(tg, 14.0, null)
+		elif b.done and b.type == "farm" and int(b.stage) == 1:
+			var gm := 1.0
+			if weather == "rain":
+				gm = 1.4
+			if season() == 3:
+				gm = 0.2
+			if is_night():
+				gm *= 0.4
+			b.grow = float(b.grow) + dt * gm
+			if float(b.grow) >= 60.0:
+				b.stage = 2
+	# отрастание ягод и грибов
+	if int(time_s * 2.0) != int((time_s - dt) * 2.0):
+		_regrow(0.5)
+	# крафт
+	if not craft_queue.is_empty():
+		var q = craft_queue[0]
+		q.left = float(q.left) - dt
+		if float(q.left) <= 0.0:
+			for r in G.RECIPES:
+				if r.id == q.id:
+					for k in r.out:
+						add_stock(str(k), int(r.out[k]))
+			msg("Готово: " + str(q.name))
+			craft_queue.pop_front()
+	assign_t -= dt
+	if assign_t <= 0.0:
+		assign_t = 3.0
+		assign_homes()
+	_events(dt)
+	respawn_t -= dt
+	if respawn_t <= 0.0:
+		respawn_t = 70.0
+		_respawn_animals()
+
+
+func _regrow(dt: float) -> void:
+	for o in objs:
+		if o != null and (o.t == "bush" or o.t == "mush"):
+			var mx: int = int(G.OBJ[o.t].amt)
+			if int(o.amt) < mx:
+				o.rg = float(o.rg) + dt
+				if float(o.rg) >= (40.0 if o.t == "bush" else 70.0) * (3.0 if season() == 3 else 1.0):
+					o.rg = 0.0
+					o.amt = int(o.amt) + 1
+
+
+func _kill_villager(v) -> void:
+	v.alive = false
+	release_claim(v)
+	var b = get_building(v.claim_b)
+	if b != null:
+		b.users = maxi(0, int(b.users) - 1)
+		if int(b.tender) == v.id:
+			b.tender = 0
+	villagers.erase(v)
+	dead_count += 1
+	msg("%s погиб от %s." % [v.vname, v.death_cause])
+	if villagers.is_empty():
+		game_over.emit()
+
+
+func _update_weather(dt: float) -> void:
+	weather_t -= dt
+	if weather_t > 0.0:
+		return
+	weather_t = rng.randf_range(70.0, 160.0)
+	var table: Array
+	match season():
+		0:
+			table = [["clear", 0.35], ["cloudy", 0.25], ["rain", 0.33], ["storm", 0.07]]
+		1:
+			table = [["clear", 0.6], ["cloudy", 0.2], ["rain", 0.15], ["storm", 0.05]]
+		2:
+			table = [["clear", 0.28], ["cloudy", 0.3], ["rain", 0.35], ["storm", 0.07]]
+		_:
+			table = [["clear", 0.35], ["cloudy", 0.25], ["snow", 0.4]]
+	var r := rng.randf()
+	var acc := 0.0
+	var old := weather
+	for e in table:
+		acc += float(e[1])
+		if r <= acc:
+			weather = str(e[0])
+			break
+	if weather != old and weather != "clear":
+		msg("Погода: " + str(WEATHER_NAME[weather]))
+
+
+func _events(dt: float) -> void:
+	event_t -= dt
+	if event_t > 0.0:
+		return
+	event_t = rng.randf_range(55.0, 110.0)
+	match rng.randi() % 6:
+		0:
+			if free_beds() > 0 and villagers.size() < 40:
+				var c := spawn_cell + Vector2i(rng.randi_range(-3, 3), 4)
+				var nv := add_villager(c, "none")
+				nv.bubble("Можно остаться у вас?", 4.0)
+				msg("К посёлку присоединился странник: %s." % nv.vname)
+			else:
+				msg("Мимо прошёл странник, но свободных домов нет. Постройте больше домов.")
+		1:
+			if is_night() or rng.randf() < 0.4:
+				var bc := base_center()
+				var ang := rng.randf() * TAU
+				var c2 := Vector2i(int(bc.x + cos(ang) * 22), int(bc.y + sin(ang) * 22))
+				c2 = Vector2i(clampi(c2.x, 4, W - 5), clampi(c2.y, 4, H - 5))
+				var made := 0
+				for k in 12:
+					var cc := c2 + Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3))
+					if in_map(cc) and solid[cc.y * W + cc.x] == 0 and made < 3:
+						spawn_animal("wolf", center_of(cc))
+						made += 1
+				if made > 0:
+					msg("Стая волков бродит у границ посёлка!")
+			else:
+				msg("Вдали слышен волчий вой.")
+		2:
+			var gift := {"iron": rng.randi_range(2, 6), "grain": rng.randi_range(4, 10), "plank": rng.randi_range(0, 4)}
+			for k in gift:
+				add_stock(str(k), int(gift[k]))
+			msg("Торговец оставил подарок: железо, зерно и доски.")
+		3:
+			if villagers.size() > 0:
+				var v: Villager = villagers[rng.randi() % villagers.size()]
+				v.hp = maxf(5.0, v.hp - 35.0)
+				v.death_cause = "болезни"
+				msg("%s заболел. Лекарство поможет." % v.vname)
+		4:
+			temp_mod = -9.0
+			temp_mod_t = 75.0
+			msg("Внезапный холод! Держитесь поближе к огню.")
+		5:
+			for o in objs:
+				if o != null and (o.t == "bush" or o.t == "mush"):
+					o.amt = int(G.OBJ[o.t].amt)
+			msg("Урожайный сезон: кусты и грибы снова полны.")
+
+
+func _respawn_animals() -> void:
+	var deer := 0
+	var wolves := 0
+	for a in animals:
+		if a.kind == "deer" or a.kind == "rabbit":
+			deer += 1
+		elif a.kind == "wolf":
+			wolves += 1
+	for k in 40:
+		if deer >= 26 and wolves >= 9:
+			break
+		var c := Vector2i(rng.randi_range(5, W - 6), rng.randi_range(5, H - 6))
+		var i := c.y * W + c.x
+		if revealed[i] == 1 or solid[i] == 1 or tiles[i] <= G.T_SHALLOW:
+			continue
+		if deer < 26:
+			spawn_animal("deer" if rng.randf() < 0.6 else "rabbit", center_of(c))
+			deer += 1
+		elif wolves < 9:
+			spawn_animal("wolf", center_of(c))
+			wolves += 1
+
+
+func _update_visuals(delta: float) -> void:
+	for f in fxs:
+		f.t = float(f.t) - delta
+		f.p = f.p + Vector2(0, -14.0 * delta)
+	fxs = fxs.filter(func(f): return float(f.t) > 0.0)
+	for s in shots:
+		s.t = float(s.t) - delta
+	shots = shots.filter(func(s): return float(s.t) > 0.0)
+	# день и ночь
+	var h := hour()
+	var col := Color(1, 1, 1)
+	for k in range(DAY_KEYS.size() - 1):
+		var a = DAY_KEYS[k]
+		var b = DAY_KEYS[k + 1]
+		if h >= float(a[0]) and h <= float(b[0]):
+			col = (a[1] as Color).lerp(b[1], (h - float(a[0])) / (float(b[0]) - float(a[0])))
+			break
+	match weather:
+		"rain":
+			col *= 0.86
+		"storm":
+			col *= 0.72
+		"cloudy":
+			col *= 0.94
+		"snow":
+			col *= 0.95
+	col.a = 1.0
+	if bool(G.settings.low_gfx):
+		col = col.lerp(Color(0.62, 0.66, 0.8), 0.5) if (col.r + col.g + col.b) / 3.0 < 0.6 else col
+	if mod_node != null:
+		mod_node.color = col
+	night_f = clampf((0.85 - (col.r + col.g + col.b) / 3.0) / 0.45, 0.0, 1.0)
+	for id in lights:
+		var l: PointLight2D = lights[id]
+		var b2 = buildings.get(id)
+		var base := 1.0
+		if b2 != null and b2.type == "house":
+			base = 0.7
+		l.energy = night_f * base * (0.9 + 0.1 * sin(anim_t * 9.0 + float(id)))
+
+
+# =================================================================== отрисовка
+func _spr(tex: Texture2D, src: Rect2, bc: Vector2, flip: bool = false, mod: Color = Color.WHITE) -> void:
+	bc = bc.round()
+	var sz := src.size
+	if flip:
+		draw_set_transform(bc, 0.0, Vector2(-1, 1))
+		draw_texture_rect_region(tex, Rect2(Vector2(-sz.x * 0.5, -sz.y), sz), src, mod)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	else:
+		draw_texture_rect_region(tex, Rect2(bc + Vector2(-sz.x * 0.5, -sz.y), sz), src, mod)
+
+
+func _shadow(p: Vector2, r: float) -> void:
+	draw_set_transform(p, 0.0, Vector2(1, 0.4))
+	draw_circle(Vector2.ZERO, r, Color(0, 0, 0, 0.32))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw() -> void:
+	if camera == null or tile_tex.is_empty():
+		return
+	var cp := camera.get_screen_center_position()
+	var vs := get_viewport_rect().size / camera.zoom
+	var x0 := maxi(0, int(floor((cp.x - vs.x * 0.5) / T)) - 1)
+	var x1 := mini(W - 1, int(ceil((cp.x + vs.x * 0.5) / T)) + 1)
+	var y0 := maxi(0, int(floor((cp.y - vs.y * 0.5) / T)) - 1)
+	var y1 := mini(H - 1, int(ceil((cp.y + vs.y * 0.5) / T)) + 4)
+	var wf := int(anim_t * 2.0)
+	var tuft: Texture2D = G.tex("d_tuft")
+	var flow: Texture2D = G.tex("d_flowers")
+	# --- земля
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			var i := y * W + x
+			if revealed[i] == 0:
+				continue
+			var t := int(tiles[i])
+			var v := int(tvar[i])
+			if t <= 1:
+				v = (v + wf) % 4
+			draw_texture_rect_region(tile_tex[t], Rect2(x * T, y * T, T, T), Rect2(v * 32, 0, 32, 32))
+			if t == G.T_GRASS or t == G.T_DARK:
+				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
+				if hh % 100 < 9:
+					draw_texture_rect_region(tuft, Rect2(x * T + (hh >> 3) % 16, y * T + 6 + (hh >> 6) % 14, 16, 16), Rect2((hh % 4) * 16, 0, 16, 16))
+				elif t == G.T_GRASS and hh % 100 < 13:
+					draw_texture_rect_region(flow, Rect2(x * T + (hh >> 3) % 16, y * T + 6 + (hh >> 6) % 14, 16, 16), Rect2((hh % 4) * 16, 0, 16, 16))
+	# --- фермы лежат на земле
+	for b in buildings.values():
+		if b.type == "farm":
+			_draw_farm(b)
+	# --- сортировка по строкам
+	var rows_n := y1 - y0 + 1
+	var buckets: Array = []
+	buckets.resize(rows_n)
+	for k in rows_n:
+		buckets[k] = []
+	for v in villagers:
+		if v.inside:
+			continue
+		var r := int(v.pos.y / T)
+		if r >= y0 and r <= y1:
+			buckets[r - y0].append([v.pos.y, 0, v])
+	for a in animals:
+		var c := cell_of(a.pos)
+		if c.y >= y0 and c.y <= y1 and revealed[c.y * W + c.x] == 1:
+			buckets[c.y - y0].append([a.pos.y, 1, a])
+	for b in buildings.values():
+		if b.type == "farm":
+			continue
+		var br := int(b.y) + int(b.sy) - 1
+		if br >= y0 and br <= y1 and int(b.x) <= x1 + 2 and int(b.x) + int(b.sx) >= x0 - 2:
+			buckets[br - y0].append([float(int(b.y) + int(b.sy)) * T - 1.0, 2, b])
+	for ry in range(y0, y1 + 1):
+		var bk: Array = buckets[ry - y0]
+		for x in range(x0, x1 + 1):
+			var o = objs[ry * W + x]
+			if o != null and revealed[ry * W + x] == 1:
+				if bk.is_empty():
+					_draw_obj(o)
+				else:
+					bk.append([ry * T + 30.0, 3, o])
+		if not bk.is_empty():
+			bk.sort_custom(func(p, q): return p[0] < q[0])
+			for it in bk:
+				match int(it[1]):
+					0:
+						_draw_villager(it[2])
+					1:
+						_draw_animal(it[2])
+					2:
+						_draw_building(it[2])
+					3:
+						_draw_obj(it[2])
+	# --- туман войны
+	var fog := Color(0.015, 0.02, 0.03, 1.0)
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			var i2 := y * W + x
+			if revealed[i2] == 0:
+				draw_rect(Rect2(x * T, y * T, T, T), fog)
+			else:
+				var n := 0
+				if x > 0 and revealed[i2 - 1] == 0:
+					n += 1
+				if x < W - 1 and revealed[i2 + 1] == 0:
+					n += 1
+				if y > 0 and revealed[i2 - W] == 0:
+					n += 1
+				if y < H - 1 and revealed[i2 + W] == 0:
+					n += 1
+				if n > 0:
+					draw_rect(Rect2(x * T, y * T, T, T), Color(0.015, 0.02, 0.03, 0.2 * n))
+	_draw_overlay()
+
+
+func _draw_obj(o: Dictionary) -> void:
+	var t: String = o.t
+	var bc := Vector2(int(o.x) * T + T * 0.5, int(o.y) * T + 30)
+	var tex: Texture2D
+	var fw: int
+	var fh: int
+	var fr := 0
+	if t == "tree":
+		if int(o.v) < 3:
+			tex = G.tex("o_pine")
+			fw = 40
+			fh = 64
+			fr = int(o.v)
+		else:
+			tex = G.tex("o_oak")
+			fw = 48
+			fh = 64
+			fr = int(o.v) - 3
+	else:
+		var sp: Array = OBJ_SPR[t]
+		tex = G.tex(sp[0])
+		fw = int(sp[1])
+		fh = int(sp[2])
+		fr = int(o.v) % int(sp[3])
+		if t == "bush" or t == "mush":
+			fr = 0 if int(o.amt) > 0 else 1
+	var mod := Color.WHITE
+	if (t == "ruin" or t == "cave") and int(o.amt) <= 0:
+		mod = Color(0.75, 0.75, 0.8)
+	_spr(tex, Rect2(fr * fw, 0, fw, fh), bc, false, mod)
+	if selected.get("kind", "") == "obj" and selected.ref == o:
+		draw_arc(bc + Vector2(0, -12), 15.0, 0.0, TAU, 20, Color(1, 0.9, 0.3), 2.0)
+
+
+func _draw_villager(v: Villager) -> void:
+	_shadow(v.pos + Vector2(0, 2), 7.0)
+	var sc := v.sprite_cell()
+	var tex: Texture2D = G.tex("ch_%s_%d" % [v.prof, v.hair])
+	if v.state == "sleep":
+		draw_set_transform(v.pos + Vector2(0, 2), PI * 0.5, Vector2.ONE)
+		draw_texture_rect_region(tex, Rect2(Vector2(-8, -20), Vector2(16, 24)), Rect2(0, 0, 16, 24))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_string(font, v.pos + Vector2(4, -14), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.9, 1))
+	else:
+		_spr(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos + Vector2(0, 3), v.dir == 3 and sc.y == 2)
+	if selected.get("kind", "") == "villager" and selected.ref == v:
+		draw_arc(v.pos + Vector2(0, -6), 12.0, 0.0, TAU, 18, Color(1, 0.9, 0.3), 2.0)
+		draw_string_outline(font, v.pos + Vector2(-24, -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
+		draw_string(font, v.pos + Vector2(-24, -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1))
+	if v.say_t > 0.0 and v.say != "":
+		var sz := font.get_string_size(v.say, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
+		var bp := v.pos + Vector2(-sz.x * 0.5, -40)
+		draw_rect(Rect2(bp + Vector2(-3, -11), sz + Vector2(6, 5)), Color(0, 0, 0, 0.72))
+		draw_string(font, bp, v.say, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 0.97, 0.85))
+	if v.hp < 60.0:
+		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16, 2)), Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16.0 * v.hp / 100.0, 2)), Color(0.85, 0.2, 0.2))
+
+
+func _draw_animal(a: Animal) -> void:
+	var st: Dictionary = Animal.STATS[a.kind]
+	var fw: int = int(st.fw)
+	var fh: int = int(st.fh)
+	_shadow(a.pos + Vector2(0, 2), fw * 0.35)
+	var fr := int(a.frame) % 4 if a.moving else 0
+	_spr(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(0, 4), a.face == -1)
+	if a.hp < a.maxhp:
+		draw_rect(Rect2(a.pos + Vector2(-9, -fh - 2), Vector2(18, 2)), Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(a.pos + Vector2(-9, -fh - 2), Vector2(18.0 * a.hp / a.maxhp, 2)), Color(0.85, 0.25, 0.2))
+	if selected.get("kind", "") == "animal" and selected.ref == a:
+		draw_arc(a.pos + Vector2(0, -8), 16.0, 0.0, TAU, 18, Color(1, 0.4, 0.3), 2.0)
+
+
+func _draw_farm(b: Dictionary) -> void:
+	var x := int(b.x) * T
+	var y := int(b.y) * T
+	var tex: Texture2D = G.tex("b_farm")
+	var p := 1.0 if b.done else float(b.prog)
+	draw_texture_rect(tex, Rect2(x, y, int(b.sx) * T, int(b.sy) * T), false, Color(1, 1, 1, 0.4 + 0.6 * p))
+	if b.done and int(b.stage) > 0:
+		var cr: Texture2D = G.tex("c_crop")
+		var st := int(b.stage)
+		if st == 1 and float(b.grow) > 30.0:
+			st = 1
+		for k in 8:
+			var cx := x + 14 + (k % 4) * 20
+			var cy := y + 24 + (k / 4) * 26
+			draw_texture_rect_region(cr, Rect2(cx, cy, 16, 16), Rect2(st * 16 if st < 3 else 32, 0, 16, 16))
+	if not b.done:
+		draw_rect(Rect2(x + 4, y - 6, int(b.sx) * T - 8, 4), Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(x + 4, y - 6, (int(b.sx) * T - 8) * p, 4), Color(0.95, 0.75, 0.25))
+	if selected.get("kind", "") == "building" and selected.ref == b:
+		draw_rect(Rect2(x, y, int(b.sx) * T, int(b.sy) * T), Color(1, 0.9, 0.3), false, 2.0)
+
+
+func _draw_building(b: Dictionary) -> void:
+	var info: Dictionary = G.BUILD[b.type]
+	var tex: Texture2D = G.tex(info.tex)
+	var bx := (int(b.x) + int(b.sx) * 0.5) * T
+	var by := (int(b.y) + int(b.sy)) * T - 2
+	var fw: int = tex.get_width()
+	var fh: int = tex.get_height()
+	if b.type == "campfire":
+		fw = 32
+	var done: bool = b.done
+	if done:
+		var fr := 0
+		if b.type == "campfire":
+			fr = int(anim_t * 8.0 + int(b.id)) % 3
+		_spr(tex, Rect2(fr * fw, 0, fw, fh), Vector2(bx, by))
+		if b.type == "farm":
+			pass
+	else:
+		var p := float(b.prog)
+		var shown := maxf(2.0, fh * p)
+		var src := Rect2(0, fh - shown, fw, shown)
+		var bc := Vector2(bx, by).round()
+		draw_texture_rect_region(tex, Rect2(bc + Vector2(-fw * 0.5, -shown), Vector2(fw, shown)), src, Color(1, 1, 1, 0.95))
+		var sc: Texture2D = G.tex("b_scaffold")
+		var sw: float = maxf(int(b.sx) * T, 32)
+		var sh: float = maxf(fh * 0.85, 32.0)
+		draw_texture_rect(sc, Rect2(bc + Vector2(-sw * 0.5, -sh), Vector2(sw, sh)), false, Color(1, 1, 1, 0.8))
+		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32, 4)), Color(0, 0, 0, 0.75))
+		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32.0 * p, 4)), Color(0.95, 0.75, 0.25))
+	if selected.get("kind", "") == "building" and selected.ref == b:
+		draw_rect(Rect2(int(b.x) * T, int(b.y) * T, int(b.sx) * T, int(b.sy) * T), Color(1, 0.9, 0.3), false, 2.0)
+
+
+func _draw_overlay() -> void:
+	for s in shots:
+		draw_line(s.a, s.b, Color(1, 0.9, 0.5, 0.9), 2.0)
+	for f in fxs:
+		var c: Color = f.c
+		c.a = clampf(float(f.t) * 1.5, 0.0, 1.0)
+		draw_string_outline(font, f.p, f.txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, c.a))
+		draw_string(font, f.p, f.txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, c)
+	if not ghost.is_empty():
+		var t: String = ghost.type
+		var info: Dictionary = G.BUILD[t]
+		var c: Vector2i = ghost.cell
+		var sx: int = int(info.size[0])
+		var sy: int = int(info.size[1])
+		var ok: bool = can_place(t, c) and can_afford(t)
+		ghost.ok = ok
+		var col := Color(0.3, 1, 0.4, 0.35) if ok else Color(1, 0.3, 0.25, 0.4)
+		for dy in sy:
+			for dx in sx:
+				draw_rect(Rect2((c.x + dx) * T, (c.y + dy) * T, T, T), col)
+		var tex: Texture2D = G.tex(info.tex)
+		var fw: int = 32 if t == "campfire" else tex.get_width()
+		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
+		if t == "farm":
+			draw_texture_rect(tex, Rect2(c.x * T, c.y * T, sx * T, sy * T), false, Color(1, 1, 1, 0.6))
+		else:
+			_spr(tex, Rect2(0, 0, fw, tex.get_height()), bc, false, Color(1, 1, 1, 0.65))
+
+
+# =================================================================== выбор объектов
+func pick(wp: Vector2) -> Dictionary:
+	var best = null
+	var bd := 20.0
+	for v in villagers:
+		if v.inside:
+			continue
+		var d: float = v.pos.distance_to(wp + Vector2(0, 8))
+		if d < bd:
+			bd = d
+			best = v
+	if best != null:
+		return {"kind": "villager", "ref": best}
+	bd = 22.0
+	for a in animals:
+		if not a.alive:
+			continue
+		var c := cell_of(a.pos)
+		if revealed[c.y * W + c.x] == 0:
+			continue
+		var d2: float = a.pos.distance_to(wp + Vector2(0, 8))
+		if d2 < bd:
+			bd = d2
+			best = a
+	if best != null:
+		return {"kind": "animal", "ref": best}
+	for k in 3:
+		var c2 := cell_of(wp + Vector2(0, T * k))
+		var id := bgrid[c2.y * W + c2.x]
+		if id > 0 and buildings.has(id):
+			return {"kind": "building", "ref": buildings[id]}
+	for k in 2:
+		var c3 := cell_of(wp + Vector2(0, T * k))
+		var o = objs[c3.y * W + c3.x]
+		if o != null and revealed[c3.y * W + c3.x] == 1 and o.t != "ruinwall":
+			return {"kind": "obj", "ref": o}
+	return {}
+
+
+func make_minimap() -> Image:
+	var img := Image.create(W, H, false, Image.FORMAT_RGBA8)
+	for y in H:
+		for x in W:
+			var i := y * W + x
+			if revealed[i] == 0:
+				img.set_pixel(x, y, Color(0, 0, 0))
+			else:
+				var c: Color = G.TILE_COL[int(tiles[i])]
+				var o = objs[i]
+				if o != null and (o.t == "tree" or o.t == "dead"):
+					c = c.darkened(0.3)
+				elif o != null and (o.t == "ruin" or o.t == "cave"):
+					c = Color(0.8, 0.6, 0.9)
+				img.set_pixel(x, y, c)
+	for b in buildings.values():
+		for fc in footprint_cells(b):
+			img.set_pixel(fc.x, fc.y, Color(0.95, 0.8, 0.5))
+	for v in villagers:
+		var c4 := cell_of(v.pos)
+		img.set_pixel(c4.x, c4.y, Color(1, 1, 0.2))
+	return img
+
+
+# =================================================================== сохранение
+func to_dict() -> Dictionary:
+	var ol: Array = []
+	for o in objs:
+		if o != null:
+			ol.append([o.x, o.y, o.t, o.v, o.amt, o.rg])
+	var bl: Array = []
+	for b in buildings.values():
+		bl.append(b)
+	var vl: Array = []
+	for v in villagers:
+		vl.append(v.to_dict())
+	var al: Array = []
+	for a in animals:
+		al.append(a.to_dict())
+	return {"ver": 1, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
+		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
+		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
+		"event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count}
+
+
+func load_dict(d: Dictionary) -> bool:
+	seed_val = int(d.seed)
+	rng.seed = seed_val + int(d.time)
+	_alloc()
+	spawn_cell = Vector2i(int(d.spawn[0]), int(d.spawn[1]))
+	tiles = Marshalls.base64_to_raw(str(d.tiles))
+	tvar = Marshalls.base64_to_raw(str(d.tvar))
+	revealed = Marshalls.base64_to_raw(str(d.rev))
+	if tiles.size() != W * H or tvar.size() != W * H or revealed.size() != W * H:
+		return false
+	time_s = float(d.time)
+	weather = str(d.weather)
+	weather_t = float(d.weather_t)
+	stock = {}
+	for k in d.stock:
+		stock[str(k)] = int(d.stock[k])
+	next_bid = int(d.next_bid)
+	next_vid = int(d.next_vid)
+	event_t = float(d.event_t)
+	dead_count = int(d.dead)
+	for e in d.objs:
+		var t := str(e[2])
+		if G.OBJ.has(t):
+			var i := int(e[1]) * W + int(e[0])
+			objs[i] = {"t": t, "x": int(e[0]), "y": int(e[1]), "amt": int(e[4]), "v": int(e[3]), "rg": float(e[5])}
+			if bool(G.OBJ[t].solid):
+				solid[i] = 1
+	buildings = {}
+	for bd in d.b:
+		var b := {"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
+			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
+			"tender": 0, "users": 0, "cd": 0.0}
+		buildings[b.id] = b
+		for fc in footprint_cells(b):
+			bgrid[fc.y * W + fc.x] = b.id
+			if bool(G.BUILD[b.type].solid):
+				solid[fc.y * W + fc.x] = 1
+	craft_queue = []
+	for q in d.craft:
+		craft_queue.append({"id": str(q.id), "left": float(q.left), "name": str(q.name)})
+	_finish_setup()
+	villagers = []
+	for vd in d.v:
+		villagers.append(Villager.from_dict(vd, self))
+	animals = []
+	for ad in d.a:
+		animals.append(Animal.from_dict(ad, self))
+	for b in buildings.values():
+		if b.done:
+			_make_light(b)
+	assign_homes()
+	return true

@@ -1,0 +1,813 @@
+extends Node
+# Игровая сцена: камера, сенсорное управление, интерфейс.
+
+const T := 32
+
+var world: World
+var cam: Camera2D
+var layer: CanvasLayer
+var root: Control
+var touch: Control
+var holder: MarginContainer
+var top_labels := {}
+var lbl_time: Label
+var lbl_pop: Label
+var btn_speed: Button
+var toast_box: VBoxContainer
+var card: PanelContainer
+var card_box: VBoxContainer
+var bottom_bar: PanelContainer
+var build_bar: PanelContainer
+var build_label: Label
+var fx_ctl: Control
+var rain_player: AudioStreamPlayer
+
+var touches := {}
+var tap_info := {}
+var pinch_d := 0.0
+var build_type := ""
+var autosave_t := 45.0
+var ui_t := 0.0
+var speeds := [1.0, 2.0, 3.0, 0.0]
+var speed_i := 0
+var panel_kind := ""
+var detail_v: Villager = null
+var detail_refs := {}
+var particles: Array = []
+var flash := 0.0
+var over := false
+
+
+func _ready() -> void:
+	world = World.new()
+	add_child(world)
+	cam = Camera2D.new()
+	world.add_child(cam)
+	world.camera = cam
+	cam.zoom = Vector2(2.0, 2.0)
+	var ok := false
+	if G.want_continue and G.has_save():
+		ok = _load_game()
+	if not ok:
+		world.new_world(randi())
+		cam.position = world.center_of(world.spawn_cell)
+	cam.make_current()
+	world.message.connect(_toast)
+	world.game_over.connect(_on_game_over)
+	_build_ui()
+	rain_player = AudioStreamPlayer.new()
+	add_child(rain_player)
+	var rs = load("res://assets/s_rain.wav")
+	if rs is AudioStreamWAV:
+		rs.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		rs.loop_begin = 0
+		rs.loop_end = int(rs.data.size() / 2)
+	rain_player.stream = rs
+	for i in 140:
+		particles.append(Vector2(randf(), randf()))
+	get_tree().set_auto_accept_quit(false)
+
+
+# =================================================================== сохранение
+func save_game(quiet: bool = false) -> void:
+	if over or world.villagers.is_empty():
+		return
+	var f := FileAccess.open(G.SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		_toast("Не удалось сохранить игру")
+		return
+	var d := world.to_dict()
+	d["cam"] = [cam.position.x, cam.position.y, cam.zoom.x]
+	f.store_string(JSON.stringify(d))
+	f.close()
+	if not quiet:
+		_toast("Игра сохранена")
+
+
+func _load_game() -> bool:
+	var f := FileAccess.open(G.SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return false
+	var d = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (d is Dictionary):
+		return false
+	if not world.load_dict(d):
+		return false
+	if d.has("cam"):
+		cam.position = Vector2(float(d.cam[0]), float(d.cam[1]))
+		cam.zoom = Vector2(float(d.cam[2]), float(d.cam[2]))
+	else:
+		cam.position = world.center_of(world.spawn_cell)
+	return true
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		save_game(true)
+		if what == NOTIFICATION_WM_CLOSE_REQUEST:
+			get_tree().quit()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if panel_kind != "":
+			_close_panel()
+		elif build_type != "":
+			_end_build()
+		else:
+			_show_menu()
+
+
+func _exit_to_menu() -> void:
+	save_game(true)
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+
+
+func _on_game_over() -> void:
+	over = true
+	G.delete_save()
+	var box := _open_panel("Посёлок погиб")
+	var l := Label.new()
+	l.text = "Все жители погибли. Пережито дней: %d." % world.day_num()
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	box.add_child(l)
+	box.add_child(_btn("В главное меню", func(): get_tree().change_scene_to_file("res://scenes/menu.tscn")))
+
+
+# =================================================================== ввод
+func _screen_to_world(p: Vector2) -> Vector2:
+	return get_viewport().get_canvas_transform().affine_inverse() * p
+
+
+func _clamp_cam() -> void:
+	cam.position.x = clampf(cam.position.x, 0.0, 120.0 * T)
+	cam.position.y = clampf(cam.position.y, 0.0, 120.0 * T)
+
+
+func _pinch_dist() -> float:
+	var ks := touches.keys()
+	if ks.size() < 2:
+		return 0.0
+	return (touches[ks[0]] as Vector2).distance_to(touches[ks[1]])
+
+
+func _on_touch(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch:
+		if ev.pressed:
+			touches[ev.index] = ev.position
+			tap_info[ev.index] = {"p": ev.position, "t": Time.get_ticks_msec(), "moved": false}
+			if touches.size() == 2:
+				pinch_d = _pinch_dist()
+		else:
+			var ti = tap_info.get(ev.index)
+			var was_single := touches.size() == 1
+			touches.erase(ev.index)
+			tap_info.erase(ev.index)
+			if ti != null and not ti.moved and was_single and Time.get_ticks_msec() - int(ti.t) < 600:
+				_tap(ev.position)
+			pinch_d = 0.0
+	elif ev is InputEventScreenDrag:
+		touches[ev.index] = ev.position
+		var ti2 = tap_info.get(ev.index)
+		if ti2 != null and (ti2.p as Vector2).distance_to(ev.position) > 14.0:
+			ti2.moved = true
+		if touches.size() == 1:
+			cam.position -= ev.relative / cam.zoom.x
+			_clamp_cam()
+		elif touches.size() >= 2:
+			var d := _pinch_dist()
+			if pinch_d > 10.0 and d > 10.0:
+				var z := clampf(cam.zoom.x * d / pinch_d, 1.1, 3.6)
+				cam.zoom = Vector2(z, z)
+			pinch_d = d
+	elif ev is InputEventMouseButton and ev.pressed:
+		if ev.button_index == MOUSE_BUTTON_WHEEL_UP:
+			cam.zoom = Vector2.ONE * clampf(cam.zoom.x * 1.1, 1.1, 3.6)
+		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			cam.zoom = Vector2.ONE * clampf(cam.zoom.x / 1.1, 1.1, 3.6)
+
+
+func _tap(sp: Vector2) -> void:
+	var wp := _screen_to_world(sp)
+	if build_type != "":
+		var info: Dictionary = G.BUILD[build_type]
+		var c := Vector2i(int(floor(wp.x / T - int(info.size[0]) / 2.0 + 0.5)), int(floor(wp.y / T - int(info.size[1]) / 2.0 + 0.5)))
+		world.ghost = {"type": build_type, "cell": c, "ok": false}
+		return
+	var p := world.pick(wp)
+	world.selected = p
+	_show_card()
+
+
+# =================================================================== утилиты UI
+func _btn(text: String, cb: Callable, min_w: float = 0.0) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(min_w, 46)
+	b.pressed.connect(func(): G.sfx("click"))
+	b.pressed.connect(cb)
+	return b
+
+
+func _icon(name: String, sz: float = 24.0) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = G.tex(name)
+	tr.custom_minimum_size = Vector2(sz, sz)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	return tr
+
+
+func _cost_text(cost: Dictionary) -> String:
+	var parts: Array = []
+	for k in cost:
+		parts.append("%s %d" % [G.RES_NAME[k], int(cost[k])])
+	return ", ".join(parts)
+
+
+func _toast(text: String) -> void:
+	if toast_box == null:
+		return
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 18)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	l.add_theme_constant_override("outline_size", 6)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	l.custom_minimum_size.x = 480
+	toast_box.add_child(l)
+	while toast_box.get_child_count() > 5:
+		toast_box.get_child(0).queue_free()
+		toast_box.remove_child(toast_box.get_child(0))
+	get_tree().create_timer(8.0).timeout.connect(func():
+		if is_instance_valid(l):
+			l.queue_free())
+
+
+# =================================================================== построение интерфейса
+func _build_ui() -> void:
+	layer = CanvasLayer.new()
+	layer.layer = 10
+	add_child(layer)
+	root = Control.new()
+	root.theme = G.make_theme()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(root)
+
+	touch = Control.new()
+	touch.set_anchors_preset(Control.PRESET_FULL_RECT)
+	touch.mouse_filter = Control.MOUSE_FILTER_STOP
+	touch.gui_input.connect(_on_touch)
+	root.add_child(touch)
+
+	fx_ctl = Control.new()
+	fx_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fx_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fx_ctl.draw.connect(_draw_weather)
+	root.add_child(fx_ctl)
+
+	# верхняя панель
+	var top := PanelContainer.new()
+	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	root.add_child(top)
+	var hb := HBoxContainer.new()
+	top.add_child(hb)
+	for k in ["wood", "plank", "stone", "iron", "coal", "food"]:
+		var item := HBoxContainer.new()
+		item.add_theme_constant_override("separation", 3)
+		item.add_child(_icon("i_" + k, 22))
+		var l := Label.new()
+		l.text = "0"
+		l.add_theme_font_size_override("font_size", 17)
+		l.custom_minimum_size.x = 38
+		item.add_child(l)
+		hb.add_child(item)
+		top_labels[k] = l
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(sp)
+	lbl_time = Label.new()
+	lbl_time.add_theme_font_size_override("font_size", 16)
+	hb.add_child(lbl_time)
+	lbl_pop = Label.new()
+	lbl_pop.add_theme_font_size_override("font_size", 16)
+	hb.add_child(lbl_pop)
+	btn_speed = _btn("x1", _cycle_speed, 64)
+	btn_speed.custom_minimum_size.y = 34
+	hb.add_child(btn_speed)
+
+	toast_box = VBoxContainer.new()
+	toast_box.position = Vector2(10, 58)
+	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(toast_box)
+
+	# нижняя панель
+	bottom_bar = PanelContainer.new()
+	bottom_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	root.add_child(bottom_bar)
+	var bb := HBoxContainer.new()
+	bb.alignment = BoxContainer.ALIGNMENT_CENTER
+	bottom_bar.add_child(bb)
+	var defs := [["Строить", _show_build], ["Жители", _show_villagers], ["Склад", _show_inventory], ["Карта", _show_map], ["Меню", _show_menu]]
+	for d in defs:
+		var b := _btn(d[0], d[1], 130)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bb.add_child(b)
+
+	# панель размещения здания
+	build_bar = PanelContainer.new()
+	build_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	build_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	build_bar.visible = false
+	root.add_child(build_bar)
+	var bh := HBoxContainer.new()
+	build_bar.add_child(bh)
+	build_label = Label.new()
+	build_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	build_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	build_label.add_theme_font_size_override("font_size", 17)
+	bh.add_child(build_label)
+	bh.add_child(_btn("Поставить", _place_ghost, 150))
+	bh.add_child(_btn("Готово", _end_build, 110))
+
+	# карточка выбранного объекта
+	card = PanelContainer.new()
+	card.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	card.position = Vector2(10, 0)
+	card.offset_left = 10
+	card.offset_bottom = -72
+	card.custom_minimum_size.x = 360
+	card.visible = false
+	root.add_child(card)
+	card_box = VBoxContainer.new()
+	card.add_child(card_box)
+
+	holder = MarginContainer.new()
+	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
+	holder.add_theme_constant_override("margin_left", 80)
+	holder.add_theme_constant_override("margin_right", 80)
+	holder.add_theme_constant_override("margin_top", 56)
+	holder.add_theme_constant_override("margin_bottom", 70)
+	holder.visible = false
+	root.add_child(holder)
+
+
+func _cycle_speed() -> void:
+	speed_i = (speed_i + 1) % speeds.size()
+	world.speed = float(speeds[speed_i])
+	btn_speed.text = "Пауза" if world.speed == 0.0 else "x%d" % int(world.speed)
+
+
+# =================================================================== панели
+func _close_panel() -> void:
+	holder.visible = false
+	panel_kind = ""
+	detail_v = null
+	for c in holder.get_children():
+		c.queue_free()
+		holder.remove_child(c)
+
+
+func _open_panel(title: String, kind: String = "") -> VBoxContainer:
+	_close_panel()
+	panel_kind = kind if kind != "" else title
+	holder.visible = true
+	var pc := PanelContainer.new()
+	holder.add_child(pc)
+	var vb := VBoxContainer.new()
+	pc.add_child(vb)
+	var hb := HBoxContainer.new()
+	vb.add_child(hb)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_size_override("font_size", 26)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_child(t)
+	hb.add_child(_btn("X", _close_panel, 56))
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(sc)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(content)
+	return content
+
+
+func _show_menu() -> void:
+	if panel_kind == "menu":
+		_close_panel()
+		return
+	var box := _open_panel("Пауза", "menu")
+	box.add_child(_btn("Продолжить", _close_panel))
+	box.add_child(_btn("Сохранить игру", func(): save_game()))
+	G.build_settings_box(box)
+	box.add_child(_btn("В главное меню", _exit_to_menu))
+
+
+func _show_build() -> void:
+	var box := _open_panel("Строительство", "build")
+	var hint := Label.new()
+	hint.text = "Выберите здание, затем коснитесь карты, чтобы выбрать место."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+	box.add_child(hint)
+	for k in G.BUILD_ORDER:
+		var info: Dictionary = G.BUILD[k]
+		var row := HBoxContainer.new()
+		row.add_child(_icon("i_wood" if k != "mine" else "i_pickaxe", 28))
+		var tx := Label.new()
+		tx.text = "%s — %s\n%s · %d с" % [info.name, _cost_text(info.cost), info.desc, int(info.time)]
+		tx.autowrap_mode = TextServer.AUTOWRAP_WORD
+		tx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tx.add_theme_font_size_override("font_size", 17)
+		if not world.can_afford(k):
+			tx.modulate = Color(1, 0.6, 0.55)
+		row.add_child(tx)
+		row.add_child(_btn("Выбрать", _start_build.bind(k), 130))
+		box.add_child(row)
+
+
+func _start_build(t: String) -> void:
+	_close_panel()
+	build_type = t
+	var info: Dictionary = G.BUILD[t]
+	var c := world.cell_of(cam.position)
+	world.ghost = {"type": t, "cell": c - Vector2i(int(info.size[0]) / 2, int(info.size[1]) / 2), "ok": false}
+	bottom_bar.visible = false
+	build_bar.visible = true
+	card.visible = false
+	build_label.text = "%s: %s. Коснитесь карты, чтобы выбрать место." % [info.name, _cost_text(info.cost)]
+
+
+func _place_ghost() -> void:
+	if world.ghost.is_empty():
+		return
+	var t: String = world.ghost.type
+	if not world.can_afford(t):
+		_toast("Не хватает ресурсов: " + _cost_text(G.BUILD[t].cost))
+		return
+	var b = world.place_building(t, world.ghost.cell)
+	if b == null:
+		_toast("Здесь строить нельзя (занято, вода, туман или нет горной породы)")
+	else:
+		_toast("Заложено: " + str(G.BUILD[t].name) + ". Нужен строитель!")
+
+
+func _end_build() -> void:
+	build_type = ""
+	world.ghost = {}
+	build_bar.visible = false
+	bottom_bar.visible = true
+
+
+func _show_villagers() -> void:
+	var box := _open_panel("Жители (%d)" % world.villagers.size(), "villagers")
+	for v in world.villagers:
+		box.add_child(_btn("%s, %d л. — %s\nЗдор. %d  Еда %d  Вода %d  Сон %d  Тепло %d  · %s" % [v.vname, v.age, G.PROF_NAME[v.prof],
+			int(v.hp), int(v.hunger), int(v.thirst), int(v.energy), int(v.warmth), v.act], _show_villager.bind(v)))
+
+
+func _show_villager(v: Villager) -> void:
+	var box := _open_panel(v.vname, "villager")
+	detail_v = v
+	detail_refs = {}
+	var info := Label.new()
+	info.text = "%d лет · %s" % [v.age, G.PROF_DESC[v.prof]]
+	box.add_child(info)
+	var st := Label.new()
+	box.add_child(st)
+	detail_refs["act"] = st
+	for k in [["hp", "Здоровье"], ["hunger", "Голод (сытость)"], ["thirst", "Жажда (вода)"], ["energy", "Энергия"], ["warmth", "Тепло"]]:
+		var row := HBoxContainer.new()
+		row.add_child(_icon("i_" + {"hp": "hp", "hunger": "hunger", "thirst": "thirst", "energy": "energy", "warmth": "warm"}[k[0]], 22))
+		var nm := Label.new()
+		nm.text = k[1]
+		nm.custom_minimum_size.x = 180
+		row.add_child(nm)
+		var pb := ProgressBar.new()
+		pb.show_percentage = false
+		pb.custom_minimum_size = Vector2(240, 20)
+		pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(pb)
+		detail_refs[k[0]] = pb
+		box.add_child(row)
+	var sk := Label.new()
+	var parts: Array = []
+	for p in G.PROF_ORDER:
+		if p != "none" and v.sk(p) >= 1.0:
+			parts.append("%s %.1f" % [G.PROF_NAME[p], v.sk(p)])
+	sk.text = "Навыки: " + (", ".join(parts) if not parts.is_empty() else "пока нет")
+	sk.autowrap_mode = TextServer.AUTOWRAP_WORD
+	box.add_child(sk)
+	var inv := Label.new()
+	var ip: Array = []
+	for k in v.carry:
+		ip.append("%s %d" % [G.RES_NAME[k], int(v.carry[k])])
+	for k in v.tools:
+		ip.append(str(G.RES_NAME[k]))
+	inv.text = "Несёт: " + (", ".join(ip) if not ip.is_empty() else "ничего")
+	box.add_child(inv)
+	var pl := Label.new()
+	pl.text = "Профессия:"
+	box.add_child(pl)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	box.add_child(grid)
+	for p in G.PROF_ORDER:
+		var b := _btn(G.PROF_NAME[p], _set_prof.bind(v, p), 200)
+		if p == v.prof:
+			b.disabled = true
+		if p == "guard" and not world.has_station("barracks"):
+			b.disabled = true
+			b.text = "Стражник (нужна казарма)"
+		grid.add_child(b)
+	box.add_child(_btn("К списку жителей", _show_villagers))
+	_refresh_detail()
+
+
+func _set_prof(v: Villager, p: String) -> void:
+	v.prof = p
+	v.interrupt()
+	_toast("%s теперь: %s" % [v.vname, G.PROF_NAME[p]])
+	_show_villager(v)
+
+
+func _refresh_detail() -> void:
+	if detail_v == null or panel_kind != "villager":
+		return
+	var v := detail_v
+	(detail_refs["act"] as Label).text = "Сейчас: " + v.act
+	for k in ["hp", "hunger", "thirst", "energy", "warmth"]:
+		var pb: ProgressBar = detail_refs[k]
+		var val: float = v.get(k) if k != "hp" else v.hp
+		pb.value = val
+		var sb := StyleBoxFlat.new()
+		sb.set_corner_radius_all(4)
+		sb.bg_color = Color(0.3, 0.75, 0.3) if val > 50.0 else (Color(0.9, 0.7, 0.2) if val > 25.0 else Color(0.85, 0.2, 0.2))
+		pb.add_theme_stylebox_override("fill", sb)
+
+
+func _show_inventory(tab: int = 0) -> void:
+	var box := _open_panel("Склад и крафт", "inventory")
+	var tc := TabContainer.new()
+	tc.custom_minimum_size = Vector2(0, 360)
+	box.add_child(tc)
+	var st := VBoxContainer.new()
+	st.name = "Склад"
+	tc.add_child(st)
+	var cap := Label.new()
+	cap.text = "Вместимость каждого ресурса: %d" % world.stock_cap()
+	st.add_child(cap)
+	var shown := 0
+	for k in G.RES_ORDER:
+		var n := world.get_stock(k)
+		if n > 0:
+			var row := HBoxContainer.new()
+			row.add_child(_icon("i_" + k, 26))
+			var l := Label.new()
+			l.text = "%s: %d" % [G.RES_NAME[k], n]
+			row.add_child(l)
+			st.add_child(row)
+			shown += 1
+	if shown == 0:
+		var e := Label.new()
+		e.text = "Склад пуст"
+		st.add_child(e)
+	var cr := VBoxContainer.new()
+	cr.name = "Крафт"
+	tc.add_child(cr)
+	if not world.craft_queue.is_empty():
+		var ql := Label.new()
+		var qn: Array = []
+		for q in world.craft_queue:
+			qn.append(str(q.name))
+		ql.text = "В работе: %s (осталось %d с)" % [", ".join(qn), int(world.craft_queue[0].left)]
+		cr.add_child(ql)
+	for r in G.RECIPES:
+		var row2 := HBoxContainer.new()
+		var tx := Label.new()
+		var need: Array = []
+		for k in r["in"]:
+			need.append("%s %d" % [G.RES_NAME[k], int(r["in"][k])])
+		tx.text = "%s  (%s)  · %s" % [r.name, ", ".join(need), G.STATION_NAME[r.st]]
+		tx.autowrap_mode = TextServer.AUTOWRAP_WORD
+		tx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tx.add_theme_font_size_override("font_size", 17)
+		row2.add_child(tx)
+		row2.add_child(_btn("Создать", _craft.bind(str(r.id)), 120))
+		cr.add_child(row2)
+	tc.current_tab = tab
+
+
+func _craft(rid: String) -> void:
+	var err := world.start_craft(rid)
+	if err != "":
+		_toast(err)
+	_show_inventory(1)
+
+
+func _show_map() -> void:
+	var box := _open_panel("Карта", "map")
+	var img := world.make_minimap()
+	var tr := TextureRect.new()
+	tr.texture = ImageTexture.create_from_image(img)
+	tr.custom_minimum_size = Vector2(360, 360)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	tr.mouse_filter = Control.MOUSE_FILTER_STOP
+	tr.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			var c: Vector2 = ev.position / 360.0 * 120.0
+			cam.position = Vector2(c.x * T, c.y * T)
+			_clamp_cam()
+			_close_panel())
+	var hb := HBoxContainer.new()
+	hb.add_child(tr)
+	var lg := Label.new()
+	lg.text = "Коснитесь карты, чтобы перейти.\nЖёлтые точки — жители.\nФиолетовые — руины и пещеры.\nЧёрное — неизведанные земли."
+	lg.autowrap_mode = TextServer.AUTOWRAP_WORD
+	lg.custom_minimum_size.x = 300
+	hb.add_child(lg)
+	box.add_child(hb)
+
+
+# =================================================================== карточка выбранного
+func _show_card() -> void:
+	for c in card_box.get_children():
+		c.queue_free()
+		card_box.remove_child(c)
+	var s: Dictionary = world.selected
+	if s.is_empty():
+		card.visible = false
+		return
+	card.visible = true
+	var title := Label.new()
+	title.add_theme_font_size_override("font_size", 22)
+	var body := Label.new()
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD
+	body.add_theme_font_size_override("font_size", 17)
+	card_box.add_child(title)
+	card_box.add_child(body)
+	match str(s.kind):
+		"villager":
+			var v: Villager = s.ref
+			title.text = "%s — %s" % [v.vname, G.PROF_NAME[v.prof]]
+			body.text = "Здор. %d · Еда %d · Вода %d · Энергия %d · Тепло %d\n%s" % [int(v.hp), int(v.hunger), int(v.thirst), int(v.energy), int(v.warmth), v.act]
+			card_box.add_child(_btn("Подробнее / профессия", _show_villager.bind(v)))
+		"animal":
+			var a: Animal = s.ref
+			var st: Dictionary = Animal.STATS[a.kind]
+			title.text = str(st.name)
+			body.text = "Здоровье %d/%d. %s" % [int(a.hp), int(a.maxhp), "Опасен!" if a.hostile() else "Добыча: мясо"]
+			card_box.add_child(_btn("Отправить на охоту", _order.bind("hunt")))
+		"building":
+			var b: Dictionary = s.ref
+			var info: Dictionary = G.BUILD[b.type]
+			title.text = str(info.name)
+			var txt: String = str(info.desc)
+			if not b.done:
+				txt += "\nСтроится: %d%% (нужен строитель)" % int(float(b.prog) * 100.0)
+			elif b.type == "farm":
+				txt += "\n" + ["Поле пустое — нужен фермер", "Растёт: %d%%" % int(float(b.grow) / 60.0 * 100.0), "Урожай созрел!"][int(b.stage)]
+			elif b.type == "house":
+				var n := 0
+				for v2 in world.villagers:
+					if v2.home == b.id:
+						n += 1
+				txt += "\nЖильцов: %d/2" % n
+			body.text = txt
+			card_box.add_child(_btn("Снести (вернёт половину)", _demolish.bind(b)))
+		"obj":
+			var o: Dictionary = s.ref
+			var oi: Dictionary = G.OBJ[o.t]
+			title.text = str(oi.name)
+			if o.t == "ruin" or o.t == "cave":
+				body.text = "Не исследовано" if int(o.amt) > 0 else "Уже обыскано"
+				if int(o.amt) > 0:
+					card_box.add_child(_btn("Отправить исследовать", _order.bind("loot")))
+			else:
+				body.text = "Запас: %d %s" % [int(o.amt), str(G.RES_NAME.get(oi.res, ""))]
+				if int(o.amt) > 0:
+					card_box.add_child(_btn("Добыть", _order.bind("gather")))
+	card_box.add_child(_btn("Закрыть", func():
+		world.selected = {}
+		card.visible = false))
+
+
+func _demolish(b: Dictionary) -> void:
+	world.demolish(b)
+	world.selected = {}
+	card.visible = false
+
+
+func _order(kind: String) -> void:
+	var s: Dictionary = world.selected
+	if s.is_empty():
+		return
+	var pos := Vector2.ZERO
+	var prefer := ""
+	var od := {}
+	if kind == "hunt":
+		var a: Animal = s.ref
+		pos = a.pos
+		prefer = "hunter"
+		od = {"type": "hunt", "animal": a}
+	else:
+		var o: Dictionary = s.ref
+		pos = world.center_of(Vector2i(o.x, o.y))
+		od = {"type": kind, "cell": Vector2i(o.x, o.y)}
+		prefer = "explorer" if kind == "loot" else ("miner" if o.t != "bush" and o.t != "mush" else "gatherer")
+	var best: Villager = null
+	var bs := 1e9
+	for v in world.villagers:
+		if v.state == "sleep" or v.hp < 30.0:
+			continue
+		var sc: float = v.pos.distance_to(pos) - (500.0 if v.prof == prefer else 0.0)
+		if sc < bs:
+			bs = sc
+			best = v
+	if best == null:
+		_toast("Свободных жителей нет")
+		return
+	best.order = od
+	best.interrupt()
+	_toast("%s выполнит приказ" % best.vname)
+	world.selected = {}
+	card.visible = false
+
+
+# =================================================================== кадр
+func _process(delta: float) -> void:
+	ui_t -= delta
+	if ui_t <= 0.0:
+		ui_t = 0.25
+		_update_hud()
+		_refresh_detail()
+	autosave_t -= delta
+	if autosave_t <= 0.0:
+		autosave_t = 60.0
+		save_game(true)
+	if world.selected.has("kind") and card.visible:
+		var sk: String = world.selected.kind
+		if sk == "animal" and not world.selected.ref.alive:
+			world.selected = {}
+			card.visible = false
+		elif sk == "villager" and not world.selected.ref.alive:
+			world.selected = {}
+			card.visible = false
+	var rainy := (world.weather == "rain" or world.weather == "storm") and not bool(G.settings.low_gfx)
+	if rainy and not rain_player.playing and float(G.settings.sfx) > 0.01:
+		rain_player.volume_db = linear_to_db(float(G.settings.sfx) * 0.35)
+		rain_player.play()
+	elif not rainy and rain_player.playing:
+		rain_player.stop()
+	if world.weather == "storm" and randf() < delta * 0.15:
+		flash = 0.6
+	flash = maxf(0.0, flash - delta * 1.5)
+	if world.weather in ["rain", "storm", "snow"] and not bool(G.settings.low_gfx):
+		var fall := 1.4 if world.weather == "storm" else (0.35 if world.weather == "snow" else 1.0)
+		for i in particles.size():
+			var p: Vector2 = particles[i]
+			p.y += delta * fall * (1.2 if world.weather != "snow" else 0.4)
+			p.x += delta * (0.12 if world.weather != "snow" else sin(p.y * 9.0 + i) * 0.04)
+			if p.y > 1.0:
+				p = Vector2(randf(), -0.05)
+			if p.x > 1.0:
+				p.x -= 1.0
+			particles[i] = p
+		fx_ctl.queue_redraw()
+	elif flash > 0.0:
+		fx_ctl.queue_redraw()
+
+
+func _update_hud() -> void:
+	for k in top_labels:
+		var n := 0
+		if k == "food":
+			n = world.food_total()
+		else:
+			n = world.get_stock(k)
+		(top_labels[k] as Label).text = str(n)
+	var h := world.hour()
+	lbl_time.text = "День %d · %02d:%02d · %s · %d°C · %s   " % [world.day_num(), int(h), int((h - int(h)) * 60.0),
+		World.SEASON_NAME[world.season()], int(round(world.ambient_temp())), World.WEATHER_NAME[world.weather]]
+	lbl_pop.text = "Жителей: %d  " % world.villagers.size()
+	if build_type != "" and not world.ghost.is_empty():
+		var ok: bool = bool(world.ghost.get("ok", false))
+		build_label.modulate = Color(1, 1, 1) if ok else Color(1, 0.75, 0.7)
+
+
+func _draw_weather() -> void:
+	var s := fx_ctl.size
+	if world.weather == "rain" or world.weather == "storm":
+		for p in particles:
+			var a := Vector2(p.x * s.x, p.y * s.y)
+			fx_ctl.draw_line(a, a + Vector2(-4, 14), Color(0.7, 0.8, 1.0, 0.45), 1.5)
+	elif world.weather == "snow":
+		for p in particles:
+			fx_ctl.draw_rect(Rect2(p.x * s.x, p.y * s.y, 3, 3), Color(1, 1, 1, 0.8))
+	if flash > 0.0:
+		fx_ctl.draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 1, flash * 0.5))
