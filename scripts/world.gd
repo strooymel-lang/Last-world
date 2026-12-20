@@ -1037,7 +1037,7 @@ func water_spots(pos: Vector2) -> Array:
 	for c in bank_cells:
 		if revealed[c.y * W + c.x] == 0:
 			continue
-		var d := (c.x - pc.x) * (c.x - pc.x) + (c.y - pc.y) * (c.y - pc.y)
+		var d: int = (c.x - pc.x) * (c.x - pc.x) + (c.y - pc.y) * (c.y - pc.y)
 		if d > 2500:
 			continue
 		picks.append([d, c])
@@ -1053,7 +1053,7 @@ func find_bank(pos: Vector2) -> Variant:
 	for c in bank_cells:
 		if revealed[c.y * W + c.x] == 0:
 			continue
-		var d := (c.x - pc.x) * (c.x - pc.x) + (c.y - pc.y) * (c.y - pc.y)
+		var d: int = (c.x - pc.x) * (c.x - pc.x) + (c.y - pc.y) * (c.y - pc.y)
 		if d > 2500 or objs[c.y * W + c.x] != null:
 			continue
 		var near_deep := tiles[c.y * W + c.x - 1] == G.T_DEEP or tiles[c.y * W + c.x + 1] == G.T_DEEP or tiles[c.y * W + c.x - W] == G.T_DEEP or tiles[c.y * W + c.x + W] == G.T_DEEP
