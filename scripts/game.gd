@@ -895,7 +895,12 @@ func _show_card() -> void:
 					if v2.home == b.id:
 						n += 1
 				txt += "\nЖильцов: %d/2" % n
+			if b.type == "tower" and b.done:
+				var tl: int = int(b.lvl)
+				txt += "\nДальность: %d клеток (красный круг на карте)\nУрон: %d · Скорость: %.1f выстрела/с\nЦели: хищники и враги · Уровень: %d" % [int(world.tower_range_px(tl) / T),
+					int(world.tower_damage(tl)), 1.0 / 1.5, tl]
 			if b.type == "townhall" and b.done:
+				txt += "\nНе атакует. Даёт уровни развития и открывает новые здания."
 				txt += "\nУровень: %d" % int(b.lvl)
 				var nl: int = int(b.lvl) + 1
 				if float(b.up) > 0.0:

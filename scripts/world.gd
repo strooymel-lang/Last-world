@@ -997,6 +997,24 @@ func loot_obj(o: Dictionary, v) -> void:
 
 
 # =================================================================== здания
+func tower_range_px(lvl: int) -> float:
+	return (7.0 + float(lvl - 1)) * T
+
+
+func tower_damage(lvl: int) -> float:
+	return 14.0 * (1.0 + 0.3 * float(lvl - 1))
+
+
+func tower_center(b: Dictionary) -> Vector2:
+	return Vector2((int(b.x) + 0.5) * T, (int(b.y) - 1) * T)
+
+
+func _draw_range(c: Vector2, r: float, col: Color) -> void:
+	draw_circle(c, r, Color(col.r, col.g, col.b, 0.10))
+	draw_arc(c, r, 0.0, TAU, 72, Color(col.r, col.g, col.b, 0.85), 2.0)
+	draw_arc(c, r - 3.0, 0.0, TAU, 72, Color(col.r, col.g, col.b, 0.25), 1.0)
+
+
 func rot_size(t: String, rot: int) -> Vector2i:
 	var info: Dictionary = G.BUILD[t]
 	if rot % 2 == 1:
@@ -1576,12 +1594,12 @@ func _sim(dt: float) -> void:
 		if b.done and b.type == "tower":
 			b.cd = maxf(0.0, float(b.cd) - dt)
 			if float(b.cd) <= 0.0:
-				var tp := Vector2((int(b.x) + 0.5) * T, (int(b.y) - 1) * T)
-				var tg = nearest_hostile(tp, (7.0 + float(int(b.lvl) - 1)) * T)
+				var tp := tower_center(b)
+				var tg = nearest_hostile(tp, tower_range_px(int(b.lvl)))
 				if tg != null:
 					b.cd = 1.5
 					shots.append({"a": tp, "b": tg.pos, "t": 0.15})
-					hit_animal(tg, 14.0 * (1.0 + 0.3 * float(int(b.lvl) - 1)), null)
+					hit_animal(tg, tower_damage(int(b.lvl)), null)
 		elif b.done and b.type == "farm" and int(b.stage) == 1:
 			var gm := 1.0
 			if weather == "rain":
@@ -2146,6 +2164,8 @@ func _draw_building(b: Dictionary) -> void:
 		var up := 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t))
 		draw_rect(Rect2(bx - 16, by - 8, 32, 4), Color(0, 0, 0, 0.75))
 		draw_rect(Rect2(bx - 16, by - 8, 32.0 * up, 4), Color(0.4, 0.8, 1.0))
+	if selected.get("kind", "") == "building" and selected.ref == b and b.type == "tower":
+		_draw_range(tower_center(b), tower_range_px(int(b.lvl)), Color(1.0, 0.4, 0.25))
 	if selected.get("kind", "") == "building" and selected.ref == b:
 		draw_rect(Rect2(int(b.x) * T, int(b.y) * T, int(b.sx) * T, int(b.sy) * T), Color(1, 0.9, 0.3), false, 2.0)
 
@@ -2172,6 +2192,8 @@ func _draw_overlay() -> void:
 		for dy in sy:
 			for dx in sx:
 				draw_rect(Rect2((c.x + dx) * T, (c.y + dy) * T, T, T), col)
+		if t == "tower":
+			_draw_range(Vector2((c.x + 0.5) * T, (c.y - 1) * T), tower_range_px(1), Color(1.0, 0.4, 0.25))
 		var tex: Texture2D = G.tex("b_wall_v" if (t == "wall" and grot % 2 == 1) else info.tex)
 		var fw: int = 32 if t == "campfire" else tex.get_width()
 		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
