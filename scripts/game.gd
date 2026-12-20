@@ -14,6 +14,7 @@ var lbl_time: Label
 var lbl_pop: Label
 var btn_speed: Button
 var btn_chat: Button
+var chat_ver_shown := -1
 var toast_box: VBoxContainer
 var card: PanelContainer
 var card_box: VBoxContainer
@@ -404,6 +405,7 @@ func _open_panel(title: String, kind: String = "") -> VBoxContainer:
 	hb.add_child(t)
 	hb.add_child(_btn("X", _close_panel, 56))
 	var sc := ScrollContainer.new()
+	sc.scroll_deadzone = 14
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(sc)
@@ -417,8 +419,13 @@ func _show_chat() -> void:
 	if panel_kind == "chat":
 		_close_panel()
 		return
-	var box := _open_panel("Чат посёлка", "chat")
+	_build_chat()
+
+
+func _build_chat() -> void:
+	var box := _open_panel("Чат посёлка (сообщения стираются через 2 минуты)", "chat")
 	world.chat_unread = 0
+	chat_ver_shown = world.chat_ver
 	if world.chat_log.is_empty():
 		var e := Label.new()
 		e.text = "Пока тихо. Жители разговаривают, когда отдыхают рядом."
@@ -896,6 +903,8 @@ func _process(delta: float) -> void:
 		ui_t = 0.25
 		_update_hud()
 		_refresh_detail()
+	if panel_kind == "chat" and chat_ver_shown != world.chat_ver:
+		_build_chat()
 	autosave_t -= delta
 	if autosave_t <= 0.0:
 		autosave_t = 60.0

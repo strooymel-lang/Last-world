@@ -144,6 +144,9 @@ func msg(t: String) -> void:
 
 var chat_log: Array = []
 var chat_unread := 0
+var chat_ver := 0
+var chat_purge_t := 5.0
+const CHAT_LIFE_MS := 120000
 
 const QUARRELS := [["Ты опять ничего не делаешь!", "А ты сам-то много наработал?"], ["Это мой инструмент!", "Не жадничай, он общий"],
 	["Опять болтаешь, а работа стоит!", "Отстань, я устал"], ["Ты занял моё место у костра!", "Тут всем хватит"],
@@ -151,7 +154,8 @@ const QUARRELS := [["Ты опять ничего не делаешь!", "А т�
 
 
 func add_chat(who: String, text: String) -> void:
-	chat_log.append({"d": day_num(), "h": hour(), "w": who, "t": text})
+	chat_ver += 1
+	chat_log.append({"d": day_num(), "h": hour(), "w": who, "t": text, "ms": Time.get_ticks_msec()})
 	if chat_log.size() > 80:
 		chat_log.pop_front()
 	chat_unread += 1
@@ -1487,7 +1491,21 @@ func start_craft(rid: String) -> String:
 
 
 # =================================================================== симуляция
+func _purge_chat(delta: float) -> void:
+	chat_purge_t -= delta
+	if chat_purge_t > 0.0 or chat_log.is_empty():
+		return
+	chat_purge_t = 3.0
+	var now := Time.get_ticks_msec()
+	var before := chat_log.size()
+	chat_log = chat_log.filter(func(m): return now - int(m.ms) < CHAT_LIFE_MS)
+	if chat_log.size() != before:
+		chat_ver += 1
+		chat_unread = mini(chat_unread, chat_log.size())
+
+
 func _process(delta: float) -> void:
+	_purge_chat(delta)
 	anim_t += delta
 	if speed > 0.0 and not frozen:
 		_sim(minf(delta, 0.1) * speed)
