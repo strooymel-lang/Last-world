@@ -235,5 +235,33 @@ func _ready() -> void:
 	if loaded4:
 		check("старое сохранение: значения по умолчанию (волна 0, таймер 0, кулдаун 330)", w4.raid_wave == 0 and w4.raid_t == 0.0 and w4.raid_cd == 330.0, "%d %.1f %.1f" % [w4.raid_wave, w4.raid_t, w4.raid_cd])
 
+	print("PHASE отмена стройки")
+	# --- отмена недостроенного здания возвращает ресурсы: 100% при нулевом прогрессе, не меньше 50% позже
+	w.stock = {}
+	w.add_stock("wood", 30)
+	w.add_stock("stone", 10)
+	var cc2 = find_free(w, "house", 0, [])
+	check("нашлось место под дом для отмены", cc2 != null)
+	if cc2 != null:
+		var hb = w.place_building("house", cc2, false, 0)
+		check("дом поставлен за ресурсы", hb != null and w.get_stock("wood") == 10 and w.get_stock("stone") == 4, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
+		if hb != null:
+			var hid: int = int(hb.id)
+			check("доля возврата при нулевом прогрессе = 100%", is_equal_approx(w.refund_fraction(hb), 1.0))
+			w.demolish(hb)
+			check("отмена в самом начале вернула всё", w.get_stock("wood") == 30 and w.get_stock("stone") == 10, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
+			check("здание удалено, место свободно", not w.buildings.has(hid) and w.can_place("house", cc2, 0))
+		var hb2 = w.place_building("house", cc2, false, 0)
+		if hb2 != null:
+			hb2.prog = 0.8
+			check("доля возврата при прогрессе 80% = 50%", is_equal_approx(w.refund_fraction(hb2), 0.5))
+			w.demolish(hb2)
+			check("отмена на 80% вернула половину (wood 10+10, stone 4+3)", w.get_stock("wood") == 20 and w.get_stock("stone") == 7, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
+		var hb3 = w.place_building("house", cc2, true, 0)
+		hb3.done = true
+		hb3.prog = 1.0
+		check("готовое здание: доля возврата 50%", is_equal_approx(w.refund_fraction(hb3), 0.5))
+		w.demolish(hb3)
+
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

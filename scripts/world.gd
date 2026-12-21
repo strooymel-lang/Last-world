@@ -1240,9 +1240,17 @@ func finish_building(b: Dictionary) -> void:
 	sfx_at(center_of(Vector2i(b.x, b.y)), "build")
 
 
+func refund_fraction(b: Dictionary) -> float:
+	# готовое здание возвращает половину; стройка, которую отменили, — от 100% (ещё не начата) до 50% (больше половины готово)
+	if b.done:
+		return 0.5
+	return maxf(0.5, 1.0 - float(b.prog))
+
+
 func demolish(b: Dictionary) -> void:
+	var frac := refund_fraction(b)
 	for k in G.BUILD[b.type].cost:
-		add_stock(str(k), int(int(G.BUILD[b.type].cost[k]) / 2))
+		add_stock(str(k), int(floor(float(G.BUILD[b.type].cost[k]) * frac)))
 	for fc in footprint_cells(b):
 		bgrid[fc.y * W + fc.x] = 0
 		if tiles[fc.y * W + fc.x] != G.T_DEEP and objs[fc.y * W + fc.x] == null:
@@ -1255,7 +1263,7 @@ func demolish(b: Dictionary) -> void:
 		if v.home == b.id:
 			v.home = 0
 	assign_homes()
-	msg("Здание снесено: " + str(G.BUILD[b.type].name))
+	msg(("Здание снесено: " if b.done else "Стройка отменена: ") + str(G.BUILD[b.type].name))
 
 
 func _make_light(b: Dictionary) -> void:

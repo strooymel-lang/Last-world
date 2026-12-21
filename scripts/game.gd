@@ -930,7 +930,10 @@ func _show_card() -> void:
 					else:
 						txt += "\nДля уровня %d нужна Ратуша ур. %d" % [int(b.lvl) + 1, int(b.lvl) + 1]
 			body.text = txt
-			card_box.add_child(_btn("Снести (вернёт половину)", _demolish.bind(b)))
+			if b.done:
+				card_box.add_child(_btn("Снести (вернёт половину)", _demolish.bind(b)))
+			else:
+				card_box.add_child(_btn("Отменить стройку (вернёт %d%%)" % int(round(world.refund_fraction(b) * 100.0)), _demolish.bind(b)))
 		"obj":
 			var o: Dictionary = s.ref
 			var oi: Dictionary = G.OBJ[o.t]
