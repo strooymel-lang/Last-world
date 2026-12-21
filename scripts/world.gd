@@ -1836,31 +1836,28 @@ func _auto_assign_jobs() -> void:
 	var population := villagers.size()
 	var has_farm := false
 	var has_barracks := false
-	var has_mine := false
 	var has_building_work := false
 	for b in buildings.values():
 		if b.type == "farm" and b.done:
 			has_farm = true
 		elif b.type == "barracks" and b.done:
 			has_barracks = true
-		elif b.type == "mine" and b.done:
-			has_mine = true
 		if not b.done or float(b.get("upg", 0.0)) > 0.0:
 			has_building_work = true
 	var desired := {
 		"builder": mini(3, maxi(1, int(ceil(float(population) * 0.15)))),
-		"miner": mini(3, int(ceil(float(population) * 0.16))),
-		"gatherer": mini(5, maxi(1, int(ceil(float(population) * 0.25)))),
+		"miner": mini(4, int(ceil(float(population) * 0.20))) if population >= 4 else 0,
+		"gatherer": mini(6, maxi(1, int(ceil(float(population) * 0.30)))),
 		"farmer": 1 if has_farm else 0,
-		"hunter": mini(3, int(ceil(float(population) * 0.12))) if population >= 5 else 0,
-		"explorer": 1 if population >= 9 else 0,
+		"hunter": mini(4, int(ceil(float(population) * 0.20))) if population >= 5 else 0,
+		"explorer": mini(2, int(ceil(float(population) * 0.10))) if population >= 9 else 0,
 		"guard": 1 if has_barracks and population >= 6 else 0,
 		"fisher": 1 if not bank_cells.is_empty() and population >= 8 else 0
 	}
 	if population >= 4 and has_building_work:
 		desired["builder"] = mini(3, int(desired["builder"]) + 1)
 	if food_total() < 25 and population >= 6:
-		desired["gatherer"] = mini(5, int(desired["gatherer"]) + 1)
+		desired["gatherer"] = mini(6, int(desired["gatherer"]) + 1)
 	var counts := {}
 	for role in desired:
 		counts[role] = 0
