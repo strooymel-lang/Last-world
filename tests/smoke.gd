@@ -153,7 +153,24 @@ func _ready() -> void:
 	print("PHASE сохранение")
 	# --- сохранение посреди волны
 	var raiders_now: int = w.raiders_alive()
-	var txt := JSON.stringify(w.to_dict())
+	w.raid_cd = 123.5  # во время волны таймер до следующей стоит; задаём заметное значение, чтобы потеря была видна
+	var wave_saved: int = w.raid_wave
+	var t_saved: float = w.raid_t
+	var cd_saved: float = w.raid_cd
+	print("INFO  сохраняем посреди волны: wave=%d raid_t=%.3f raid_cd=%.3f" % [wave_saved, t_saved, cd_saved])
+	check("перед сохранением идёт волна №1 и её таймер больше 40 с", w.raid_on and wave_saved == 1 and t_saved > 40.0, "on=%s wave=%d t=%.2f" % [str(w.raid_on), wave_saved, t_saved])
+	var snap: Dictionary = w.to_dict()
+	check("в сохранении есть raid_wave, raid_t, raid_cd", snap.has("raid_wave") and snap.has("raid_t") and snap.has("raid_cd"))
+	var w1 := World.new()
+	add_child(w1)
+	var loaded1: bool = w1.load_dict(snap)
+	check("загрузка из словаря без JSON", loaded1)
+	if loaded1:
+		check("словарь: номер волны восстановлен точно", w1.raid_wave == wave_saved, "%d != %d" % [w1.raid_wave, wave_saved])
+		check("словарь: таймер волны восстановлен точно", w1.raid_t == t_saved, "%.9f != %.9f" % [w1.raid_t, t_saved])
+		check("словарь: кулдаун следующей волны восстановлен точно", w1.raid_cd == cd_saved, "%.9f != %.9f" % [w1.raid_cd, cd_saved])
+	w1.queue_free()
+	var txt := JSON.stringify(snap)
 	var parsed = JSON.parse_string(txt)
 	check("сохранение превращается в JSON и читается", parsed is Dictionary)
 	var w2 := World.new()
@@ -164,9 +181,22 @@ func _ready() -> void:
 		check("после загрузки совпадают жители, здания, звери",
 			w2.villagers.size() == w.villagers.size() and w2.buildings.size() == w.buildings.size() and w2.animals.size() == w.animals.size())
 		check("после загрузки волна продолжается", w2.raiders_alive() == raiders_now and (raiders_now == 0 or w2.raid_on))
+		# так же, как в игре: через JSON (там возможна потеря после ~14-го знака, допуск 1e-6 с)
+		check("JSON: номер волны восстановлен точно", w2.raid_wave == wave_saved, "%d != %d" % [w2.raid_wave, wave_saved])
+		check("JSON: таймер волны восстановлен (допуск 1e-6 с)", absf(w2.raid_t - t_saved) < 0.000001, "%.9f != %.9f" % [w2.raid_t, t_saved])
+		check("JSON: кулдаун следующей волны восстановлен (допуск 1e-6 с)", absf(w2.raid_cd - cd_saved) < 0.000001, "%.9f != %.9f" % [w2.raid_cd, cd_saved])
+		var still_on := true
 		for i in 100:
 			w2._sim(0.1)
+			if not w2.raid_on:
+				still_on = false
 		check("загруженный мир живёт ещё 10 с", true)
+		if still_on:
+			check("после загрузки таймер волны продолжается, а не начинается с нуля", absf(w2.raid_t - (t_saved + 10.0)) < 0.01, "raid_t=%.3f ожидалось %.3f" % [w2.raid_t, t_saved + 10.0])
+			check("после загрузки номер волны не сбросился", w2.raid_wave == wave_saved, "%d" % w2.raid_wave)
+			check("во время волны кулдаун не тикает", w2.raid_cd == cd_saved, "%.3f" % w2.raid_cd)
+		else:
+			print("INFO  волна в загруженном мире закончилась за 10 с, проверка продолжения таймера пропущена")
 
 	print("PHASE конец волны")
 	# --- чем кончилась волна
@@ -176,6 +206,34 @@ func _ready() -> void:
 		steps += 1
 	print("INFO  волна завершилась через %d с после первых 45 с; живых жителей: %d из %d; зверей осталось: %d" % [steps / 10, w.villagers.size(), alive0, w.raiders_alive()])
 	check("волна не длится вечно", not w.raid_on)
+
+	print("PHASE сохранение между волнами")
+	# --- после волны идёт отсчёт до следующей: он тоже должен пережить сохранение
+	w._sim(5.0)
+	var cd_between: float = w.raid_cd
+	var wave_between: int = w.raid_wave
+	check("между волнами: номер волны 1, кулдаун положителен", wave_between == 1 and cd_between > 0.0, "wave=%d cd=%.2f" % [wave_between, cd_between])
+	var parsed3 = JSON.parse_string(JSON.stringify(w.to_dict()))
+	var w3 := World.new()
+	add_child(w3)
+	var loaded3: bool = parsed3 is Dictionary and w3.load_dict(parsed3)
+	check("между волнами: загрузка сохранения", loaded3)
+	if loaded3:
+		check("между волнами: номер волны восстановлен", w3.raid_wave == wave_between, "%d != %d" % [w3.raid_wave, wave_between])
+		check("между волнами: кулдаун восстановлен (допуск 1e-6 с)", absf(w3.raid_cd - cd_between) < 0.000001, "%.9f != %.9f" % [w3.raid_cd, cd_between])
+		check("между волнами: волны нет", not w3.raid_on)
+
+	print("PHASE старое сохранение без ключей волн")
+	var old: Dictionary = JSON.parse_string(JSON.stringify(w.to_dict()))
+	old.erase("raid_wave")
+	old.erase("raid_t")
+	old.erase("raid_cd")
+	var w4 := World.new()
+	add_child(w4)
+	var loaded4: bool = w4.load_dict(old)
+	check("старое сохранение без ключей волн загружается", loaded4)
+	if loaded4:
+		check("старое сохранение: значения по умолчанию (волна 0, таймер 0, кулдаун 330)", w4.raid_wave == 0 and w4.raid_t == 0.0 and w4.raid_cd == 330.0, "%d %.1f %.1f" % [w4.raid_wave, w4.raid_t, w4.raid_cd])
 
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

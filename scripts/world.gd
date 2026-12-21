@@ -2450,7 +2450,8 @@ func to_dict() -> Dictionary:
 	return {"ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
-		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count}
+		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
+		"raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd}
 
 
 func load_dict(d: Dictionary) -> bool:
@@ -2504,7 +2505,10 @@ func load_dict(d: Dictionary) -> bool:
 	for ad in d.a:
 		animals.append(Animal.from_dict(ad, self))
 	raid_on = raiders_alive() > 0
-	raid_t = 0.0
+	# состояние волн: у старых сохранений этих ключей нет, тогда остаются значения по умолчанию
+	raid_wave = int(d.get("raid_wave", 0))
+	raid_t = float(d.get("raid_t", 0.0))
+	raid_cd = float(d.get("raid_cd", 330.0))
 	for b in buildings.values():
 		if b.done:
 			_make_light(b)
