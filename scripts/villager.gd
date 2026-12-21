@@ -695,7 +695,16 @@ func _wander() -> bool:
 			act = "Беседует"
 			timer = 3.5
 			return true
-	var c: Vector2i = cell() + Vector2i(randi_range(-5, 5), randi_range(-5, 5))
+	var c := cell()
+	var found := false
+	for attempt in 18:
+		var candidate: Vector2i = cell() + Vector2i(randi_range(-5, 5), randi_range(-5, 5))
+		if w.settlement_area_contains(candidate):
+			c = candidate
+			found = true
+			break
+	if not found:
+		return false
 	var p = w.path_any(pos, [c])
 	if p == null:
 		return false
