@@ -1656,12 +1656,28 @@ func base_center() -> Vector2:
 	return s / n
 
 
+func settlement_area_contains(c: Vector2i) -> bool:
+	# Стартовая зона всегда остаётся доступной; каждое здание расширяет
+	# поселение вокруг себя. Зоны объединяются, поэтому поселение растёт
+	# вслед за новыми домами и постройками.
+	if Vector2(c - spawn_cell).length() <= 12.0:
+		return true
+	for b in buildings.values():
+		var center := Vector2(int(b.x) + int(b.sx) * 0.5, int(b.y) + int(b.sy) * 0.5)
+		if Vector2(c).distance_to(center) <= 12.0:
+			return true
+	return false
+
+
 func find_explore(pos: Vector2, vid: int) -> Variant:
 	var pc := cell_of(pos)
 	var best_o = null
 	var bd := 1e9
 	for o in poi:
 		if int(o.amt) <= 0:
+			continue
+		var oc := Vector2i(int(o.x), int(o.y))
+		if not settlement_area_contains(oc):
 			continue
 		var i := int(o.y) * W + int(o.x)
 		if revealed[i] == 0 or (claimed.has(i) and claimed[i] != vid):
@@ -1672,14 +1688,15 @@ func find_explore(pos: Vector2, vid: int) -> Variant:
 			best_o = o
 	if best_o != null and bd < 75.0:
 		return {"kind": "loot", "obj": best_o}
-	var bc := base_center()
 	var best = null
 	bd = 1e9
-	for k in 50:
+	for k in 70:
 		var ang := rng.randf() * TAU
-		var r := rng.randf_range(5.0, 46.0)
-		var c := Vector2i(int(bc.x + cos(ang) * r), int(bc.y + sin(ang) * r))
+		var r := rng.randf_range(4.0, 15.0)
+		var c := Vector2i(int(pc.x + cos(ang) * r), int(pc.y + sin(ang) * r))
 		if c.x < 3 or c.y < 3 or c.x >= W - 3 or c.y >= H - 3:
+			continue
+		if not settlement_area_contains(c):
 			continue
 		var i2 := c.y * W + c.x
 		if revealed[i2] == 1 or solid[i2] == 1 or tiles[i2] <= G.T_SHALLOW or not _near_revealed(c, 3):
@@ -1861,6 +1878,13 @@ func _sim(dt: float) -> void:
 					hb.up = 0.0
 					hb.lvl = int(hb.lvl) + 1
 					msg("Ратуша достигла уровня %d! Открыты новые здания." % int(hb.lvl))
+	# ратуша развивается автоматически, когда поселение доросло и накопило ресурсы.
+	# Это открывает следующие уровни для домов и остальных построек.
+	for hall in buildings.values():
+		if hall.type == "townhall" and hall.done and float(hall.get("up", 0.0)) <= 0.0:
+			if int(hall.get("lvl", 1)) < 3:
+				start_hall_upgrade(hall)
+			break
 	# костры прогорают; жители сами подбрасывают дрова и разжигают
 	for cb in buildings.values():
 		if cb.done and cb.type == "campfire":
