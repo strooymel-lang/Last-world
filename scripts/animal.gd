@@ -51,6 +51,10 @@ var rpath := PackedVector2Array()
 var rpath_i := 0
 var rpath_t := 0.0
 var swim := 100.0
+var spath := PackedVector2Array()
+var spath_i := 0
+var spath_t := 0.0
+var swim_stuck := 0.0
 
 
 func setup(k: String, p: Vector2, world) -> void:
@@ -221,13 +225,48 @@ func _swim_tick(spd: float, dt: float) -> bool:
 			alive = false
 			return true
 	if w.in_water_px(pos) and swim < 35.0:
-		var land = w.nearest_land_px(pos)
-		if land != null:
-			_step((land - pos).normalized(), spd * 0.9, dt)
+		if _swim_to_shore(spd, dt):
 			frame += dt * 7.0
 			state = "flee"
 			return true
+	else:
+		swim_stuck = 0.0
+		spath = PackedVector2Array()
 	return false
+
+
+func _swim_to_shore(spd: float, dt: float) -> bool:
+	# путь до берега по A* (обходит постройки и камни); если пути нет, плывём напрямую.
+	# Если два секунды не двигаемся, отдаём управление обычному ИИ, чтобы зверь не завис.
+	spath_t -= dt
+	if spath_t <= 0.0 or spath_i >= spath.size():
+		spath_t = 1.5
+		spath = PackedVector2Array()
+		spath_i = 0
+		var p = w.path_any(pos, w.land_cells_near(pos, 10, 8))
+		if p != null and p.size() > 0:
+			spath = p
+	var dirv := Vector2.ZERO
+	if spath_i < spath.size():
+		var tg: Vector2 = spath[spath_i]
+		if tg.distance_to(pos) < 6.0:
+			spath_i += 1
+		else:
+			dirv = (tg - pos).normalized()
+	if dirv == Vector2.ZERO:
+		var land = w.nearest_land_px(pos)
+		if land == null:
+			return false
+		dirv = (land - pos).normalized()
+		if swim_stuck > 0.5:
+			# напрямую не пройти: пробуем боком
+			dirv = dirv.rotated(PI * 0.5 * (1.0 if int(swim_stuck * 2.0) % 2 == 0 else -1.0))
+	var moved := _step(dirv, spd * 0.9, dt)
+	if moved:
+		swim_stuck = 0.0
+	else:
+		swim_stuck += dt
+	return swim_stuck < 2.0
 
 
 func _raid_walk(dest: Vector2, speed: float, dt: float) -> void:
@@ -318,14 +357,15 @@ func _find_threat(r: float) -> Variant:
 	return best
 
 
-func _step(dirv: Vector2, speed: float, dt: float) -> void:
+func _step(dirv: Vector2, speed: float, dt: float) -> bool:
 	if dirv.length() < 0.01:
-		return
+		return false
 	if w.in_deep_px(pos):
 		speed *= 0.55
 	elif w.is_shallow_px(pos):
 		speed *= 0.8
 	var np := pos + dirv * speed * dt
+	var moved := true
 	if w.walkable_px(np):
 		pos = np
 	elif w.walkable_px(Vector2(np.x, pos.y)):
@@ -335,9 +375,11 @@ func _step(dirv: Vector2, speed: float, dt: float) -> void:
 	else:
 		timer = 0.0
 		target = home
+		moved = false
 	if absf(dirv.x) > 0.1:
 		face = 1 if dirv.x > 0.0 else -1
 	moving = true
+	return moved
 
 
 func hurt(dmg: float, by) -> void:

@@ -129,7 +129,11 @@ func _swim_tick(dt: float) -> void:
 	if wet and swim < 35.0 and goal != "shore" and state != "sleep":
 		var land = w.nearest_land_px(pos)
 		if land != null:
-			path = PackedVector2Array([land])
+			var sp = w.path_any(pos, w.land_cells_near(pos, 10, 8))
+			if sp != null and sp.size() > 0:
+				path = sp
+			else:
+				path = PackedVector2Array([land])
 			path_i = 0
 			goal = "shore"
 			state = "walk"

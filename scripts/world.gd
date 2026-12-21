@@ -25,6 +25,7 @@ const OBJ_SPR := {
 }
 const TARGET := {"wood": 80, "stone": 50, "iron": 25, "coal": 20, "berries": 40, "mushrooms": 25}
 const MAX_ACTIVE_LIGHTS := 9
+const MAX_VISIBLE_LIGHTS := 13
 const LIGHT_SCALE := {"campfire": 3.4, "tower": 2.6, "house": 1.7, "workshop": 2.0, "barracks": 2.0}
 const WEATHER_NAME := {"clear": "Ясно", "cloudy": "Облачно", "rain": "Дождь", "storm": "Гроза", "snow": "Снег"}
 const SEASON_NAME := ["Весна", "Лето", "Осень", "Зима"]
@@ -470,6 +471,23 @@ func nearest_land_px(p: Vector2) -> Variant:
 		if best != null:
 			return center_of(best)
 	return null
+
+
+func land_cells_near(p: Vector2, rad: int = 10, limit: int = 8) -> Array:
+	# несколько ближайших свободных клеток суши (для пути к берегу через A*)
+	var c := cell_of(p)
+	var found: Array = []
+	for dy in range(-rad, rad + 1):
+		for dx in range(-rad, rad + 1):
+			var n := c + Vector2i(dx, dy)
+			if in_map(n):
+				var i := n.y * W + n.x
+				if tiles[i] > G.T_SHALLOW and solid[i] == 0 and bgrid[i] == 0:
+					found.append(n)
+	found.sort_custom(func(a, b): return (a - c).length_squared() < (b - c).length_squared())
+	if found.size() > limit:
+		found.resize(limit)
+	return found
 
 
 func _free_neighbor(c: Vector2i) -> Variant:
@@ -2210,8 +2228,13 @@ func _update_visuals(delta: float) -> void:
 	if camera != null:
 		cc2 = camera.get_screen_center_position()
 		vr = (get_viewport_rect().size / camera.zoom).length() * 0.5 + 100.0
-	# Godot рисует не больше ~16 источников света на один объект (а мир - один объект),
-	# поэтому горят только ближайшие к камере; остальные плавно гаснут (костры важнее домов)
+	_apply_light_budget(cc2, vr, delta)
+
+
+func _apply_light_budget(cc2: Vector2, vr: float, delta: float) -> void:
+	# Godot рисует не больше ~16 источников 2D-света на один объект (а мир - один объект).
+	# Горят MAX_ACTIVE_LIGHTS ближайших к камере (костёр важнее башни, башня важнее дома);
+	# остальные гаснут быстро, а общее число видимых (вместе с гаснущими) не превышает MAX_VISIBLE_LIGHTS.
 	var cand: Array = []
 	for id0 in lights:
 		var l0: PointLight2D = lights[id0]
@@ -2230,17 +2253,41 @@ func _update_visuals(delta: float) -> void:
 	var slot := {}
 	for k in mini(cand.size(), MAX_ACTIVE_LIGHTS):
 		slot[cand[k][1]] = true
+	var fading: Array = []
+	var shown := 0
 	for id in lights:
 		var l: PointLight2D = lights[id]
 		var b2 = buildings.get(id)
 		var base := 1.0
 		if b2 != null and b2.type == "house":
 			base = 0.7
-		var lit := 1.0 if slot.has(id) else 0.0
+		var in_slot: bool = slot.has(id)
 		var vis := clampf(1.0 - (l.position.distance_to(cc2) - vr) / 360.0, 0.0, 1.0)
-		var target := night_f * base * lit * vis * (0.9 + 0.1 * sin(anim_t * 9.0 + float(id)))
-		l.energy = lerpf(l.energy, target, minf(1.0, delta * 3.0))
+		var target := night_f * base * (1.0 if in_slot else 0.0) * vis * (0.9 + 0.1 * sin(anim_t * 9.0 + float(id)))
+		l.energy = lerpf(l.energy, target, minf(1.0, delta * (3.0 if in_slot else 7.0)))
 		l.visible = l.energy > 0.01 or target > 0.01
+		if l.visible:
+			shown += 1
+			if not in_slot:
+				fading.append([l.energy, id])
+	if shown > MAX_VISIBLE_LIGHTS:
+		# переход слишком резкий: самые тусклые из гаснущих выключаем сразу
+		fading.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		var k2 := 0
+		while shown > MAX_VISIBLE_LIGHTS and k2 < fading.size():
+			var lf: PointLight2D = lights[fading[k2][1]]
+			lf.energy = 0.0
+			lf.visible = false
+			shown -= 1
+			k2 += 1
+
+
+func visible_lights_count() -> int:
+	var n := 0
+	for id in lights:
+		if (lights[id] as PointLight2D).visible:
+			n += 1
+	return n
 
 
 # =================================================================== отрисовка

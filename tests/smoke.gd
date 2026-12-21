@@ -45,8 +45,46 @@ func avg_dist(w) -> float:
 	return s / float(maxi(n, 1))
 
 
+func run_queue(w, v, first: Dictionary, second: Dictionary) -> bool:
+	# первый приказ из очереди невыполним: жители обязаны взять второй сразу
+	w.raid_on = false
+	v.hunger = 100.0
+	v.thirst = 100.0
+	v.energy = 100.0
+	v.warmth = 100.0
+	v.hp = 100.0
+	v.state = "idle"
+	v.goal = ""
+	v.interrupt()
+	v.order = first
+	v.order_q = [second]
+	v.think()
+	return str(v.goal) == "gather" and v.gdata.get("cell", Vector2i(-9, -9)) == second["cell"] and v.order_q.is_empty()
+
+
+func find_deep_near_land(w, min_d: int, max_d: int) -> Variant:
+	# глубокая клетка, у которой ближайший берег на расстоянии min_d..max_d клеток
+	for yy in range(8, World.H - 8):
+		for xx in range(8, World.W - 8):
+			if w.tiles[yy * World.W + xx] != g_deep:
+				continue
+			var c := Vector2i(xx, yy)
+			var lp = w.nearest_land_px(w.center_of(c))
+			if lp == null:
+				continue
+			var lc: Vector2i = w.cell_of(lp)
+			var d: int = maxi(absi(lc.x - c.x), absi(lc.y - c.y))
+			if d >= min_d and d <= max_d:
+				return c
+	return null
+
+
+var g_deep := 0
+
+
 func _ready() -> void:
 	var g = get_node("/root/G")
+	g_deep = int(g.T_DEEP)
 	var w := World.new()
 	add_child(w)
 	w.new_world(777)
@@ -430,6 +468,199 @@ func _ready() -> void:
 	else:
 		print("INFO  на карте нет глубокой воды")
 	check("спрайты: перчатка, фанфары победы, сигнал дома, заборы", ResourceLoader.exists("res://assets/u_glove.png") and ResourceLoader.exists("res://assets/s_victory.wav") and ResourceLoader.exists("res://assets/s_done.wav") and ResourceLoader.exists("res://assets/b_wall_m5_2.png"))
+
+	print("PHASE ревью ChatGPT №2 (build-22)")
+	# --- животное и житель в глубокой воде, на пути к берегу препятствие
+	var dc = find_deep_near_land(wa, 3, 7)
+	if dc == null:
+		print("INFO  нет глубокой клетки в 3-7 клетках от берега, тесты плавания пропущены")
+	else:
+		var dcell: Vector2i = dc
+		var lp2: Vector2 = wa.nearest_land_px(wa.center_of(dcell))
+		var lcell: Vector2i = wa.cell_of(lp2)
+		var blocked: Array = []
+		var nsteps: int = maxi(absi(lcell.x - dcell.x), absi(lcell.y - dcell.y))
+		for st in range(1, nsteps):
+			var cc := dcell + Vector2i(roundi(float(lcell.x - dcell.x) * st / nsteps), roundi(float(lcell.y - dcell.y) * st / nsteps))
+			if wa.in_map(cc) and wa.solid[cc.y * World.W + cc.x] == 0:
+				blocked.append(cc)
+				wa._set_blocked(cc, true)
+		print("INFO  плавание: глубокая клетка %s, берег %s, поставлено препятствий на пути: %d" % [str(dcell), str(lcell), blocked.size()])
+		var wolf = wa.spawn_animal("wolf", wa.center_of(dcell))
+		wolf.swim = 20.0
+		wolf.hp = wolf.maxhp
+		var t_out := -1.0
+		for i in 600:
+			wa._sim(0.1)
+			if not wolf.alive:
+				break
+			if not wa.in_water_px(wolf.pos):
+				t_out = i * 0.1
+				break
+		check("зверь с низким дыханием выплывает на берег, обходя препятствие", wolf.alive and t_out >= 0.0, "alive=%s t=%.1f pos=%s" % [str(wolf.alive), t_out, str(wolf.pos)])
+		wolf.alive = false
+		wa.animals.erase(wolf)
+		var swimmer: Villager = wa.villagers[0]
+		swimmer.pos = wa.center_of(dcell)
+		swimmer.swim = 20.0
+		swimmer.hp = 100.0
+		swimmer.hunger = 100.0
+		swimmer.thirst = 100.0
+		swimmer.energy = 100.0
+		swimmer.warmth = 100.0
+		swimmer.state = "idle"
+		swimmer.interrupt()
+		var tv_out := -1.0
+		for i in 900:
+			wa._sim(0.1)
+			if not swimmer.alive:
+				break
+			if not wa.in_water_px(swimmer.pos):
+				tv_out = i * 0.1
+				break
+		check("житель выходит из глубокой воды на сушу и не тонет", swimmer.alive and tv_out >= 0.0, "alive=%s t=%.1f hp=%.0f swim=%.0f" % [str(swimmer.alive), tv_out, swimmer.hp, swimmer.swim])
+		for bc in blocked:
+			wa._set_blocked(bc, false)
+
+	# --- костёр: слабый огонь, житель подбрасывает 2 дерева
+	var cf = null
+	for bb2 in wa.buildings.values():
+		if bb2.type == "campfire" and bb2.done:
+			cf = bb2
+	if cf == null:
+		print("INFO  готового костра нет, проверка костра пропущена")
+	else:
+		cf.fuel = 0.0
+		check("погасший костёр не считается горящим", not wa.campfire_lit(cf))
+		cf.fuel = 20.0
+		wa.stock["wood"] = 10
+		var fv: Villager = wa.villagers[1]
+		fv.pos = wa.center_of(wa.spawn_cell)
+		fv.prof = "builder"
+		fv.state = "idle"
+		fv.interrupt()
+		var fire_job: bool = fv._job_fire()
+		check("житель идёт разжигать костёр с малым топливом", fire_job and fv.goal == "fire", "job=%s goal=%s" % [str(fire_job), str(fv.goal)])
+		fv.work_kind = "fire"
+		fv._finish_work()
+		check("костёр: топливо 100 и списано ровно 2 дерева", absf(float(cf.fuel) - 100.0) < 0.01 and wa.get_stock("wood") == 8, "fuel=%.1f wood=%d" % [float(cf.fuel), wa.get_stock("wood")])
+		wa.stock["wood"] = 1
+		cf.fuel = 10.0
+		check("без дров огонь никто не подкладывает", wa.fire_needing(fv) == null)
+		cf.fuel = 100.0
+		fv.state = "idle"
+		fv.goal = ""
+		fv.interrupt()
+
+	# --- очередь приказов, первая цель недоступна
+	var trees: Array = []
+	var qv: Villager = wa.villagers[2]
+	for o in wa.objs:
+		if str(o.t) == "tree" and int(o.amt) > 0:
+			var tc := Vector2i(int(o.x), int(o.y))
+			if wa.path_any(qv.pos, wa.target_cells(tc)) != null:
+				trees.append([qv.pos.distance_to(wa.center_of(tc)), tc])
+	trees.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	if trees.size() < 2:
+		print("INFO  меньше двух достижимых деревьев, проверка очереди пропущена")
+	else:
+		var ca: Vector2i = trees[0][1]
+		var cb: Vector2i = trees[1][1]
+		var cempty: Vector2i = wa.cell_of(qv.pos)
+		var r1: bool = run_queue(wa, qv, {"type": "gather", "cell": cempty}, {"type": "gather", "cell": cb})
+		check("очередь: первая цель исчезла, берётся вторая", r1, "goal=%s q=%d" % [str(qv.goal), qv.order_q.size()])
+		var saved: Array = []
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var bc2 := ca + Vector2i(dx, dy)
+				if wa.in_map(bc2):
+					saved.append([bc2, wa.solid[bc2.y * World.W + bc2.x]])
+					wa._set_blocked(bc2, true)
+		var r2: bool = run_queue(wa, qv, {"type": "gather", "cell": ca}, {"type": "gather", "cell": cb})
+		check("очередь: первая цель недостижима (обнесена камнями), берётся вторая", r2, "goal=%s q=%d" % [str(qv.goal), qv.order_q.size()])
+		for sv in saved:
+			wa._set_blocked(sv[0], int(sv[1]) == 1)
+		qv.state = "idle"
+		qv.goal = ""
+		qv.interrupt()
+
+	# --- стройка при x3 идёт по обычным секундам (прямой вызов рабочего тика)
+	var bsite = wa.place_building("house", find_free(wa, "house", 0, []), true, 0)
+	var bv: Villager = wa.villagers[3]
+	bv.gdata = {"bid": int(bsite.id)}
+	bv.work_kind = "build"
+	bv.state = "work"
+	bsite.done = false
+	bsite.prog = 0.0
+	wa.speed = 1.0
+	for i in 20:
+		bv._work(0.1)
+	var prog1: float = float(bsite.prog)
+	bsite.prog = 0.0
+	wa.speed = 3.0
+	for i in 20:
+		bv._work(0.3)
+	var prog3: float = float(bsite.prog)
+	wa.speed = 1.0
+	check("стройка: 2 реальные секунды дают одинаковый прогресс при x1 и x3", prog1 > 0.0 and prog1 < 1.0 and absf(prog1 - prog3) < 0.0001, "x1=%.5f x3=%.5f" % [prog1, prog3])
+	bv.state = "idle"
+	bv.work_kind = ""
+	bv.interrupt()
+
+	# --- свет: видимых источников не больше лимита, даже когда камера быстро едет
+	wa.night_f = 1.0
+	var base_p: Vector2 = wa.center_of(wa.spawn_cell)
+	for i in 30:
+		var pl := PointLight2D.new()
+		wa.add_child(pl)
+		pl.position = base_p + Vector2(float(i % 6) * 90.0, floorf(i / 6.0) * 90.0)
+		wa.lights[5000 + i] = pl
+	var max_seen := 0
+	for step in 160:
+		wa._apply_light_budget(base_p + Vector2(step * 15.0, step * 7.0), 420.0, 0.1)
+		max_seen = maxi(max_seen, wa.visible_lights_count())
+	check("свет: одновременно видимых источников не больше %d (макс. за прогон: %d)" % [World.MAX_VISIBLE_LIGHTS, max_seen], max_seen > 0 and max_seen <= World.MAX_VISIBLE_LIGHTS)
+	for i in 30:
+		(wa.lights[5000 + i] as PointLight2D).queue_free()
+		wa.lights.erase(5000 + i)
+
+	# --- прокрутка пальцем в панели: сдвиг чуть больше порога сразу прокручивает
+	print("PHASE интерфейс: прокрутка пальцем")
+	var gscn = load("res://scenes/game.tscn")
+	var gs: Node = gscn.instantiate()
+	add_child(gs)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for i in 40:
+		gs.world.add_chat("Тест", "строка %d для прокрутки панели, достаточно длинная, чтобы занять место на экране" % i)
+	gs._show_chat()
+	for i in 4:
+		await get_tree().process_frame
+	var sc: ScrollContainer = gs.pscroll
+	var vbar: VScrollBar = sc.get_v_scroll_bar() if sc != null else null
+	if sc == null or vbar == null or vbar.max_value <= vbar.page + 1.0:
+		print("INFO  не удалось получить прокручиваемое содержимое в режиме без экрана: прокрутка не проверена")
+	else:
+		var ctr: Vector2 = sc.get_global_rect().get_center()
+		var before_v: int = sc.scroll_vertical
+		var dn := InputEventMouseButton.new()
+		dn.button_index = MOUSE_BUTTON_LEFT
+		dn.pressed = true
+		dn.position = ctr
+		gs._input(dn)
+		var mv := InputEventMouseMotion.new()
+		mv.position = ctr + Vector2(0, -16)
+		mv.relative = Vector2(0, -16)
+		mv.button_mask = MOUSE_BUTTON_MASK_LEFT
+		gs._input(mv)
+		var after_v: int = sc.scroll_vertical
+		var upv := InputEventMouseButton.new()
+		upv.button_index = MOUSE_BUTTON_LEFT
+		upv.pressed = false
+		upv.position = ctr + Vector2(0, -16)
+		gs._input(upv)
+		check("прокрутка пальцем: сдвиг на 16 px (порог 12) прокручивает панель на те же 16 px", after_v - before_v == 16, "было %d стало %d" % [before_v, after_v])
+	gs.queue_free()
 
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
