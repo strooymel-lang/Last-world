@@ -1849,16 +1849,24 @@ func _auto_assign_jobs() -> void:
 			has_building_work = true
 	var desired := {
 		"builder": 1 if population < 7 else 2,
-		"miner": 1 if population >= 3 else 0,
-		"gatherer": 1 if population >= 3 and food_total() < 55 else (1 if population >= 7 else 0),
+		"miner": 1 if population >= 4 else 0,
+		"gatherer": 1 if population >= 2 else 0,
 		"farmer": 1 if has_farm else 0,
 		"hunter": 1 if population >= 5 else 0,
 		"explorer": 1 if population >= 9 else 0,
 		"guard": 1 if has_barracks and population >= 6 else 0,
 		"fisher": 1 if not bank_cells.is_empty() and population >= 8 else 0
 	}
+	if population >= 10 and (get_stock("wood") < 35 or get_stock("stone") < 25):
+		desired["miner"] = int(desired["miner"]) + 1
+	if population >= 10:
+		desired["gatherer"] = int(desired["gatherer"]) + 1
+	if population >= 12 and not has_barracks:
+		desired["hunter"] = int(desired["hunter"]) + 1
 	if not has_mine and get_stock("wood") >= 20 and get_stock("stone") >= 20:
 		desired["miner"] = 0
+	if food_total() < 25 and population >= 6:
+		desired["gatherer"] = int(desired["gatherer"]) + 1
 	if has_building_work:
 		desired["builder"] = mini(2, int(desired["builder"]) + 1)
 	var counts := {}
