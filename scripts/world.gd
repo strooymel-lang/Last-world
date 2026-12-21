@@ -1867,6 +1867,9 @@ func _auto_assign_jobs() -> void:
 	for v in villagers:
 		if not v.alive or v.state != "idle" or not v.order.is_empty() or not v.order_q.is_empty():
 			continue
+		# Не переучиваем вручную выбранные боевые профессии, которых нет в списке мирных квот.
+		if v.prof != "none" and not desired.has(v.prof):
+			continue
 		var best_role := ""
 		var best_score := 0.0
 		for role in desired:
