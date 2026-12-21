@@ -2580,7 +2580,7 @@ func _draw_emote(v: Villager) -> void:
 func _draw_swimmer(tex: Texture2D, src: Rect2, pos: Vector2, flip: bool, tint: Color, meter: float, sid: int, bar_y: float) -> void:
 	# в воде видна только верхняя часть тела, вокруг расходятся круги; над головой шкала дыхания
 	var bob := sin(anim_t * 5.0 + float(sid)) * 1.2
-	var keep := src.size.y * 0.58
+	var keep := src.size.y * 0.78
 	var csrc := Rect2(src.position, Vector2(src.size.x, keep))
 	_spr(tex, csrc, pos + Vector2(0, 3.0 - (src.size.y - keep) + bob), flip, tint * Color(0.82, 0.92, 1.0))
 	draw_set_transform(pos + Vector2(0, 2), 0.0, Vector2(1, 0.38))
