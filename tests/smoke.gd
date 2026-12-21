@@ -556,7 +556,7 @@ func _ready() -> void:
 	var trees: Array = []
 	var qv: Villager = wa.villagers[2]
 	for o in wa.objs:
-		if str(o.t) == "tree" and int(o.amt) > 0:
+		if o != null and str(o.t) == "tree" and int(o.amt) > 0:
 			var tc := Vector2i(int(o.x), int(o.y))
 			if wa.path_any(qv.pos, wa.target_cells(tc)) != null:
 				trees.append([qv.pos.distance_to(wa.center_of(tc)), tc])
