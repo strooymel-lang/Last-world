@@ -62,6 +62,7 @@ var alive := true
 var reveal_cd := 0.0
 var hunt_target = null
 var hunt_repath := 0.0
+var hunt_goal_pos := Vector2.ZERO
 var atk_cd := 0.0
 var death_cause := "ран"
 
@@ -226,11 +227,13 @@ func _move(dt: float) -> bool:
 	var dist := d.length()
 	var sp := SPEED * (0.85 if warmth < 25.0 else 1.0)
 	if w.is_shallow_px(pos):
-		sp *= 0.6
-	if state == "hunt" or goal == "raid":
+		sp *= 0.8 if state == "hunt" else 0.6
+	if state == "hunt":
+		sp *= 1.55
+	elif goal == "raid":
 		sp *= 1.25
 	if w.in_deep_px(pos):
-		sp *= 0.5
+		sp *= 0.85 if state == "hunt" else 0.5
 	var stp := sp * dt
 	var before := pos
 	if path_i < path.size() - 1 and not w.walkable_px(tgt):
@@ -1011,6 +1014,7 @@ func _start_hunt(a) -> bool:
 	goal = "hunt"
 	act = "Охота: " + str(Animal.STATS[a.kind].name)
 	hunt_repath = 0.0
+	hunt_goal_pos = a.pos
 	path = PackedVector2Array()
 	path_i = 0
 	return true
@@ -1019,9 +1023,11 @@ func _start_hunt(a) -> bool:
 func _steer(dv: Vector2, dt: float) -> bool:
 	if dv.length() < 0.01:
 		return false
-	var sp := SPEED * 1.25
+	var sp := SPEED * 1.65
+	if w.is_shallow_px(pos):
+		sp *= 0.85
 	if w.in_deep_px(pos):
-		sp *= 0.5
+		sp *= 0.85
 	var np := pos + dv.normalized() * sp * dt
 	if w.walkable_px(np):
 		pos = np
@@ -1054,8 +1060,9 @@ func _hunt(dt: float) -> void:
 	var reach: float = float(G.WARRIOR[prof].reach) if G.is_warrior(prof) else 24.0
 	if dist > reach:
 		hunt_repath -= dt
-		if hunt_repath <= 0.0 or (path_i >= path.size() and not steer_mode):
-			hunt_repath = 0.6
+		if hunt_repath <= 0.0 or (path_i >= path.size() and not steer_mode) or a.pos.distance_to(hunt_goal_pos) > 48.0:
+			hunt_repath = 0.3
+			hunt_goal_pos = a.pos
 			var p = w.path_any(pos, w.target_cells(w.cell_of(a.pos)))
 			if p == null:
 				# пути нет (заросли, берег): идём к цели напрямую, скользя вдоль препятствий
@@ -1071,7 +1078,7 @@ func _hunt(dt: float) -> void:
 				steer_fail = 0.0
 			else:
 				steer_fail += dt
-				if steer_fail > 2.0:
+				if steer_fail > 4.0:
 					steer_fail = 0.0
 					hunt_target = null
 					steer_mode = false
@@ -1079,7 +1086,7 @@ func _hunt(dt: float) -> void:
 					return
 		else:
 			_move(dt)
-		if dist > 560.0:
+		if dist > 1400.0:
 			hunt_target = null
 			_idle(1.0)
 	else:
