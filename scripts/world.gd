@@ -94,6 +94,7 @@ var tile_tex: Array = []
 var warn_cd := 0.0
 var frozen := false
 var font: Font
+var bubble_style: StyleBoxFlat
 
 
 func _ready() -> void:
