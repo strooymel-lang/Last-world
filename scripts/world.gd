@@ -1788,6 +1788,17 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 		v.interrupt()
 
 
+func fire_arrow(archer, target, dmg: float) -> void:
+	# Стрела видна отдельным снарядом; попадание обрабатывается после короткого полёта.
+	if target == null or not target.alive:
+		return
+	var start: Vector2 = archer.pos + Vector2(0.0, -13.0)
+	var finish: Vector2 = target.pos + Vector2(0.0, -7.0)
+	var travel := clampf(start.distance_to(finish) / 620.0, 0.10, 0.32)
+	shots.append({"a": start, "b": finish, "t": travel, "arrow": true, "target": target, "damage": dmg, "owner": archer})
+	sfx_at(archer.pos, "sword", -0.25)
+
+
 func hit_animal(a, dmg: float, by) -> void:
 	var was: bool = a.alive
 	a.hurt(dmg, by)
@@ -2344,6 +2355,11 @@ func _update_visuals(delta: float) -> void:
 	fxs = fxs.filter(func(f): return float(f.t) > 0.0)
 	for s in shots:
 		s.t = float(s.t) - delta
+		if bool(s.get("arrow", false)) and float(s.t) <= 0.0:
+			var target = s.get("target")
+			var owner = s.get("owner")
+			if target != null and target.alive:
+				hit_animal(target, float(s.damage), owner)
 	shots = shots.filter(func(s): return float(s.t) > 0.0)
 	for fl in falls:
 		fl.t = float(fl.t) + delta
@@ -2882,7 +2898,18 @@ func _draw_building(b: Dictionary) -> void:
 
 func _draw_overlay() -> void:
 	for s in shots:
-		draw_line(s.a, s.b, Color(1, 0.9, 0.5, 0.9), 2.0)
+		var a: Vector2 = s.a
+		var b: Vector2 = s.b
+		if bool(s.get("arrow", false)):
+			var d := b - a
+			var tip := a.lerp(b, clampf(1.0 - float(s.t) / 0.32, 0.0, 1.0))
+			var tail := tip - d.normalized() * 13.0
+			draw_line(tail, tip, Color(0.86, 0.68, 0.38, 1.0), 2.2)
+			var side := d.normalized().orthogonal() * 3.5
+			draw_line(tip, tip - d.normalized() * 6.0 + side, Color(0.95, 0.9, 0.72), 1.5)
+			draw_line(tip, tip - d.normalized() * 6.0 - side, Color(0.95, 0.9, 0.72), 1.5)
+		else:
+			draw_line(a, b, Color(1, 0.9, 0.5, 0.9), 2.0)
 	for f in fxs:
 		var c: Color = f.c
 		c.a = clampf(float(f.t) * 1.5, 0.0, 1.0)
