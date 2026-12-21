@@ -430,6 +430,17 @@ func access_cells(b: Dictionary) -> Array:
 	return out
 
 
+func entrance(b: Dictionary) -> Vector2i:
+	var north := int(b.get("rot", 0)) >= 2
+	return Vector2i(int(b.x) + int(b.sx) / 2, int(b.y) + (-1 if north else int(b.sy)))
+
+
+func work_path(pos: Vector2, b: Dictionary) -> Variant:
+	var front := entrance(b)
+	var path = path_any(pos, [front])
+	return path if path != null else path_any(pos, access_cells(b))
+
+
 func target_cells(c: Vector2i) -> Array:
 	var out: Array = [c]
 	for dy in range(-1, 2):
@@ -1165,7 +1176,7 @@ func tower_range_px(lvl: int) -> float:
 
 
 func tower_damage(lvl: int) -> float:
-	return 14.0 * (1.0 + 0.3 * float(lvl - 1))
+	return 14.0 + 8.0 * float(clampi(lvl, 1, 3) - 1)
 
 
 func tower_center(b: Dictionary) -> Vector2:
@@ -1256,7 +1267,7 @@ func start_hall_upgrade(b: Dictionary) -> String:
 	var nl := int(b.get("lvl", 1)) + 1
 	if not G.HALL_UP.has(nl):
 		return "Достигнут максимальный уровень"
-	if float(b.get("up", 0.0)) > 0.0:
+	if not b.done or float(b.upg) > 0.0:
 		return "Улучшение уже идёт"
 	var info: Dictionary = G.HALL_UP[nl]
 	if villagers.size() < int(info.pop):
@@ -1266,7 +1277,8 @@ func start_hall_upgrade(b: Dictionary) -> String:
 			return "Не хватает ресурсов"
 	for k in info.cost:
 		take_stock(str(k), int(info.cost[k]))
-	b.up = float(info.time)
+	b.upg = float(info.time)
+	b.upg_t = b.upg
 	msg("Ратуша: началось улучшение до уровня %d" % nl)
 	return ""
 
@@ -1301,6 +1313,16 @@ func can_afford_upgrade(b: Dictionary) -> bool:
 	return true
 
 
+func pending_hall() -> Variant:
+	for b in buildings.values():
+		if b.type == "townhall" and b.done and float(b.upg) > 0.0:
+			for v in villagers:
+				if v.alive and v.goal == "upgrade" and int(v.gdata.get("bid", -1)) == int(b.id):
+					return null
+			return b
+	return null
+
+
 func find_upgrade(pos: Vector2) -> Variant:
 	var best = null
 	var bd := 1e9
@@ -1328,6 +1350,8 @@ func find_upgrade(pos: Vector2) -> Variant:
 				continue
 		elif not can_afford_upgrade(b):
 			continue
+		if b.type == "tower":
+			d -= 600.0
 		if bool(b.pri):
 			d -= 5000.0
 		if d < bd:
@@ -1339,7 +1363,7 @@ func find_upgrade(pos: Vector2) -> Variant:
 func begin_upgrade(b: Dictionary) -> bool:
 	if float(b.upg) > 0.0:
 		return true
-	if not can_afford_upgrade(b):
+	if b.type == "townhall" or int(b.lvl) >= max_bld_level() or not can_afford_upgrade(b):
 		return false
 	var c := upgrade_cost(b)
 	for k in c:
@@ -1951,6 +1975,31 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+func _separate_villagers() -> void:
+	for i in villagers.size():
+		var v = villagers[i]
+		if v.inside or not v.alive:
+			continue
+		# Стройка или перенос могли закрыть клетку под жителем.
+		if not walkable_px(v.pos):
+			var free_cells := land_cells_near(v.pos, 4, 1)
+			if not free_cells.is_empty():
+				v.interrupt()
+				v.pos = center_of(free_cells[0])
+		for j in range(i):
+			var u = villagers[j]
+			if u.inside or not u.alive or v.pos.distance_squared_to(u.pos) >= 144.0:
+				continue
+			var delta: Vector2 = v.pos - u.pos
+			var axis := delta.normalized() if delta.length_squared() > 0.001 else Vector2.RIGHT.rotated(float(v.id + u.id) * 2.4)
+			var push := axis * (12.0 - delta.length()) * 0.5
+			for actor in [v, u]:
+				var offset := push if actor == v else -push
+				var np: Vector2 = actor.pos + offset
+				if cell_of(np) == cell_of(actor.pos) and walkable_px(np):
+					actor.pos = np
+
+
 func _sim(dt: float) -> void:
 	time_s += dt
 	warn_cd = maxf(0.0, warn_cd - dt)
@@ -1972,24 +2021,11 @@ func _sim(dt: float) -> void:
 		a.tick(dt)
 		if not a.alive:
 			animals.erase(a)
-	# ратуша: улучшение идёт, пока в посёлке есть строитель
-	for hb in buildings.values():
-		if hb.type == "townhall" and float(hb.get("up", 0.0)) > 0.0:
-			var has_builder := false
-			for vv in villagers:
-				if vv.alive and vv.prof == "builder":
-					has_builder = true
-					break
-			if has_builder:
-				hb.up = float(hb.up) - real_dt(dt)
-				if float(hb.up) <= 0.0:
-					hb.up = 0.0
-					hb.lvl = int(hb.lvl) + 1
-					msg("Ратуша достигла уровня %d! Открыты новые здания." % int(hb.lvl))
+	_separate_villagers()
 	# ратуша развивается автоматически, когда поселение доросло и накопило ресурсы.
 	# Это открывает следующие уровни для домов и остальных построек.
 	for hall in buildings.values():
-		if hall.type == "townhall" and hall.done and float(hall.get("up", 0.0)) <= 0.0:
+		if hall.type == "townhall" and hall.done and float(hall.upg) <= 0.0:
 			if int(hall.get("lvl", 1)) < 3:
 				start_hall_upgrade(hall)
 			break
@@ -2570,6 +2606,12 @@ func _draw() -> void:
 					n += 1
 				if n > 0:
 					draw_rect(Rect2(x * T, y * T, T, T), Color(0.015, 0.02, 0.03, 0.2 * n))
+	for b in buildings.values():
+		if b.done and b.x >= x0 - 3 and b.x <= x1 and b.y >= y0 - 3 and b.y <= y1:
+			var mark := Vector2(b.x * T + 9, (b.y + b.sy) * T - 10)
+			draw_circle(mark, 8.5, Color("201a18"))
+			draw_arc(mark, 8.0, 0, TAU, 16, Color("edbf70"), 1.0)
+			draw_string(font, mark + Vector2(-8, 4), str(int(b.lvl)), HORIZONTAL_ALIGNMENT_CENTER, 16, 12, Color("fff1c5"))
 	_draw_overlay()
 
 
@@ -2797,9 +2839,9 @@ func _draw_animal(a: Animal) -> void:
 
 func _farm_tex(x: float, y: float, sx: int, sy: int, rot: int, mod: Color) -> void:
 	var tex: Texture2D = G.tex("b_farm")
-	if rot % 2 == 1:
-		draw_set_transform(Vector2(x + sx * T, y), PI / 2.0, Vector2.ONE)
-		draw_texture_rect(tex, Rect2(0, 0, tex.get_width(), tex.get_height()), false, mod)
+	if rot != 0:
+		draw_set_transform(Vector2(x + sx * T * 0.5, y + sy * T * 0.5), rot * PI / 2.0, Vector2.ONE)
+		draw_texture_rect(tex, Rect2(-tex.get_size() * 0.5, tex.get_size()), false, mod)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		draw_texture_rect(tex, Rect2(x, y, sx * T, sy * T), false, mod)
@@ -2887,6 +2929,13 @@ func _draw_building(b: Dictionary) -> void:
 		var scw: float = maxf(int(b.sx) * T, 32)
 		var sch: float = maxf(fh * 0.8, 32.0)
 		draw_texture_rect(scf, Rect2(bx - scw * 0.5, by - sch, scw, sch), false, Color(1, 1, 1, 0.55))
+		if time_s - float(b.upg_stamp) < 0.45 and b.upg_stamp > 0.0:
+			var swing := sin(anim_t * 8.0)
+			var pivot := Vector2(bx, by - sch * 0.6)
+			var head := pivot + Vector2(13, -10).rotated(swing * 0.8)
+			draw_line(pivot, head, Color("a96638"), 4.0)
+			var crossbar := (head - pivot).normalized().orthogonal() * 7
+			draw_line(head - crossbar, head + crossbar, Color("ffe4ac"), 6.0)
 		var up := 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t))
 		draw_rect(Rect2(bx - 16, by - 8, 32, 4), Color(0, 0, 0, 0.75))
 		draw_rect(Rect2(bx - 16, by - 8, 32.0 * up, 4), Color(0.4, 0.8, 1.0))
@@ -2934,13 +2983,30 @@ func _draw_overlay() -> void:
 				draw_rect(Rect2((c.x + dx) * T, (c.y + dy) * T, T, T), col)
 		if t == "tower":
 			_draw_range(Vector2((c.x + 0.5) * T, (c.y - 1) * T), tower_range_px(1), Color(1.0, 0.4, 0.25))
-		var tex: Texture2D = G.tex(("b_wall_m%d" % wall_mask(c)) if t == "wall" else str(info.tex))
+		var preview := ("b_wall_m%d" % wall_mask(c)) if t == "wall" else str(info.tex)
+		if ghost.has("move"):
+			var original = get_building(int(ghost.move))
+			if original != null and original.lvl > 1 and UPG_TEX.has(t):
+				preview += "_%d" % int(original.lvl)
+		var tex: Texture2D = G.tex(preview)
 		var fw: int = 32 if t == "campfire" else tex.get_width()
 		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
 		if t == "farm":
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
 		else:
 			_spr(tex, Rect2(0, 0, fw, tex.get_height()), bc, grot >= 2 and t != "wall" and t != "campfire", Color(1, 1, 1, 0.65))
+		# Рамка поверх крыши и стрелка стороны подхода.
+		var edge := Color("81f59b") if ok else Color("ff6858")
+		for dy in sy:
+			for dx in sx:
+				var cell := c + Vector2i(dx, dy)
+				var r := Rect2(Vector2(cell) * T, Vector2.ONE * T)
+				draw_rect(r, Color(edge, 0.45), false, 1.0)
+		draw_rect(Rect2(Vector2(c) * T, Vector2(sx, sy) * T), edge, false, 2.0)
+		if t != "wall":
+			var sign_y := -1.0 if grot >= 2 else 1.0
+			var mid := Vector2(bc.x, (c.y + (0 if grot >= 2 else sy)) * T)
+			draw_colored_polygon(PackedVector2Array([mid + Vector2(-7, 0), mid + Vector2(7, 0), mid + Vector2(0, sign_y * 9)]), edge)
 
 
 # =================================================================== выбор объектов
@@ -3060,6 +3126,11 @@ func load_dict(d: Dictionary) -> bool:
 		var b := {"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
 			"tender": 0, "users": 0, "cd": 0.0, "rot": int(bd.get("rot", 0)), "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false, "fuel": float(bd.get("fuel", 100.0))}
+		# Старые сохранения уже оплатили перестройку.
+		if b.type == "townhall" and float(b.up) > 0.0:
+			b.upg = b.up
+			b.upg_t = float(G.HALL_UP[int(b.lvl) + 1].time)
+			b.up = 0.0
 		buildings[b.id] = b
 		for fc in footprint_cells(b):
 			bgrid[fc.y * W + fc.x] = b.id

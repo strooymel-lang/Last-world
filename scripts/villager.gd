@@ -61,6 +61,10 @@ var chat_cd := 0.0
 var alive := true
 var reveal_cd := 0.0
 var hunt_target = null
+var chase_left := 0.0
+var chase_stall := 0.0
+var best_distance := INF
+var retry_after := 0.0
 var hunt_repath := 0.0
 var hunt_goal_pos := Vector2.ZERO
 var atk_cd := 0.0
@@ -357,6 +361,10 @@ func _raid_think() -> bool:
 
 
 func think() -> void:
+	if thirst < 18.0 and _seek_water():
+		return
+	if hunger < 18.0 and _seek_food():
+		return
 	if w.raid_on and _raid_think():
 		return
 	var thr = w.nearest_hostile(pos, 150.0)
@@ -366,8 +374,8 @@ func think() -> void:
 			if _start_hunt(thr):
 				return
 		elif _can_defend(thr):
-			bubble("Держитесь, я помогу!", 2.0)
 			if _start_hunt(thr):
+				bubble("Держитесь, я помогу!", 2.0)
 				return
 		elif _flee():
 			return
@@ -464,7 +472,7 @@ func _seek_warmth() -> bool:
 
 
 func help_call(att, victim) -> void:
-	if state == "hunt" or att == null or not att.alive:
+	if state == "hunt" or not G.is_fighter(prof) or not _can_hunt(att):
 		return
 	bubble("Иду на помощь!", 2.0)
 	set_emote("angry", 2.0)
@@ -481,9 +489,10 @@ func _can_defend(thr) -> bool:
 	return thr.pos.distance_to(pos) < 34.0 and (thr.foe == self or thr.state == "chase")
 
 
-func _flee() -> bool:
+func _flee(warn := true) -> bool:
 	var b = w.nearest_building_of(pos, ["tower", "barracks", "house", "storage", "campfire"])
-	bubble("Звери!", 2.0)
+	if warn:
+		bubble("Звери!", 2.0)
 	if b != null:
 		var p = w.path_any(pos, w.access_cells(b))
 		if p != null:
@@ -531,7 +540,7 @@ func _do_order() -> bool:
 func _do_job() -> bool:
 	match prof:
 		"builder":
-			if _job_build() or _job_upgrade():
+			if _job_upgrade(true) or _job_build() or _job_upgrade():
 				return true
 			return _job_gather(w.rank_needs(["wood", "stone"]))
 		"miner":
@@ -572,11 +581,11 @@ func _do_job() -> bool:
 	return false
 
 
-func _job_upgrade() -> bool:
-	var b = w.find_upgrade(pos)
+func _job_upgrade(hall_only := false) -> bool:
+	var b = w.pending_hall() if hall_only else w.find_upgrade(pos)
 	if b == null:
 		return false
-	var p = w.path_any(pos, w.access_cells(b))
+	var p = w.work_path(pos, b)
 	if p == null:
 		return false
 	act = "Идёт улучшать: " + str(G.BUILD[b.type].name)
@@ -587,7 +596,7 @@ func _job_build() -> bool:
 	var b = w.find_site(pos)
 	if b == null:
 		return false
-	var p = w.path_any(pos, w.access_cells(b))
+	var p = w.work_path(pos, b)
 	if p == null:
 		return false
 	act = "Идёт строить"
@@ -810,9 +819,8 @@ func _work(dt: float) -> void:
 				_idle(0.2)
 				return
 			b.prog = float(b.prog) + w.real_dt(dt) * (1.0 + sk("builder") * 0.08) / float(b.time)
-			timer -= dt
-			if timer <= 0.0:
-				timer = 1.1
+			if snd_t <= 0.0:
+				snd_t = 1.1
 				w.sfx_at(pos, "build")
 			if float(b.prog) >= 1.0:
 				b.prog = 1.0
@@ -822,14 +830,14 @@ func _work(dt: float) -> void:
 			return
 		"upgrade":
 			var ub2 = w.get_building(int(gdata.bid))
-			if ub2 == null or float(ub2.upg) <= 0.0:
+			if ub2 == null or float(ub2.upg) <= 0.0 or prof != "builder" or not w.access_cells(ub2).has(w.cell_of(pos)):
 				_idle(0.2)
 				return
+			_face(Vector2i(ub2.x, ub2.y) + Vector2i(int(ub2.sx) / 2, int(ub2.sy) / 2))
 			ub2.upg_stamp = w.time_s
 			ub2.upg = float(ub2.upg) - w.real_dt(dt) * (1.0 + sk("builder") * 0.08)
-			timer -= dt
-			if timer <= 0.0:
-				timer = 1.1
+			if snd_t <= 0.0:
+				snd_t = 1.1
 				w.sfx_at(pos, "build")
 			if float(ub2.upg) <= 0.0:
 				w.finish_upgrade(ub2)
@@ -1000,7 +1008,36 @@ func _sleep(dt: float) -> void:
 
 
 # ------------------------------------------------------------------ охота и бой
+func _can_hunt(a) -> bool:
+	if a == null or not a.alive or not w.settlement_area_contains(w.cell_of(a.pos)):
+		return false
+	if hunger < 18.0 or thirst < 18.0 or hp < 50.0:
+		return false
+	if a.pos.distance_to(pos) <= 24.0 and a.hostile():
+		return true
+	return w.time_s >= retry_after
+
+
+func _lose_prey() -> void:
+	retry_after = w.time_s + 16.0
+	interrupt()
+	steer_mode = false
+	path = PackedVector2Array()
+	bubble("Упустил добычу… В следующий раз обязательно догоню!", 4.0)
+	if hunger < 38.0 and _seek_food():
+		return
+	if thirst < 35.0 and _seek_water():
+		return
+	if not _flee(false):
+		_idle(0.4)
+
+
 func _start_hunt(a) -> bool:
+	if not _can_hunt(a):
+		return false
+	chase_left = 14.0
+	best_distance = INF
+	chase_stall = 0.0
 	steer_mode = false
 	steer_fail = 0.0
 	hunt_target = a
@@ -1046,12 +1083,8 @@ func _hunt(dt: float) -> void:
 		_idle(0.3)
 		return
 	# Добыча покинула территорию поселения: житель прекращает погоню и сообщает об упущенной добыче.
-	if not w.settlement_area_contains(w.cell_of(a.pos)):
-		hunt_target = null
-		steer_mode = false
-		steer_fail = 0.0
-		bubble("Упустил добычу… В следующий раз обязательно догоню!", 4.0)
-		_idle(1.0)
+	if not w.settlement_area_contains(w.cell_of(a.pos)) or hunger < 18.0 or thirst < 18.0:
+		_lose_prey()
 		return
 	if hp < 50.0 and a.hostile():
 		hunt_target = null
@@ -1061,11 +1094,26 @@ func _hunt(dt: float) -> void:
 	var dist := d.length()
 	var reach: float = float(G.WARRIOR[prof].reach) if G.is_warrior(prof) else 24.0
 	if dist > reach:
+		chase_left -= dt
+		chase_stall += dt
+		if dist < best_distance - 5.0:
+			best_distance = dist
+			chase_stall = 0.0
+		if chase_left <= 0.0 or chase_stall > 3.0 or (not G.is_fighter(prof) and dist > 40.0):
+			_lose_prey()
+			return
+		var previous := pos
+		# В соседней клетке идём до дистанции удара, не возвращаемся к её центру.
+		if dist <= 48.0 and w.walkable_px(pos + d * 0.5) and _steer(d, minf(dt, (dist - reach + 1.0) / (SPEED * 1.65))):
+			if not w.settlement_area_contains(w.cell_of(pos)):
+				pos = previous
+				_lose_prey()
+			return
 		hunt_repath -= dt
 		if hunt_repath <= 0.0 or (path_i >= path.size() and not steer_mode) or a.pos.distance_to(hunt_goal_pos) > 48.0:
 			hunt_repath = 0.3
 			hunt_goal_pos = a.pos
-			var p = w.path_any(pos, w.target_cells(w.cell_of(a.pos)))
+			var p = w.path_any(pos, [w.cell_of(a.pos)])
 			if p == null:
 				# пути нет (заросли, берег): идём к цели напрямую, скользя вдоль препятствий
 				steer_mode = true
@@ -1088,10 +1136,12 @@ func _hunt(dt: float) -> void:
 					return
 		else:
 			_move(dt)
-		if dist > 1400.0:
-			hunt_target = null
-			_idle(1.0)
+		if not w.settlement_area_contains(w.cell_of(pos)) or state != "hunt":
+			pos = previous
+			_lose_prey()
 	else:
+		chase_stall = 0.0
+		best_distance = INF
 		frame += dt * 4.0
 		if absf(d.x) > absf(d.y):
 			dir = 3 if d.x > 0.0 else 2

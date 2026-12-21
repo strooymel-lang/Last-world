@@ -1126,7 +1126,7 @@ func _show_card() -> void:
 		"building":
 			var b: Dictionary = s.ref
 			var info: Dictionary = G.BUILD[b.type]
-			title.text = str(info.name)
+			title.text = str(info.name) + (" · Ур. %d" % int(b.lvl) if b.done else "")
 			var txt: String = str(info.desc)
 			if not b.done:
 				txt += "\nСтроится: %d%% (нужен строитель)" % int(float(b.prog) * 100.0)
@@ -1140,14 +1140,14 @@ func _show_card() -> void:
 				txt += "\nЖильцов: %d/2" % n
 			if b.type == "tower" and b.done:
 				var tl: int = int(b.lvl)
-				txt += "\nДальность: %d клеток (красный круг на карте)\nУрон: %d · Скорость: %.1f выстрела/с\nЦели: хищники и враги · Уровень: %d" % [int(world.tower_range_px(tl) / T),
-					int(world.tower_damage(tl)), 1.0 / 1.5, tl]
+				txt += "\nДальность: %d клеток (красный круг на карте)\nУрон: %d · Скорость: %.1f выстрела/с\nЦели: хищники и враги" % [int(world.tower_range_px(tl) / T),
+					int(world.tower_damage(tl)), 1.0 / 1.5]
 			if b.type == "townhall" and b.done:
 				txt += "\nНе атакует. Даёт уровни развития и открывает новые здания."
 				txt += "\nУровень: %d" % int(b.lvl)
 				var nl: int = int(b.lvl) + 1
-				if float(b.up) > 0.0:
-					txt += "\nУлучшение: ещё %d с (нужен строитель)" % int(ceil(float(b.up)))
+				if float(b.upg) > 0.0:
+					txt += "\nУлучшение: ещё %d с (нужен строитель)" % int(ceil(float(b.upg)))
 				elif G.HALL_UP.has(nl):
 					var hu: Dictionary = G.HALL_UP[nl]
 					txt += "\nДо ур. %d: %s, жителей %d" % [nl, _cost_text(hu.cost), int(hu.pop)]

@@ -158,6 +158,45 @@ func _ready() -> void:
 		check("ратуша 3: максимум уровня = 3", w.max_bld_level() == 3)
 		hall.lvl = 1
 		house.pri = false
+		check("вышки: урон 14/22/30", w.tower_damage(1) == 14 and w.tower_damage(2) == 22 and w.tower_damage(3) == 30)
+		var worker = w.villagers[0]
+		var start_pos: Vector2 = worker.pos
+		var old_job: String = worker.prof
+		worker.prof = "builder"
+		hall.upg = 2.0
+		hall.upg_t = 45.0
+		check("строитель берёт ратушу", worker._job_upgrade(true))
+		worker.pos = worker.path[-1]
+		worker._arrive()
+		worker._work(0.5)
+		check("перестройка на месте", hall.upg > 0 and hall.upg < 2 and worker.work_kind == "upgrade")
+		var left: float = hall.upg
+		worker.pos = w.center_of(hc + Vector2i(8, 8))
+		worker._work(0.5)
+		check("нет удалённой работы", hall.upg == left)
+		worker.interrupt()
+		worker.pos = start_pos
+		worker.prof = old_job
+		hall.upg = 0.0
+		var peer = w.villagers[1]
+		var peer_pos: Vector2 = peer.pos
+		worker.pos = w.center_of(hc + Vector2i.ONE)
+		w._separate_villagers()
+		check("выход из закрытой стройкой клетки", w.walkable_px(worker.pos))
+		worker.pos = w.center_of(w.spawn_cell)
+		peer.pos = worker.pos
+		w._separate_villagers()
+		check("жители расходятся из одной точки", peer.pos.distance_to(worker.pos) > 1.0)
+		peer.pos = peer_pos
+		worker.pos = start_pos
+		var prey = w.spawn_animal("rabbit", worker.pos)
+		worker._start_hunt(prey)
+		prey.pos = w.center_of(Vector2i(1, 1))
+		worker._hunt(0.1)
+		check("запрет повторной погони", worker.state != "hunt" and not worker._start_hunt(prey) and worker.retry_after > w.time_s)
+		worker.retry_after = 0.0
+		worker.interrupt()
+		w.animals.erase(prey)
 
 	print("PHASE симуляция 150с")
 	# --- устойчивость симуляции без волн
@@ -171,7 +210,7 @@ func _ready() -> void:
 	w.raid_cd = 0.0
 	w._raid_tick(0.1)
 	var n0: int = w.raiders_alive()
-	check("волна началась: 3-4 зверя", w.raid_on and n0 >= 3 and n0 <= 4, "raid_on=%s n=%d" % [str(w.raid_on), n0])
+	check("волна началась: 5–50 зверей", w.raid_on and n0 >= 5 and n0 <= 50, "raid_on=%s n=%d" % [str(w.raid_on), n0])
 	var d0 := avg_dist(w)
 	var reacted := false
 	var hunted := false
@@ -367,6 +406,9 @@ func _ready() -> void:
 	var fc2 = find_free(w, "farm", 0, [])
 	if fc2 != null:
 		var fb2 = w.place_building("farm", fc2, true, 0)
+		var front_before := w.entrance(fb2)
+		var flipped := w.move_building(fb2, fc2, 2)
+		check("180° меняет сторону подхода без сдвига основания", flipped and w.entrance(fb2).y < fc2.y and front_before.y > fc2.y and fb2.x == fc2.x and fb2.y == fc2.y)
 		var fsx0: int = int(fb2.sx)
 		var fsy0: int = int(fb2.sy)
 		var fok: bool = w.move_building(fb2, fc2, 1)
@@ -382,6 +424,11 @@ func _ready() -> void:
 	check("воины считаются бойцами, фермер нет", g.is_fighter("archer") and g.is_fighter("guard") and g.is_fighter("hunter") and not g.is_fighter("farmer"))
 	check("у воинов есть спрайт стражника", ResourceLoader.exists("res://assets/ch_%s_0.png" % g.prof_sprite("archer")))
 	var wv = w.villagers[0]
+	wv.interrupt()
+	wv.hunger = 90.0
+	wv.thirst = 90.0
+	wv.retry_after = 0.0
+	wv.pos = w.center_of(w.spawn_cell)
 	var cases := [["swordsman", 20.0, true], ["swordsman", 40.0, false], ["spearman", 40.0, true], ["spearman", 120.0, false], ["archer", 150.0, true], ["archer", 300.0, false]]
 	for cs in cases:
 		var pr: String = cs[0]
@@ -394,8 +441,10 @@ func _ready() -> void:
 		var an = w.spawn_animal("wolf", wv.pos + Vector2(dd, 0))
 		an.hp = an.maxhp
 		wv._start_hunt(an)
-		for i in 4:
-			wv._hunt(0.1)
+		wv._hunt(0.1)
+		if pr == "archer" and expect_hit:
+			check("стрела в полёте до попадания", an.hp == an.maxhp and not w.shots.is_empty())
+		w._update_visuals(0.35)
 		var hit: bool = an.hp < an.maxhp
 		check("%s бьёт с %d px: ожидалось %s" % [pr, int(dd), "попадание" if expect_hit else "нет попадания"], hit == expect_hit, "hp=%.1f/%.1f dist=%.0f" % [an.hp, an.maxhp, an.pos.distance_to(wv.pos)])
 		an.alive = false
@@ -411,6 +460,7 @@ func _ready() -> void:
 		an2.hp = an2.maxhp
 		wv._start_hunt(an2)
 		wv._hunt(0.1)
+		w._update_visuals(0.35)
 		dmg_by[pr] = an2.maxhp - an2.hp
 		an2.alive = false
 		w.animals.erase(an2)
