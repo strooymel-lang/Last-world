@@ -338,5 +338,61 @@ func _ready() -> void:
 			print("INFO  поворот поля на месте невозможен на этой карте, проверка пропущена")
 		w.demolish(fb2)
 
+	print("PHASE воины")
+	# --- профессии воинов: дальность и урон различаются; звери в тесте не двигаются, ходит только житель
+	check("таблица воинов: три профессии и подписи", g.WARRIOR.size() == 3 and g.PROF_NAME.has("swordsman") and g.PROF_NAME.has("spearman") and g.PROF_NAME.has("archer") and g.PROF_ORDER.has("archer"))
+	check("воины считаются бойцами, фермер нет", g.is_fighter("archer") and g.is_fighter("guard") and g.is_fighter("hunter") and not g.is_fighter("farmer"))
+	check("у воинов есть спрайт стражника", ResourceLoader.exists("res://assets/ch_%s_0.png" % g.prof_sprite("archer")))
+	var wv = w.villagers[0]
+	var cases := [["swordsman", 20.0, true], ["swordsman", 40.0, false], ["spearman", 40.0, true], ["spearman", 120.0, false], ["archer", 150.0, true], ["archer", 300.0, false]]
+	for cs in cases:
+		var pr: String = cs[0]
+		var dd: float = cs[1]
+		var expect_hit: bool = cs[2]
+		wv.prof = pr
+		wv.hp = 100.0
+		wv.atk_cd = 0.0
+		wv.state = "idle"
+		var an = w.spawn_animal("wolf", wv.pos + Vector2(dd, 0))
+		an.hp = an.maxhp
+		wv._start_hunt(an)
+		for i in 4:
+			wv._hunt(0.1)
+		var hit: bool = an.hp < an.maxhp
+		check("%s бьёт с %d px: ожидалось %s" % [pr, int(dd), "попадание" if expect_hit else "нет попадания"], hit == expect_hit, "hp=%.1f/%.1f dist=%.0f" % [an.hp, an.maxhp, an.pos.distance_to(wv.pos)])
+		an.alive = false
+		w.animals.erase(an)
+		wv.hunt_target = null
+		wv.interrupt()
+	var dmg_by := {}
+	for pr in ["swordsman", "spearman", "archer"]:
+		wv.prof = pr
+		wv.hp = 100.0
+		wv.atk_cd = 0.0
+		var an2 = w.spawn_animal("wolf", wv.pos + Vector2(20, 0))
+		an2.hp = an2.maxhp
+		wv._start_hunt(an2)
+		wv._hunt(0.1)
+		dmg_by[pr] = an2.maxhp - an2.hp
+		an2.alive = false
+		w.animals.erase(an2)
+		wv.hunt_target = null
+		wv.interrupt()
+	check("урон за удар: мечник > копейщик > лучник", dmg_by.swordsman > dmg_by.spearman and dmg_by.spearman > dmg_by.archer, str(dmg_by))
+	wv.prof = "builder"
+	wv.interrupt()
+	# воин с профессией переживает сохранение
+	wv.prof = "archer"
+	var wsv := World.new()
+	add_child(wsv)
+	var okw: bool = wsv.load_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	var found_archer := false
+	if okw:
+		for vv in wsv.villagers:
+			if vv.prof == "archer":
+				found_archer = true
+	check("лучник сохраняется и загружается", okw and found_archer)
+	wv.prof = "builder"
+
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

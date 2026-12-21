@@ -284,7 +284,7 @@ func _raid_think() -> bool:
 	var thr = w.nearest_raider(pos)
 	if thr == null or thr.pos.distance_to(pos) > 720.0:
 		return false
-	var fighter: bool = prof == "hunter" or prof == "guard"
+	var fighter: bool = G.is_fighter(prof)
 	var hb = w.get_building(home) if home != 0 else null
 	var hpos: Vector2 = pos
 	if hb != null:
@@ -328,7 +328,7 @@ func think() -> void:
 	if w.raid_on and _raid_think():
 		return
 	var thr = w.nearest_hostile(pos, 150.0)
-	var fighter: bool = prof == "hunter" or prof == "guard"
+	var fighter: bool = G.is_fighter(prof)
 	if thr != null:
 		if fighter and hp > 60.0:
 			if _start_hunt(thr):
@@ -344,7 +344,7 @@ func think() -> void:
 		return
 	if hunger < 38.0 and _seek_food():
 		return
-	if (energy < 22.0 or (night and energy < 95.0 and prof != "guard")) and _seek_sleep():
+	if (energy < 22.0 or (night and energy < 95.0 and prof != "guard" and not G.is_warrior(prof))) and _seek_sleep():
 		return
 	if warmth < 32.0 and _seek_warmth():
 		return
@@ -522,7 +522,7 @@ func _do_job() -> bool:
 			return _go(p, "fish", {"cell": c})
 		"explorer":
 			return _job_explore()
-		"guard":
+		"guard", "swordsman", "spearman", "archer":
 			var th = w.nearest_hostile(pos, 260.0)
 			if th != null:
 				return _start_hunt(th)
@@ -956,7 +956,8 @@ func _hunt(dt: float) -> void:
 		return
 	var d: Vector2 = a.pos - pos
 	var dist := d.length()
-	if dist > 24.0:
+	var reach: float = float(G.WARRIOR[prof].reach) if G.is_warrior(prof) else 24.0
+	if dist > reach:
 		hunt_repath -= dt
 		if hunt_repath <= 0.0 or path_i >= path.size():
 			hunt_repath = 0.6
@@ -981,6 +982,9 @@ func _hunt(dt: float) -> void:
 			atk_cd = 0.9
 			var base_dmg := 9.0 if (prof == "hunter" or prof == "guard") else 7.0
 			var dmg := base_dmg + (8.0 if tools.has("spear") else (3.0 if tools.has("axe") else 0.0)) + sk(prof) * 0.4
+			if G.is_warrior(prof):
+				atk_cd = float(G.WARRIOR[prof].cd)
+				dmg = float(G.WARRIOR[prof].dmg) + sk(prof) * 0.4
 			w.hit_animal(a, dmg, self)
 			add_skill(prof, 0.03)
 

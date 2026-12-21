@@ -685,7 +685,7 @@ func _show_villagers() -> void:
 		bt.add_child(hb)
 		var pt := TextureRect.new()
 		var at := AtlasTexture.new()
-		at.atlas = G.tex("ch_%s_%d" % [v.prof, v.hair])
+		at.atlas = G.tex("ch_%s_%d" % [G.prof_sprite(v.prof), v.hair])
 		at.region = Rect2(0, 0, 16, 24)
 		pt.texture = at
 		pt.custom_minimum_size = Vector2(42, 62)
@@ -754,9 +754,9 @@ func _show_villager(v: Villager) -> void:
 		var b := _btn(G.PROF_NAME[p], _set_prof.bind(v, p), 200)
 		if p == v.prof:
 			b.disabled = true
-		if p == "guard" and not world.has_station("barracks"):
+		if (p == "guard" or G.is_warrior(p)) and not world.has_station("barracks"):
 			b.disabled = true
-			b.text = "Стражник (нужна казарма)"
+			b.text = "%s (нужна казарма)" % G.PROF_NAME[p]
 		grid.add_child(b)
 	box.add_child(_btn("К списку жителей", _show_villagers))
 	_refresh_detail()

@@ -30,16 +30,37 @@ const RES_ORDER := ["wood", "plank", "stone", "iron", "coal", "crystal", "berrie
 const FOOD_VAL := {"bread": 38.0, "meat": 30.0, "fish": 24.0, "grain": 14.0, "berries": 12.0, "mushrooms": 10.0}
 const FOOD_ORDER := ["bread", "meat", "fish", "grain", "berries", "mushrooms"]
 
-const PROF_ORDER := ["builder", "hunter", "farmer", "miner", "fisher", "explorer", "gatherer", "guard", "none"]
+const PROF_ORDER := ["builder", "hunter", "farmer", "miner", "fisher", "explorer", "gatherer", "guard", "swordsman", "spearman", "archer", "none"]
 const PROF_NAME := {
 	"builder": "Строитель", "hunter": "Охотник", "farmer": "Фермер", "miner": "Добытчик", "fisher": "Рыбак",
-	"explorer": "Исследователь", "gatherer": "Собиратель", "guard": "Стражник", "none": "Без работы",
+	"explorer": "Исследователь", "gatherer": "Собиратель", "guard": "Стражник", "swordsman": "Мечник", "spearman": "Копейщик", "archer": "Лучник", "none": "Без работы",
 }
 const PROF_DESC := {
 	"builder": "Возводит здания", "hunter": "Охотится на зверей", "farmer": "Сеет и собирает урожай",
 	"miner": "Рубит лес, добывает камень и руду", "fisher": "Ловит рыбу", "explorer": "Открывает новые земли, ищет руины и пещеры",
 	"gatherer": "Собирает ягоды и грибы", "guard": "Охраняет посёлок (нужна казарма)", "none": "Отдыхает",
+	"swordsman": "Ближний бой, большой урон (нужна казарма)", "spearman": "Бьёт с расстояния копья (нужна казарма)",
+	"archer": "Стреляет издалека, урон небольшой (нужна казарма)",
 }
+# Воины: dmg — урон за удар, cd — пауза между ударами (с), reach — дальность удара (px, клетка = 32), tint — оттенок спрайта стражника
+const WARRIOR := {
+	"swordsman": {"dmg": 15.0, "cd": 0.8, "reach": 24.0, "tint": Color(1.0, 1.0, 1.0)},
+	"spearman": {"dmg": 12.0, "cd": 1.0, "reach": 46.0, "tint": Color(0.78, 0.9, 1.2)},
+	"archer": {"dmg": 9.0, "cd": 1.3, "reach": 190.0, "tint": Color(0.8, 1.15, 0.8)},
+}
+
+
+func is_warrior(p: String) -> bool:
+	return WARRIOR.has(p)
+
+
+func is_fighter(p: String) -> bool:
+	return p == "hunter" or p == "guard" or WARRIOR.has(p)
+
+
+func prof_sprite(p: String) -> String:
+	# отдельных спрайтов у воинов пока нет: берём спрайт стражника
+	return "guard" if WARRIOR.has(p) else p
 
 # Объекты мира. amt — запас ресурса, time — секунд на один цикл добычи
 const OBJ := {
@@ -68,7 +89,7 @@ const BUILD := {
 	"workshop": {"name": "Мастерская", "desc": "Инструменты: топор, кирка, копьё.", "cost": {"wood": 25, "stone": 15, "iron": 3}, "time": 40.0, "size": [3, 2], "tex": "b_workshop", "solid": true},
 	"sawmill": {"name": "Лесопилка", "desc": "Распиливает брёвна на доски.", "cost": {"wood": 30, "stone": 6, "iron": 2}, "time": 35.0, "size": [3, 2], "tex": "b_sawmill", "solid": true},
 	"mine": {"name": "Шахта", "desc": "Камень, железо, уголь без истощения. Только на горной породе.", "cost": {"wood": 30, "stone": 10, "iron": 4}, "time": 45.0, "size": [2, 2], "tex": "b_mine", "solid": true},
-	"barracks": {"name": "Казарма", "desc": "Открывает профессию стражника.", "cost": {"wood": 40, "stone": 30, "iron": 6}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "solid": true},
+	"barracks": {"name": "Казарма", "desc": "Открывает профессии стражника, мечника, копейщика и лучника.", "cost": {"wood": 40, "stone": 30, "iron": 6}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "solid": true},
 	"wall": {"name": "Стена", "desc": "Частокол. Преграда для зверей.", "cost": {"wood": 4, "stone": 2}, "time": 4.0, "size": [1, 1], "tex": "b_wall", "solid": true},
 	"tower": {"name": "Смотровая башня", "desc": "Открывает обзор, стреляет по хищникам.", "cost": {"wood": 25, "stone": 15, "iron": 2}, "time": 40.0, "size": [1, 1], "tex": "b_tower", "solid": true},
 }

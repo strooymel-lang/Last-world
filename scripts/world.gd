@@ -1574,7 +1574,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 		for g in villagers:
 			if g != v and g.alive and g.state != "hunt" and g.state != "sleep" and g.hp > Villager.MAXHP * 0.4:
 				var dd: float = g.pos.distance_to(v.pos)
-				var guard: bool = g.prof == "guard" or g.prof == "hunter"
+				var guard: bool = G.is_fighter(g.prof)
 				var help_r: float = 420.0 if att.raider else 110.0
 				if (guard and dd < 450.0) or dd < help_r:
 					g.help_call(att, v)
@@ -2222,14 +2222,15 @@ func _draw_obj(o: Dictionary) -> void:
 func _draw_villager(v: Villager) -> void:
 	_shadow(v.pos + Vector2(0, 2), 7.0)
 	var sc := v.sprite_cell()
-	var tex: Texture2D = G.tex("ch_%s_%d" % [v.prof, v.hair])
+	var tex: Texture2D = G.tex("ch_%s_%d" % [G.prof_sprite(v.prof), v.hair])
+	var tint: Color = G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE
 	if v.state == "sleep":
 		draw_set_transform(v.pos + Vector2(0, 2), PI * 0.5, Vector2.ONE)
 		draw_texture_rect_region(tex, Rect2(Vector2(-8, -20), Vector2(16, 24)), Rect2(0, 0, 16, 24))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		draw_string(font, v.pos + Vector2(4, -14), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.9, 1))
 	else:
-		_spr(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos + Vector2(0, 3), v.dir == 3 and sc.y == 2)
+		_spr(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos + Vector2(0, 3), v.dir == 3 and sc.y == 2, tint)
 	if selected.get("kind", "") == "villager" and selected.ref == v:
 		draw_arc(v.pos + Vector2(0, -6), 12.0, 0.0, TAU, 18, Color(1, 0.9, 0.3), 2.0)
 		draw_string_outline(font, v.pos + Vector2(-24, -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
