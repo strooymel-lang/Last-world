@@ -67,7 +67,18 @@ jobs:
           godot --headless --path . --import 2>&1 | tee build/import.log || true
           godot --headless --path . --export-debug "Android" build/LastWorld.apk 2>&1 | tee build/export.log
           ls -la build
-          if grep -E "SCRIPT ERROR|Parse Error" build/import.log build/export.log; then echo "::warning::В скриптах есть ошибки"; fi
+          if grep -E "SCRIPT ERROR|Parse Error" build/import.log build/export.log; then echo "::error::В скриптах есть ошибки, релиз не публикуется"; exit 1; fi
+
+      - name: Smoke test (headless)
+        continue-on-error: true
+        run: |
+          set +e
+          godot --headless --path . --script res://tests/smoke.gd 2>&1 | tee build/smoke.log
+          rc=${PIPESTATUS[0]}
+          echo "godot exit code: $rc"
+          grep -E "SCRIPT ERROR" build/smoke.log && echo "::warning::runtime script errors in smoke test"
+          { echo '### Smoke test'; echo '```'; grep -E "^(PASS|FAIL|INFO|ИТОГО)" build/smoke.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
 
       - uses: actions/upload-artifact@v4
         with:
