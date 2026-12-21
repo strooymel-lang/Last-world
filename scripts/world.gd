@@ -1227,6 +1227,60 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) ->
 	return b
 
 
+func can_move_to(b: Dictionary, c: Vector2i, rot: int) -> bool:
+	# своё место считается свободным: на время проверки снимаем следы здания с карты
+	var own := footprint_cells(b)
+	var solid_own: bool = bool(G.BUILD[b.type].solid)
+	for fc in own:
+		bgrid[fc.y * W + fc.x] = 0
+		if solid_own:
+			solid[fc.y * W + fc.x] = 0
+	var ok := can_place(str(b.type), c, rot)
+	for fc in own:
+		bgrid[fc.y * W + fc.x] = int(b.id)
+		if solid_own:
+			solid[fc.y * W + fc.x] = 1
+	return ok
+
+
+func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
+	# перенос бесплатный, прогресс, уровень и урожай сохраняются; жители, связанные со зданием, бросают текущее дело
+	if not buildings.has(b.id):
+		return false
+	var t := str(b.type)
+	if t == "wall":
+		rot = 0
+	if not can_move_to(b, c, rot):
+		return false
+	for v in villagers:
+		if int(v.claim_b) == int(b.id) or int(v.gdata.get("bid", 0)) == int(b.id):
+			v.interrupt()
+			v.claim_b = 0
+	b.users = 0
+	b.tender = 0
+	for fc in footprint_cells(b):
+		bgrid[fc.y * W + fc.x] = 0
+		if bool(G.BUILD[t].solid):
+			_set_blocked(fc, false)
+	var rs := rot_size(t, rot)
+	b.x = c.x
+	b.y = c.y
+	b.sx = rs.x
+	b.sy = rs.y
+	b.rot = rot
+	for fc in footprint_cells(b):
+		bgrid[fc.y * W + fc.x] = int(b.id)
+		if bool(G.BUILD[t].solid):
+			_set_blocked(fc, true)
+	if lights.has(b.id):
+		lights[b.id].position = Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy)) * T - (44 if t == "tower" else 12))
+	if bool(b.done):
+		reveal(Vector2i(int(b.x) + int(b.sx) / 2, int(b.y) + int(b.sy) / 2), 11 if t == "tower" else 5)
+	assign_homes()
+	msg("Перенесено: " + str(G.BUILD[t].name))
+	return true
+
+
 func finish_building(b: Dictionary) -> void:
 	b.done = true
 	b.prog = 1.0
@@ -2361,6 +2415,9 @@ func _draw_overlay() -> void:
 		var sx: int = gs.x
 		var sy: int = gs.y
 		var ok: bool = can_place(t, c, grot) and can_afford(t)
+		if ghost.has("move"):
+			var mb = get_building(int(ghost.move))
+			ok = mb != null and can_move_to(mb, c, grot)
 		ghost.ok = ok
 		var col := Color(0.3, 1, 0.4, 0.35) if ok else Color(1, 0.3, 0.25, 0.4)
 		for dy in sy:

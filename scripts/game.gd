@@ -240,7 +240,10 @@ func _tap(sp: Vector2) -> void:
 	if build_type != "":
 		var rs := world.rot_size(build_type, build_rot)
 		var c := Vector2i(int(floor(wp.x / T - rs.x / 2.0 + 0.5)), int(floor(wp.y / T - rs.y / 2.0 + 0.5)))
+		var keep_move: Variant = world.ghost.get("move", null)
 		world.ghost = {"type": build_type, "cell": c, "ok": false, "rot": build_rot}
+		if keep_move != null:
+			world.ghost["move"] = keep_move
 		return
 	var p := world.pick(wp)
 	world.selected = p
@@ -609,6 +612,18 @@ func _start_build(t: String) -> void:
 	build_label.text = "%s: %s. Коснитесь карты, чтобы выбрать место." % [info.name, _cost_text(info.cost)]
 
 
+func _start_move(b: Dictionary) -> void:
+	_close_panel()
+	build_type = str(b.type)
+	build_rot = int(b.rot)
+	world.ghost = {"type": build_type, "cell": Vector2i(int(b.x), int(b.y)), "ok": false, "rot": build_rot, "move": int(b.id)}
+	world.selected = {}
+	bottom_bar.visible = false
+	build_bar.visible = true
+	card.visible = false
+	build_label.text = "Перенос: %s (бесплатно). Коснитесь карты, чтобы выбрать новое место." % str(G.BUILD[b.type].name)
+
+
 func _rotate_build() -> void:
 	if world.ghost.is_empty():
 		return
@@ -629,6 +644,14 @@ func _place_ghost() -> void:
 	if world.ghost.is_empty():
 		return
 	var t: String = world.ghost.type
+	if world.ghost.has("move"):
+		var mb = world.get_building(int(world.ghost.move))
+		if mb != null and world.move_building(mb, world.ghost.cell, build_rot):
+			_toast("Перенесено: " + str(G.BUILD[t].name))
+			_end_build()
+		else:
+			_toast("Сюда перенести нельзя (занято, вода, туман)")
+		return
 	if not world.can_afford(t):
 		_toast("Не хватает ресурсов: " + _cost_text(G.BUILD[t].cost))
 		return
@@ -930,6 +953,7 @@ func _show_card() -> void:
 					else:
 						txt += "\nДля уровня %d нужна Ратуша ур. %d" % [int(b.lvl) + 1, int(b.lvl) + 1]
 			body.text = txt
+			card_box.add_child(_btn("Перенести", _start_move.bind(b)))
 			if b.done:
 				card_box.add_child(_btn("Снести (вернёт половину)", _demolish.bind(b)))
 			else:

@@ -152,13 +152,20 @@ func _ready() -> void:
 
 	print("PHASE сохранение")
 	# --- сохранение посреди волны
+	if not w.raid_on:
+		# волна могла закончиться раньше 45 с (звери случайные): запускаем следующую, чтобы сохранять именно посреди волны
+		print("INFO  первая волна закончилась до сохранения, запускаем ещё одну")
+		w.raid_cd = 0.0
+		w._raid_tick(0.1)
+		for i in 50:
+			w._sim(0.1)
 	var raiders_now: int = w.raiders_alive()
 	w.raid_cd = 123.5  # во время волны таймер до следующей стоит; задаём заметное значение, чтобы потеря была видна
 	var wave_saved: int = w.raid_wave
 	var t_saved: float = w.raid_t
 	var cd_saved: float = w.raid_cd
 	print("INFO  сохраняем посреди волны: wave=%d raid_t=%.3f raid_cd=%.3f" % [wave_saved, t_saved, cd_saved])
-	check("перед сохранением идёт волна №1 и её таймер больше 40 с", w.raid_on and wave_saved == 1 and t_saved > 40.0, "on=%s wave=%d t=%.2f" % [str(w.raid_on), wave_saved, t_saved])
+	check("перед сохранением идёт волна, её номер и таймер ненулевые", w.raid_on and wave_saved >= 1 and t_saved > 1.0, "on=%s wave=%d t=%.2f" % [str(w.raid_on), wave_saved, t_saved])
 	var snap: Dictionary = w.to_dict()
 	check("в сохранении есть raid_wave, raid_t, raid_cd", snap.has("raid_wave") and snap.has("raid_t") and snap.has("raid_cd"))
 	var w1 := World.new()
@@ -212,7 +219,7 @@ func _ready() -> void:
 	w._sim(5.0)
 	var cd_between: float = w.raid_cd
 	var wave_between: int = w.raid_wave
-	check("между волнами: номер волны 1, кулдаун положителен", wave_between == 1 and cd_between > 0.0, "wave=%d cd=%.2f" % [wave_between, cd_between])
+	check("между волнами: номер волны не сбросился, кулдаун положителен", wave_between == wave_saved and cd_between > 0.0, "wave=%d cd=%.2f" % [wave_between, cd_between])
 	var parsed3 = JSON.parse_string(JSON.stringify(w.to_dict()))
 	var w3 := World.new()
 	add_child(w3)
@@ -262,6 +269,74 @@ func _ready() -> void:
 		hb3.prog = 1.0
 		check("готовое здание: доля возврата 50%", is_equal_approx(w.refund_fraction(hb3), 0.5))
 		w.demolish(hb3)
+
+	print("PHASE перенос здания")
+	# --- перенос: место освобождается, новое занимается, свой старый след не мешает, жители отвязываются
+	var mc = find_free(w, "house", 0, [])
+	check("нашлось место под дом для переноса", mc != null)
+	if mc != null:
+		var mb = w.place_building("house", mc, true, 0)
+		mb.done = true
+		mb.prog = 1.0
+		var mid: int = int(mb.id)
+		var old_cell: Vector2i = mc
+		# сдвиг на 1 клетку: новое место пересекается со старым, это допустимо
+		var near: Vector2i = old_cell + Vector2i(1, 0)
+		var can_shift: bool = w.can_move_to(mb, near, 0)
+		var shifted_ok: bool = false
+		if can_shift:
+			shifted_ok = w.move_building(mb, near, 0)
+			check("сдвиг на клетку (перекрытие со своим местом) разрешён", shifted_ok and int(mb.x) == near.x)
+			w.move_building(mb, old_cell, 0)
+		else:
+			print("INFO  сдвиг на клетку невозможен на этой карте (занято), проверка пропущена")
+		# переселяем далеко
+		var far = null
+		for r in range(6, 25):
+			var cand: Vector2i = old_cell + Vector2i(r, r % 3)
+			if w.can_move_to(mb, cand, 0):
+				far = cand
+				break
+		check("нашлось дальнее свободное место", far != null)
+		if far != null:
+			var v0 = w.villagers[0]
+			v0.claim_b = mid
+			v0.goal = "build"
+			v0.gdata = {"bid": mid}
+			mb.users = 1
+			var moved: bool = w.move_building(mb, far, 0)
+			check("перенос выполнен", moved and int(mb.x) == far.x and int(mb.y) == far.y)
+			check("старое место свободно", w.bgrid[old_cell.y * World.W + old_cell.x] == 0 and w.can_place("house", old_cell, 0))
+			check("новое место занято этим зданием", w.bgrid[far.y * World.W + far.x] == mid and w.solid[far.y * World.W + far.x] == 1)
+			check("здание сохранило id и готовность", w.buildings.has(mid) and bool(mb.done))
+			check("житель отвязан от здания", int(v0.claim_b) == 0 and v0.goal == "" and int(mb.users) == 0, "claim=%d goal=%s" % [int(v0.claim_b), v0.goal])
+			# нельзя на занятое: ставим второй дом и пробуем переместить первый на него
+			var oc = find_free(w, "house", 0, [])
+			if oc != null:
+				var ob = w.place_building("house", oc, true, 0)
+				var before := Vector2i(int(mb.x), int(mb.y))
+				var bad_move: bool = w.move_building(mb, oc, 0)
+				check("перенос на занятое место отклонён, здание на месте", not bad_move and Vector2i(int(mb.x), int(mb.y)) == before)
+				check("следы здания после отказа не потеряны", w.bgrid[before.y * World.W + before.x] == mid and w.solid[before.y * World.W + before.x] == 1)
+				w.demolish(ob)
+			var sv: Dictionary = w.to_dict()
+			var wm := World.new()
+			add_child(wm)
+			var okl: bool = wm.load_dict(JSON.parse_string(JSON.stringify(sv)))
+			check("после переноса сохранение грузится, дом на новом месте", okl and wm.buildings.has(mid) and int(wm.buildings[mid].x) == far.x)
+		w.demolish(mb)
+	# перенос поля с поворотом меняет размеры
+	var fc2 = find_free(w, "farm", 0, [])
+	if fc2 != null:
+		var fb2 = w.place_building("farm", fc2, true, 0)
+		var fsx0: int = int(fb2.sx)
+		var fsy0: int = int(fb2.sy)
+		var fok: bool = w.move_building(fb2, fc2, 1)
+		if fok:
+			check("перенос поля с поворотом меняет размер 3x2 на 2x3", int(fb2.sx) == fsy0 and int(fb2.sy) == fsx0 and int(fb2.rot) == 1, "%dx%d" % [int(fb2.sx), int(fb2.sy)])
+		else:
+			print("INFO  поворот поля на месте невозможен на этой карте, проверка пропущена")
+		w.demolish(fb2)
 
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
