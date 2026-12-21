@@ -1778,8 +1778,13 @@ func hit_animal(a, dmg: float, by) -> void:
 	var was: bool = a.alive
 	a.hurt(dmg, by)
 	fx_text(a.pos, str(int(dmg)), Color(1, 0.85, 0.4))
+	var animal_sound: Dictionary = Animal.STATS[a.kind]
 	sfx_at(a.pos, "hit")
-	sfx_at(a.pos, str(Animal.STATS[a.kind].snd))
+	if was and not a.alive:
+		# Видовой звук гибели; волк издаёт отдельный вой.
+		sfx_at(a.pos, str(animal_sound.get("death_snd", animal_sound.snd)), float(animal_sound.get("death_pitch", 0.0)))
+	else:
+		sfx_at(a.pos, str(animal_sound.get("hurt_snd", animal_sound.snd)), float(animal_sound.get("hurt_pitch", 0.0)))
 	if was and not a.alive and by != null:
 		var meat: int = int(Animal.STATS[a.kind].meat)
 		by.carry["meat"] = int(by.carry.get("meat", 0)) + meat
