@@ -558,19 +558,7 @@ func _open_panel(title: String, kind: String = "") -> VBoxContainer:
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(t)
 	hb.add_child(_btn("X", _close_panel, 56))
-	var nav := HBoxContainer.new()
-	nav.add_theme_constant_override("separation", 6)
-	vb.add_child(nav)
-	var cur: String = "villagers" if panel_kind == "villager" else panel_kind
-	var navdefs := [["Чат", "chat", _show_chat], ["Советы", "hints", _show_hints], ["Жители", "villagers", _show_villagers],
-		["Строить", "build", _show_build], ["Склад", "inventory", _show_inventory]]
-	for nd in navdefs:
-		var nb := _btn(str(nd[0]), nd[2], 0.0)
-		nb.custom_minimum_size.y = 36
-		nb.add_theme_font_size_override("font_size", 16)
-		nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nb.disabled = (cur == str(nd[1]))
-		nav.add_child(nb)
+	# Разделы переключаются нижней постоянной панелью.
 	var sc := ScrollContainer.new()
 	sc.scroll_deadzone = 100000
 	pscroll = sc
