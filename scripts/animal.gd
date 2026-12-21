@@ -45,6 +45,11 @@ var foe = null
 var prey_ref = null
 var threat_t := 0.0
 var threat = null
+var raider := false
+var rhome := Vector2.ZERO
+var rpath := PackedVector2Array()
+var rpath_i := 0
+var rpath_t := 0.0
 
 
 func setup(k: String, p: Vector2, world) -> void:
@@ -60,13 +65,13 @@ func setup(k: String, p: Vector2, world) -> void:
 
 
 func hostile() -> bool:
-	return bool(STATS[kind].hostile)
+	return raider or bool(STATS[kind].hostile)
 
 
 func state_text() -> String:
 	match state:
 		"chase":
-			return "Нападает"
+			return "Нападает (волна)" if raider else "Нападает"
 		"stalk":
 			return "Выслеживает добычу"
 		"flee":
@@ -97,6 +102,9 @@ func tick(dt: float) -> void:
 	moving = false
 	var spd: float = float(st.speed)
 	stam = minf(100.0, stam + dt * 12.0)
+	if raider:
+		_raid_ai(st, spd, dt)
+		return
 	# --- опасные хищники против жителей (редко и с отдыхом)
 	if hostile() and rest_t <= 0.0 and hp > maxhp * 0.35:
 		var night_mul: float = 1.25 if w.night_f > 0.5 else 1.0
@@ -191,6 +199,45 @@ func tick(dt: float) -> void:
 		state = "rest"
 
 
+func _raid_walk(dest: Vector2, speed: float, dt: float) -> void:
+	rpath_t -= dt
+	if rpath_t <= 0.0 or rpath_i >= rpath.size():
+		rpath_t = 1.2
+		var p = w.path_any(pos, w.target_cells(w.cell_of(dest)))
+		if p != null and p.size() > 0:
+			rpath = p
+			rpath_i = 0
+		else:
+			rpath = PackedVector2Array()
+			rpath_i = 0
+	if rpath_i < rpath.size():
+		var tg: Vector2 = rpath[rpath_i]
+		var dd: Vector2 = tg - pos
+		if dd.length() < 6.0:
+			rpath_i += 1
+		else:
+			_step(dd.normalized(), speed, dt)
+	else:
+		_step((dest - pos).normalized(), speed, dt)
+	frame += dt * 9.0
+
+
+func _raid_ai(st: Dictionary, spd: float, dt: float) -> void:
+	var v = w.nearest_villager(pos, 150.0)
+	if v == null:
+		v = w.nearest_villager(pos, 99999.0)
+	if v == null:
+		state = "stalk"
+		_raid_walk(w.settlement_center(), spd, dt)
+		return
+	var dist: float = pos.distance_to(v.pos)
+	if dist > 34.0:
+		state = "chase"
+		_raid_walk(v.pos, spd * 1.1, dt)
+		return
+	_fight(v, st, spd, dt)
+
+
 func _fight(v, st: Dictionary, spd: float, dt: float) -> bool:
 	state = "chase"
 	var d: Vector2 = v.pos - pos
@@ -203,7 +250,7 @@ func _fight(v, st: Dictionary, spd: float, dt: float) -> bool:
 		w.hurt_villager(v, dm, st.name, self)
 		w.sfx_at(pos, str(st.snd))
 		dealt += dm
-		if dealt >= float(st.get("limit", 20.0)):
+		if dealt >= float(st.get("limit", 20.0)) and not raider:
 			dealt = 0.0
 			rest_t = 35.0
 			foe = null
@@ -272,7 +319,7 @@ func hurt(dmg: float, by) -> void:
 
 
 func to_dict() -> Dictionary:
-	return {"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y}
+	return {"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y}
 
 
 static func from_dict(d: Dictionary, world) -> Animal:
@@ -280,4 +327,6 @@ static func from_dict(d: Dictionary, world) -> Animal:
 	a.setup(str(d.k), Vector2(float(d.x), float(d.y)), world)
 	a.hp = float(d.hp)
 	a.home = Vector2(float(d.hx), float(d.hy))
+	a.raider = bool(d.get("rd", false))
+	a.rhome = Vector2(float(d.get("rx", d.hx)), float(d.get("ry", d.hy)))
 	return a

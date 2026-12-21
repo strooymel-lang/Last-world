@@ -42,6 +42,7 @@ var emote := ""
 var emote_t := 0.0
 var mood_cd := 20.0
 var stuck_t := 0.0
+var raid_chk := 0.0
 var w
 var say := ""
 var say_t := 0.0
@@ -117,6 +118,14 @@ func tick(dt: float) -> void:
 	atk_cd = maxf(0.0, atk_cd - dt)
 	_mood_tick(dt)
 	_needs(dt)
+	if w.raid_on:
+		raid_chk -= dt
+		if raid_chk <= 0.0:
+			raid_chk = 1.0
+			if state != "hunt" and goal != "raid" and hp > 0.0:
+				var rt = w.nearest_raider(pos)
+				if rt != null and rt.pos.distance_to(pos) < 700.0:
+					interrupt()
 	if hp <= 0.0:
 		return
 	match state:
@@ -182,7 +191,7 @@ func _move(dt: float) -> bool:
 	var sp := SPEED * (0.85 if warmth < 25.0 else 1.0)
 	if w.is_shallow_px(pos):
 		sp *= 0.6
-	if state == "hunt":
+	if state == "hunt" or goal == "raid":
 		sp *= 1.25
 	var stp := sp * dt
 	var before := pos
@@ -271,7 +280,53 @@ func _face(c: Vector2i) -> void:
 
 
 # ------------------------------------------------------------------ принятие решений
+func _raid_think() -> bool:
+	var thr = w.nearest_raider(pos)
+	if thr == null or thr.pos.distance_to(pos) > 720.0:
+		return false
+	var fighter: bool = prof == "hunter" or prof == "guard"
+	var hb = w.get_building(home) if home != 0 else null
+	var hpos: Vector2 = pos
+	if hb != null:
+		hpos = Vector2((int(hb.x) + int(hb.sx) * 0.5) * 32.0, (int(hb.y) + int(hb.sy) * 0.5) * 32.0)
+	var dthr: float = thr.pos.distance_to(pos)
+	var dhome: float = thr.pos.distance_to(hpos)
+	var healthy: bool = hp > MAXHP * 0.31
+	if healthy:
+		var friends: int = w.count_villagers_near(thr.pos, 170.0)
+		var go: bool = false
+		if fighter and dthr < 480.0:
+			go = true
+		elif dthr < 120.0 or dhome < 150.0:
+			go = true
+		elif friends >= 2 and dthr < 300.0:
+			go = true
+		if go:
+			bubble(["За дом!", "Не отдадим!", "Держимся вместе!", "Бей их!"][randi() % 4], 2.0)
+			set_emote("angry", 2.0)
+			return _start_hunt(thr)
+	var tb = hb
+	if tb == null:
+		tb = w.nearest_building_of(pos, ["house", "townhall", "barracks", "tower", "storage", "campfire"])
+	if tb == null:
+		return false
+	var tpos := Vector2((int(tb.x) + int(tb.sx) * 0.5) * 32.0, (int(tb.y) + int(tb.sy) * 0.5) * 32.0)
+	if pos.distance_to(tpos) < 64.0:
+		act = "Защищает дом"
+		_idle(0.7)
+		return true
+	var p = w.path_any(pos, w.access_cells(tb))
+	if p == null:
+		return false
+	act = "Бежит к дому"
+	if randf() < 0.3:
+		bubble("К домам!", 1.8)
+	return _go(p, "raid", {})
+
+
 func think() -> void:
+	if w.raid_on and _raid_think():
+		return
 	var thr = w.nearest_hostile(pos, 150.0)
 	var fighter: bool = prof == "hunter" or prof == "guard"
 	if thr != null:
@@ -658,6 +713,8 @@ func _arrive() -> void:
 			_idle(0.8)
 		"patrol", "wander":
 			_idle(randf_range(1.0, 3.0))
+		"raid":
+			_idle(0.5)
 		_:
 			_idle(0.3)
 

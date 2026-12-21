@@ -1055,6 +1055,87 @@ def make_upgrades():
         save(upgrade_campfire(lv), "b_campfire_%d" % lv)
         save(upgrade_wall(False, lv), "b_wall_%d" % lv)
         save(upgrade_wall(True, lv), "b_wall_v_%d" % lv)
+    make_wall_masks()
+
+
+# ---------------- заборы: 16 вариантов соединений x 3 уровня ----------------
+def wall_mask_img(mask, level):
+    """mask: N=1 E=2 S=4 W=8. Забор сам соединяется с соседними заборами."""
+    N, E, S, Wm = 1, 2, 4, 8
+    rng = random.Random(950 + mask * 7 + level)
+    img = new(32, 40)
+    wide = bool(mask & (E | Wm))
+    shadow(img, 16, 35, 15 if wide else 9, 3)
+    stone = level == 3
+    pal = STONE if stone else WOOD
+
+    def picket(x, top, bot=34, w=4):
+        shaded_rect(img, x, top, x + w, bot, pal, rng, brick=stone)
+        if not stone:
+            fill_poly(img, [(x, top), (x + w // 2, top - 5), (x + w, top)], lambda xx, yy: WOOD[3])
+
+    def rails(x0, x1):
+        c = STONE[2] if stone else WOOD[1]
+        rect(img, x0, 20, x1, 22, c)
+        rect(img, x0, 28, x1, 29, c)
+
+    # вглубь (на север): рисуется позади
+    if mask & N:
+        if stone:
+            shaded_rect(img, 12, 8, 19, 24, STONE, rng, brick=True)
+        else:
+            rect(img, 14, 8, 17, 12, WOOD[2])
+            picket(13, 12, 26, 4)
+            rect(img, 15, 8, 16, 24, WOOD[1])
+    # вправо и влево
+    for bit, x0, x1 in ((E, 20, 31), (Wm, 0, 11)):
+        if not mask & bit:
+            continue
+        if stone:
+            shaded_rect(img, x0, 17, x1, 35, STONE, rng, brick=True)
+            for xx in range(x0, x1 - 2, 5):
+                shaded_rect(img, xx, 12, xx + 3, 17, STONE, rng)
+        else:
+            rails(x0, x1)
+            xs = range(22, 30, 5) if bit == E else range(2, 10, 5)
+            for i, x in enumerate(xs):
+                picket(x, 11 + (i % 2) * 3)
+            rails(x0, x1)
+    # стойка (центр)
+    if stone:
+        shaded_rect(img, 9, 9, 22, 35, STONE, rng, brick=True)
+        for x in (9, 14, 19):
+            shaded_rect(img, x, 5, x + 3, 9, STONE, rng)
+        for x in (12, 18):
+            fill_poly(img, [(x, 9), (x + 1, 4), (x + 2, 9)], lambda xx, yy: C('#8a8e9b'))
+    else:
+        rails(9, 22)
+        for i, x in enumerate((10, 14, 18)):
+            picket(x, 7 + (i % 2) * 3)
+        if level == 2:
+            shaded_rect(img, 8, 27, 23, 35, STONE, rng, brick=True)
+    if level == 2:
+        for bit, x0, x1 in ((E, 22, 31), (Wm, 0, 9)):
+            if mask & bit:
+                shaded_rect(img, x0, 27, x1, 35, STONE, rng, brick=True)
+                for x in range(x0 + 2, x1 - 1, 5):
+                    rect(img, x, 14, x + 1, 26, C('#6a6e7c'))
+    # к зрителю (на юг): рисуется спереди
+    if mask & S:
+        if stone:
+            shaded_rect(img, 11, 30, 20, 39, STONE, rng, brick=True)
+        else:
+            rect(img, 15, 30, 16, 39, WOOD[1])
+            picket(12, 30, 39, 5)
+            if level == 2:
+                shaded_rect(img, 11, 33, 20, 39, STONE, rng, brick=True)
+    return outline(img)
+
+
+def make_wall_masks():
+    for lv in (1, 2, 3):
+        for m in range(16):
+            save(wall_mask_img(m, lv), "b_wall_m%d" % m + ("" if lv == 1 else "_%d" % lv))
 
 
 # ---------------- иконки ----------------

@@ -66,11 +66,11 @@ const BUILD := {
 	"farm": {"name": "Ферма", "desc": "Зерно. Нужен фермер.", "cost": {"wood": 15, "stone": 2}, "time": 20.0, "size": [3, 2], "tex": "b_farm", "solid": false},
 	"well": {"name": "Колодец", "desc": "Питьевая вода в посёлке.", "cost": {"stone": 12, "wood": 6}, "time": 12.0, "size": [1, 1], "tex": "b_well", "solid": true},
 	"workshop": {"name": "Мастерская", "desc": "Инструменты: топор, кирка, копьё.", "cost": {"wood": 25, "stone": 15, "iron": 3}, "time": 40.0, "size": [3, 2], "tex": "b_workshop", "solid": true},
-	"sawmill": {"name": "Лесопилка", "desc": "Распиливает брёвна на доски.", "cost": {"wood": 30, "stone": 6, "iron": 2}, "time": 35.0, "size": [3, 2], "tex": "b_sawmill", "lvl": 2, "solid": true},
-	"mine": {"name": "Шахта", "desc": "Камень, железо, уголь без истощения. Только на горной породе.", "cost": {"wood": 30, "stone": 10, "iron": 4}, "time": 45.0, "size": [2, 2], "tex": "b_mine", "lvl": 2, "solid": true},
-	"barracks": {"name": "Казарма", "desc": "Открывает профессию стражника.", "cost": {"wood": 40, "stone": 30, "iron": 6}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "lvl": 3, "solid": true},
+	"sawmill": {"name": "Лесопилка", "desc": "Распиливает брёвна на доски.", "cost": {"wood": 30, "stone": 6, "iron": 2}, "time": 35.0, "size": [3, 2], "tex": "b_sawmill", "solid": true},
+	"mine": {"name": "Шахта", "desc": "Камень, железо, уголь без истощения. Только на горной породе.", "cost": {"wood": 30, "stone": 10, "iron": 4}, "time": 45.0, "size": [2, 2], "tex": "b_mine", "solid": true},
+	"barracks": {"name": "Казарма", "desc": "Открывает профессию стражника.", "cost": {"wood": 40, "stone": 30, "iron": 6}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "solid": true},
 	"wall": {"name": "Стена", "desc": "Частокол. Преграда для зверей.", "cost": {"wood": 4, "stone": 2}, "time": 4.0, "size": [1, 1], "tex": "b_wall", "solid": true},
-	"tower": {"name": "Смотровая башня", "desc": "Открывает обзор, стреляет по хищникам.", "cost": {"wood": 25, "stone": 15, "iron": 2}, "time": 40.0, "size": [1, 1], "tex": "b_tower", "lvl": 2, "solid": true},
+	"tower": {"name": "Смотровая башня", "desc": "Открывает обзор, стреляет по хищникам.", "cost": {"wood": 25, "stone": 15, "iron": 2}, "time": 40.0, "size": [1, 1], "tex": "b_tower", "solid": true},
 }
 
 const RECIPES := [

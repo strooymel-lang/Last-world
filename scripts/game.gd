@@ -613,6 +613,9 @@ func _rotate_build() -> void:
 	if world.ghost.is_empty():
 		return
 	var t: String = world.ghost.type
+	if t == "wall":
+		_toast("Забор сам соединяется с соседними заборами")
+		return
 	var old := world.rot_size(t, build_rot)
 	build_rot = (build_rot + 1) % 4
 	var nw := world.rot_size(t, build_rot)
@@ -922,7 +925,10 @@ func _show_card() -> void:
 						b.pri = true
 						_toast("Строитель займётся улучшением"), 0))
 				else:
-					txt += " (максимум; выше — после улучшения Ратуши)"
+					if int(b.lvl) >= 3:
+						txt += " (максимум)"
+					else:
+						txt += "\nДля уровня %d нужна Ратуша ур. %d" % [int(b.lvl) + 1, int(b.lvl) + 1]
 			body.text = txt
 			card_box.add_child(_btn("Снести (вернёт половину)", _demolish.bind(b)))
 		"obj":
@@ -1043,6 +1049,8 @@ func _update_hud() -> void:
 		phase = "Вечер"
 	lbl_time.text = "День %d · %02d:%02d %s · %s · %d°C · %s   " % [world.day_num(), int(h), int((h - int(h)) * 60.0), phase,
 		World.SEASON_NAME[world.season()], int(round(world.ambient_temp())), World.WEATHER_NAME[world.weather]]
+	if world.raid_on:
+		lbl_time.text += "ВОЛНА ЗВЕРЕЙ: %d  " % world.raiders_alive()
 	btn_chat.text = "Чат (%d)" % mini(world.chat_unread, 99) if world.chat_unread > 0 else "Чат"
 	lbl_pop.text = "Жителей: %d  " % world.villagers.size()
 	if build_type != "" and not world.ghost.is_empty():

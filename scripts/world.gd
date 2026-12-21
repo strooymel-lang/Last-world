@@ -71,6 +71,10 @@ var ghost := {}
 var selected := {}
 var event_t := 80.0
 var respawn_t := 60.0
+var raid_cd := 330.0
+var raid_on := false
+var raid_t := 0.0
+var raid_wave := 0
 var assign_t := 2.0
 var dead_count := 0
 var rng := RandomNumberGenerator.new()
@@ -1015,6 +1019,29 @@ func _draw_range(c: Vector2, r: float, col: Color) -> void:
 	draw_arc(c, r - 3.0, 0.0, TAU, 72, Color(col.r, col.g, col.b, 0.25), 1.0)
 
 
+func _is_wall_cell(c: Vector2i) -> bool:
+	if not in_map(c):
+		return false
+	var id: int = int(bgrid[c.y * W + c.x])
+	if id == 0:
+		return false
+	var wb = buildings.get(id)
+	return wb != null and wb.type == "wall"
+
+
+func wall_mask(c: Vector2i) -> int:
+	var m := 0
+	if _is_wall_cell(c + Vector2i(0, -1)):
+		m |= 1
+	if _is_wall_cell(c + Vector2i(1, 0)):
+		m |= 2
+	if _is_wall_cell(c + Vector2i(0, 1)):
+		m |= 4
+	if _is_wall_cell(c + Vector2i(-1, 0)):
+		m |= 8
+	return m
+
+
 func rot_size(t: String, rot: int) -> Vector2i:
 	var info: Dictionary = G.BUILD[t]
 	if rot % 2 == 1:
@@ -1086,12 +1113,13 @@ func start_hall_upgrade(b: Dictionary) -> String:
 
 
 const UPG_TEX := ["house", "storage", "workshop", "barracks", "sawmill", "mine", "well", "tower", "townhall", "wall", "campfire"]
-const UPGRADABLE := ["house", "storage", "campfire", "well", "workshop", "sawmill", "farm", "tower", "wall", "barracks", "mine"]
+const UPGRADABLE := ["house", "storage", "campfire", "well", "workshop", "sawmill", "tower", "wall", "barracks", "mine"]
 var upg_cd := 30.0
 
 
 func max_bld_level() -> int:
-	return 2 if hall_level() <= 1 else 3
+	# 1 уровень строится без ратуши, 2 и 3 уровни зданий открывают Ратуша 2 и 3
+	return clampi(hall_level(), 1, 3)
 
 
 func upgrade_cost(b: Dictionary) -> Dictionary:
@@ -1173,6 +1201,8 @@ func finish_upgrade(b: Dictionary) -> void:
 
 
 func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) -> Variant:
+	if t == "wall":
+		rot = 0
 	if not free:
 		if int(G.BUILD[t].get("lvl", 1)) > hall_level():
 			return null
@@ -1483,7 +1513,8 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 			if g != v and g.alive and g.state != "hunt" and g.state != "sleep" and g.hp > Villager.MAXHP * 0.4:
 				var dd: float = g.pos.distance_to(v.pos)
 				var guard: bool = g.prof == "guard" or g.prof == "hunter"
-				if (guard and dd < 450.0) or dd < 110.0:
+				var help_r: float = 420.0 if att.raider else 110.0
+				if (guard and dd < 450.0) or dd < help_r:
 					g.help_call(att, v)
 	v.death_cause = "нападения (%s)" % src
 	fx_text(v.pos, "-%d" % int(dmg), Color(1, 0.4, 0.35))
@@ -1630,6 +1661,7 @@ func _sim(dt: float) -> void:
 		assign_t = 3.0
 		assign_homes()
 	_events(dt)
+	_raid_tick(dt)
 	respawn_t -= dt
 	if respawn_t <= 0.0:
 		respawn_t = 70.0
@@ -1695,6 +1727,122 @@ func _update_weather(dt: float) -> void:
 			break
 	if weather != old and weather != "clear":
 		msg("Погода: " + str(WEATHER_NAME[weather]))
+
+
+# =================================================================== волны зверей
+func settlement_center() -> Vector2:
+	var s := Vector2.ZERO
+	var n := 0
+	for b in buildings.values():
+		if b.done and b.type != "wall" and b.type != "farm":
+			s += Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy) * 0.5) * T)
+			n += 1
+	if n == 0:
+		return center_of(spawn_cell)
+	return s / float(n)
+
+
+func raiders_alive() -> int:
+	var n := 0
+	for a in animals:
+		if a.alive and a.raider:
+			n += 1
+	return n
+
+
+func nearest_raider(p: Vector2) -> Variant:
+	var best = null
+	var bd := 1e9
+	for a in animals:
+		if a.alive and a.raider:
+			var d: float = a.pos.distance_to(p)
+			if d < bd:
+				bd = d
+				best = a
+	return best
+
+
+func _raid_tick(dt: float) -> void:
+	if raid_on:
+		raid_t += dt
+		if raiders_alive() == 0:
+			raid_on = false
+			raid_cd = randf_range(DAY_LEN * 0.9, DAY_LEN * 1.4)
+			msg("Волна отбита! Звери побеждены.")
+			G.sfx("coin")
+		elif raid_t > 220.0:
+			for a in animals:
+				if a.alive and a.raider:
+					a.raider = false
+					a.rest_t = 240.0
+					a.home = a.rhome
+					a.target = a.rhome
+					a.timer = 0.0
+			raid_on = false
+			raid_cd = randf_range(DAY_LEN * 0.9, DAY_LEN * 1.4)
+			msg("Уцелевшие звери отступили.")
+		return
+	if villagers.is_empty():
+		return
+	raid_cd -= dt
+	if raid_cd <= 0.0:
+		_start_raid()
+
+
+func _raid_cell_ok(c: Vector2i) -> bool:
+	if c.x < 6 or c.y < 6 or c.x >= W - 6 or c.y >= H - 6:
+		return false
+	var i := c.y * W + c.x
+	return solid[i] == 0 and tiles[i] > G.T_SHALLOW
+
+
+func _start_raid() -> void:
+	var ctr := settlement_center()
+	var cc := cell_of(ctr)
+	var pick := Vector2i(-1, -1)
+	for k in 80:
+		var ang := randf() * TAU
+		var r := randf_range(22.0, 34.0)
+		var c := Vector2i(cc.x + int(cos(ang) * r), cc.y + int(sin(ang) * r))
+		if _raid_cell_ok(c):
+			pick = c
+			break
+	if pick.x < 0:
+		raid_cd = 60.0
+		return
+	raid_wave += 1
+	var n := 3 + randi() % 2
+	var kinds: Array = []
+	for i in n:
+		kinds.append("wolf")
+	if raid_wave >= 2 and randf() < 0.5:
+		kinds[0] = "boar"
+	if raid_wave >= 4:
+		kinds[0] = "bear" if randf() < 0.5 else "boar"
+		kinds[1] = "boar" if randf() < 0.4 else "wolf"
+	for kd in kinds:
+		var sc := pick
+		for k in 8:
+			var c2 := pick + Vector2i(randi_range(-2, 2), randi_range(-2, 2))
+			if _raid_cell_ok(c2):
+				sc = c2
+				break
+		var a := spawn_animal(str(kd), center_of(sc))
+		a.raider = true
+		a.rhome = center_of(pick)
+		a.home = ctr
+	raid_on = true
+	raid_t = 0.0
+	var dv := center_of(pick) - ctr
+	var side := "с юга"
+	if absf(dv.x) > absf(dv.y):
+		side = "с востока" if dv.x > 0.0 else "с запада"
+	elif dv.y < 0.0:
+		side = "с севера"
+	msg("ТРЕВОГА! Волна зверей %s: %d хищников. Жители бегут к домам!" % [side, n])
+	G.sfx("bell")
+	for v in villagers:
+		v.raid_chk = 0.0
 
 
 func _events(dt: float) -> void:
@@ -2092,12 +2240,22 @@ func _draw_animal(a: Animal) -> void:
 		draw_arc(a.pos + Vector2(0, -8), 16.0, 0.0, TAU, 18, Color(1, 0.4, 0.3), 2.0)
 
 
+func _farm_tex(x: float, y: float, sx: int, sy: int, rot: int, mod: Color) -> void:
+	var tex: Texture2D = G.tex("b_farm")
+	if rot % 2 == 1:
+		draw_set_transform(Vector2(x + sx * T, y), PI / 2.0, Vector2.ONE)
+		draw_texture_rect(tex, Rect2(0, 0, tex.get_width(), tex.get_height()), false, mod)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	else:
+		draw_texture_rect(tex, Rect2(x, y, sx * T, sy * T), false, mod)
+
+
 func _draw_farm(b: Dictionary) -> void:
 	var x := int(b.x) * T
 	var y := int(b.y) * T
-	var tex: Texture2D = G.tex("b_farm")
+	var frot: int = int(b.get("rot", 0))
 	var p := 1.0 if b.done else float(b.prog)
-	draw_texture_rect(tex, Rect2(x, y, int(b.sx) * T, int(b.sy) * T), false, Color(1, 1, 1, 0.4 + 0.6 * p))
+	_farm_tex(x, y, int(b.sx), int(b.sy), frot, Color(1, 1, 1, 0.4 + 0.6 * p))
 	if b.done and int(b.stage) > 0:
 		var cr: Texture2D = G.tex("c_crop")
 		var st := int(b.stage)
@@ -2106,6 +2264,10 @@ func _draw_farm(b: Dictionary) -> void:
 		for k in 8:
 			var cx := x + 14 + (k % 4) * 20
 			var cy := y + 24 + (k / 4) * 26
+			if frot % 2 == 1:
+				# грядки повёрнуты: колосья стоят вдоль вертикальных борозд
+				cx = x + 64 - (22 + (k / 4) * 24) - 8
+				cy = y + 4 + (k % 4) * 22
 			draw_texture_rect_region(cr, Rect2(cx, cy, 16, 16), Rect2(st * 16 if st < 3 else 32, 0, 16, 16))
 	if not b.done:
 		draw_rect(Rect2(x + 4, y - 6, int(b.sx) * T - 8, 4), Color(0, 0, 0, 0.7))
@@ -2117,9 +2279,13 @@ func _draw_farm(b: Dictionary) -> void:
 func _draw_building(b: Dictionary) -> void:
 	var info: Dictionary = G.BUILD[b.type]
 	var brot: int = int(b.get("rot", 0))
-	var tex_name: String = "b_wall_v" if (b.type == "wall" and brot % 2 == 1) else str(info.tex)
+	var tex_name: String = str(info.tex)
 	var blv: int = mini(int(b.get("lvl", 1)), 3)
-	if blv > 1 and UPG_TEX.has(b.type):
+	if b.type == "wall":
+		tex_name = "b_wall_m%d" % wall_mask(Vector2i(int(b.x), int(b.y)))
+		if blv > 1:
+			tex_name += "_%d" % blv
+	elif blv > 1 and UPG_TEX.has(b.type):
 		tex_name += "_%d" % blv
 	var tex: Texture2D = G.tex(tex_name)
 	var bflip: bool = brot >= 2 and b.type != "wall" and b.type != "campfire" and b.type != "farm"
@@ -2194,11 +2360,11 @@ func _draw_overlay() -> void:
 				draw_rect(Rect2((c.x + dx) * T, (c.y + dy) * T, T, T), col)
 		if t == "tower":
 			_draw_range(Vector2((c.x + 0.5) * T, (c.y - 1) * T), tower_range_px(1), Color(1.0, 0.4, 0.25))
-		var tex: Texture2D = G.tex("b_wall_v" if (t == "wall" and grot % 2 == 1) else info.tex)
+		var tex: Texture2D = G.tex(("b_wall_m%d" % wall_mask(c)) if t == "wall" else str(info.tex))
 		var fw: int = 32 if t == "campfire" else tex.get_width()
 		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
 		if t == "farm":
-			draw_texture_rect(tex, Rect2(c.x * T, c.y * T, sx * T, sy * T), false, Color(1, 1, 1, 0.6))
+			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
 		else:
 			_spr(tex, Rect2(0, 0, fw, tex.get_height()), bc, grot >= 2 and t != "wall" and t != "campfire", Color(1, 1, 1, 0.65))
 
@@ -2337,6 +2503,8 @@ func load_dict(d: Dictionary) -> bool:
 	animals = []
 	for ad in d.a:
 		animals.append(Animal.from_dict(ad, self))
+	raid_on = raiders_alive() > 0
+	raid_t = 0.0
 	for b in buildings.values():
 		if b.done:
 			_make_light(b)
