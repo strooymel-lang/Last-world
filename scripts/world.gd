@@ -1829,6 +1829,84 @@ func start_craft(rid: String) -> String:
 
 
 # =================================================================== симуляция
+func _auto_assign_jobs() -> void:
+	# Жители без работы и простаивающие жители сами закрывают дефицит профессий.
+	if villagers.is_empty():
+		return
+	var population := villagers.size()
+	var has_farm := false
+	var has_barracks := false
+	var has_mine := false
+	var has_building_work := false
+	for b in buildings.values():
+		if b.type == "farm" and b.done:
+			has_farm = true
+		elif b.type == "barracks" and b.done:
+			has_barracks = true
+		elif b.type == "mine" and b.done:
+			has_mine = true
+		if not b.done or float(b.get("upg", 0.0)) > 0.0:
+			has_building_work = true
+	var desired := {
+		"builder": 1 if population < 7 else 2,
+		"miner": 1 if population >= 3 else 0,
+		"gatherer": 1 if population >= 3 and food_total() < 55 else (1 if population >= 7 else 0),
+		"farmer": 1 if has_farm else 0,
+		"hunter": 1 if population >= 5 else 0,
+		"explorer": 1 if population >= 9 else 0,
+		"guard": 1 if has_barracks and population >= 6 else 0,
+		"fisher": 1 if not bank_cells.is_empty() and population >= 8 else 0
+	}
+	if not has_mine and get_stock("wood") >= 20 and get_stock("stone") >= 20:
+		desired["miner"] = 0
+	if has_building_work:
+		desired["builder"] = mini(2, int(desired["builder"]) + 1)
+	var counts := {}
+	for role in desired:
+		counts[role] = 0
+	for v in villagers:
+		if counts.has(v.prof):
+			counts[v.prof] = int(counts[v.prof]) + 1
+	for v in villagers:
+		if not v.alive or v.state != "idle" or not v.order.is_empty() or not v.order_q.is_empty():
+			continue
+		var best_role := ""
+		var best_score := 0.0
+		for role in desired:
+			var need := int(desired[role])
+			var have := int(counts.get(role, 0))
+			if have >= need:
+				continue
+			var priority := 1.0
+			match str(role):
+				"builder":
+					priority = 1.35
+				"miner":
+					priority = 1.25
+				"gatherer":
+					priority = 1.2 if food_total() < 25 else 0.95
+				"farmer":
+					priority = 1.1
+				"hunter":
+					priority = 1.0
+				"guard":
+					priority = 1.05
+				"explorer":
+					priority = 0.75
+				"fisher":
+					priority = 0.7
+			var score := float(need - have) / float(maxi(1, need)) * priority
+			if score > best_score:
+				best_score = score
+				best_role = str(role)
+		if best_role != "" and v.prof != best_role:
+			if counts.has(v.prof):
+				counts[v.prof] = maxi(0, int(counts[v.prof]) - 1)
+			v.prof = best_role
+			counts[best_role] = int(counts[best_role]) + 1
+			v.act = "Новая работа: " + str(G.PROF_NAME.get(best_role, best_role))
+
+
 func _purge_chat(delta: float) -> void:
 	chat_purge_t -= delta
 	if chat_purge_t > 0.0:
@@ -1953,6 +2031,7 @@ func _sim(dt: float) -> void:
 	if assign_t <= 0.0:
 		assign_t = 3.0
 		assign_homes()
+		_auto_assign_jobs()
 	_events(dt)
 	_raid_tick(dt)
 	_hint_scan(dt)
