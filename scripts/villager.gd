@@ -333,19 +333,10 @@ func _raid_think() -> bool:
 	var dthr: float = thr.pos.distance_to(pos)
 	var dhome: float = thr.pos.distance_to(hpos)
 	var healthy: bool = hp > MAXHP * 0.31
-	if healthy:
-		var friends: int = w.count_villagers_near(thr.pos, 170.0)
-		var go: bool = false
-		if fighter and dthr < 480.0:
-			go = true
-		elif dthr < 120.0 or dhome < 150.0:
-			go = true
-		elif friends >= 2 and dthr < 300.0:
-			go = true
-		if go:
-			bubble(["За дом!", "Не отдадим!", "Держимся вместе!", "Бей их!"][randi() % 4], 2.0, false)
-			set_emote("angry", 2.0)
-			return _start_hunt(thr)
+	if healthy and fighter and dthr < 480.0:
+		bubble(["За дом!", "Не отдадим!", "Держимся вместе!", "Бей их!"][randi() % 4], 2.0, false)
+		set_emote("angry", 2.0)
+		return _start_hunt(thr)
 	var tb = hb
 	if tb == null:
 		tb = w.nearest_building_of(pos, ["house", "townhall", "barracks", "tower", "storage", "campfire"])
@@ -483,17 +474,11 @@ func help_call(att, victim) -> void:
 
 
 func _can_defend(thr) -> bool:
-	if hp < MAXHP * 0.5:
+	# Обычный житель отбивается только от непосредственной угрозы себе.
+	# Толпа жителей не превращается в бесплатный отряд стражи.
+	if hp < MAXHP * 0.5 or thr == null or not thr.alive:
 		return false
-	var near_me: float = thr.pos.distance_to(pos)
-	var friends: int = w.count_villagers_near(thr.pos, 150.0)
-	if near_me < 45.0 and thr.hp < 50.0:
-		return true
-	if friends >= 3:
-		return true
-	if friends >= 2 and thr.kind != "bear":
-		return true
-	return thr.hp < 25.0 and near_me < 80.0
+	return thr.pos.distance_to(pos) < 34.0 and (thr.foe == self or thr.state == "chase")
 
 
 func _flee() -> bool:
@@ -1114,8 +1099,8 @@ func _hunt(dt: float) -> void:
 			dir = 0 if d.y > 0.0 else 1
 		if atk_cd <= 0.0:
 			atk_cd = 0.9
-			var base_dmg := 9.0 if (prof == "hunter" or prof == "guard") else 7.0
-			var dmg := base_dmg + (8.0 if tools.has("spear") else (3.0 if tools.has("axe") else 0.0)) + sk(prof) * 0.4
+			var base_dmg := 6.0 if prof == "hunter" else 3.5
+			var dmg := base_dmg + (4.0 if tools.has("spear") else (1.5 if tools.has("axe") else 0.0)) + sk(prof) * 0.25
 			if G.is_warrior(prof):
 				atk_cd = float(G.WARRIOR[prof].cd)
 				dmg = float(G.WARRIOR[prof].dmg) + sk(prof) * 0.4
