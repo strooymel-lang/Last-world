@@ -52,6 +52,7 @@ func _initialize() -> void:
 	w.new_world(777)
 	check("мир создан, жители и звери есть", w.villagers.size() > 0 and w.animals.size() > 0)
 
+	print("PHASE уровни")
 	# --- уровни зданий
 	var bad: Array = []
 	for k in g.BUILD:
@@ -60,6 +61,7 @@ func _initialize() -> void:
 	check("все здания 1 уровня доступны без ратуши", bad.is_empty(), str(bad))
 	check("без ратуши максимум уровня здания = 1", w.max_bld_level() == 1, str(w.max_bld_level()))
 
+	print("PHASE заборы")
 	# --- заборы
 	var wc = find_free(w, "wall", 0, [Vector2i(1, 0), Vector2i(2, 0), Vector2i(2, 1)])
 	check("нашлось место под забор", wc != null)
@@ -81,6 +83,7 @@ func _initialize() -> void:
 					missing.append("%d%s" % [m, lv])
 		check("все 48 текстур заборов на месте", missing.is_empty(), str(missing))
 
+	print("PHASE поле")
 	# --- поле: поворот меняет размеры
 	var fc = find_free(w, "farm", 1, [])
 	check("нашлось место под повёрнутое поле", fc != null)
@@ -89,6 +92,7 @@ func _initialize() -> void:
 		check("поле повёрнуто: размер 2x3", int(fb.sx) == 2 and int(fb.sy) == 3, "%dx%d" % [int(fb.sx), int(fb.sy)])
 		check("текстура поля есть", ResourceLoader.exists("res://assets/b_farm.png"))
 
+	print("PHASE улучшения")
 	# --- улучшения зависят от ратуши
 	var hc = find_free(w, "townhall", 0, [])
 	var hc2 = find_free(w, "house", 0, [])
@@ -117,12 +121,14 @@ func _initialize() -> void:
 		hall.lvl = 1
 		house.pri = false
 
+	print("PHASE симуляция 150с")
 	# --- устойчивость симуляции без волн
 	var alive0: int = w.villagers.size()
 	for i in 1500:
 		w._sim(0.1)
 	check("150 с симуляции: все живы", w.villagers.size() == alive0, "%d из %d" % [w.villagers.size(), alive0])
 
+	print("PHASE волна")
 	# --- волна зверей
 	w.raid_cd = 0.0
 	w._raid_tick(0.1)
@@ -144,6 +150,7 @@ func _initialize() -> void:
 	check("звери приближаются к посёлку", d1 < d0 - 150.0 or w.raiders_alive() == 0, "%d -> %d" % [int(d0), int(d1)])
 	check("жители реагируют на волну (бегут домой или идут в бой)", reacted or hunted, "reacted=%s hunted=%s" % [str(reacted), str(hunted)])
 
+	print("PHASE сохранение")
 	# --- сохранение посреди волны
 	var raiders_now: int = w.raiders_alive()
 	var txt := JSON.stringify(w.to_dict())
@@ -161,6 +168,7 @@ func _initialize() -> void:
 			w2._sim(0.1)
 		check("загруженный мир живёт ещё 10 с", true)
 
+	print("PHASE конец волны")
 	# --- чем кончилась волна
 	var steps := 0
 	while w.raid_on and steps < 2400:

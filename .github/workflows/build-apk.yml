@@ -71,9 +71,10 @@ jobs:
 
       - name: Smoke test (headless)
         continue-on-error: true
+        timeout-minutes: 6
         run: |
           set +e
-          godot --headless --path . --script res://tests/smoke.gd 2>&1 | tee build/smoke.log
+          timeout 240 godot --headless --path . --script res://tests/smoke.gd 2>&1 | tee build/smoke.log
           rc=${PIPESTATUS[0]}
           echo "godot exit code: $rc"
           grep -E "SCRIPT ERROR" build/smoke.log && echo "::warning::runtime script errors in smoke test"
