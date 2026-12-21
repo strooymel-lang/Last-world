@@ -1104,7 +1104,10 @@ func _hunt(dt: float) -> void:
 			if G.is_warrior(prof):
 				atk_cd = float(G.WARRIOR[prof].cd)
 				dmg = float(G.WARRIOR[prof].dmg) + sk(prof) * 0.4
-			w.hit_animal(a, dmg, self)
+			if prof == "archer":
+				w.fire_arrow(self, a, dmg)
+			else:
+				w.hit_animal(a, dmg, self)
 			add_skill(prof, 0.03)
 
 
