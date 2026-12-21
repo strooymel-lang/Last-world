@@ -81,6 +81,10 @@ var raid_t := 0.0
 var raid_wave := 0
 var hint_cd := {}
 var hint_unread := 0
+var hint_log: Array = []
+var hint_ver := 0
+const HINT_LIFE_MS := 360000
+const HINT_MAX := 30
 var hint_scan_t := 3.0
 var assign_t := 2.0
 var dead_count := 0
@@ -169,11 +173,11 @@ func hint(key: String, text: String, cd: float = 90.0) -> bool:
 	if time_s < float(hint_cd.get(key, 0.0)):
 		return false
 	hint_cd[key] = time_s + cd
-	chat_ver += 1
-	chat_log.append({"d": day_num(), "h": hour(), "w": "", "t": text, "ms": Time.get_ticks_msec(), "k": "hint"})
-	if chat_log.size() > 80:
-		chat_log.pop_front()
-	chat_unread += 1
+	# подсказки идут в отдельный чат "Советы", а не в общий и не на экран
+	hint_ver += 1
+	hint_log.append({"d": day_num(), "h": hour(), "t": text, "ms": Time.get_ticks_msec()})
+	if hint_log.size() > HINT_MAX:
+		hint_log.pop_front()
 	hint_unread += 1
 	hint_posted.emit(text)
 	G.sfx("hint")
@@ -198,11 +202,12 @@ func _hint_scan(dt: float) -> void:
 		if not v.alive:
 			continue
 		var nm: String = v.vname
+		var fem: bool = v.female
 		if v.hunger < 28.0:
 			if food_total() < 6:
 				if hint("food_" + str(v.id), "СРОЧНО НУЖНА ЕДА! %s голодает, а на складе пусто. Постройте ферму, отправьте охотников и собирателей, испеките хлеб на костре." % nm, 100.0):
 					return
-			elif hint("hungry_" + str(v.id), "%s очень голоден. Еда на складе есть: пусть сходит поесть (или приготовьте хлеб на костре)." % nm, 140.0):
+			elif hint("hungry_" + str(v.id), "%s очень %s. Еда на складе есть: пусть сходит поесть (или приготовьте хлеб на костре)." % [nm, "голодна" if fem else "голоден"], 140.0):
 				return
 		if v.hp < Villager.MAXHP * 0.45:
 			var cure := ""
@@ -210,7 +215,7 @@ func _hint_scan(dt: float) -> void:
 				cure = " Срочно нужно ЛЕКАРСТВО: Склад → Крафт → Лекарство (ягоды и грибы, костёр) и еда."
 			else:
 				cure = " На складе есть лекарство, пусть отдохнёт дома и поест."
-			if hint("hurt_" + str(v.id), "%s тяжело ранен!%s" % [nm, cure], 120.0):
+			if hint("hurt_" + str(v.id), "%s тяжело %s!%s" % [nm, "ранена" if fem else "ранен", cure], 120.0):
 				return
 		if G.WANT_TOOLS_ALL.has(str(v.prof)):
 			for tl in G.WANT_TOOLS_ALL[str(v.prof)]:
@@ -218,10 +223,10 @@ func _hint_scan(dt: float) -> void:
 					var how := "Склад → Крафт → %s." % str(G.RES_NAME.get(tl, tl))
 					if not has_station("workshop"):
 						how = "Постройте мастерскую, затем создайте в Крафте: %s." % str(G.RES_NAME.get(tl, tl))
-					if hint("tool_%s_%s" % [str(v.prof), tl], "%s (%s) нужен инструмент: %s. %s Без него работа идёт медленнее." % [nm, str(G.PROF_NAME[v.prof]), str(G.RES_NAME.get(tl, tl)), how], 180.0):
+					if hint("tool_%s_%s" % [str(v.prof), tl], "%s (%s): нужен инструмент - %s. %s Без него работа идёт медленнее." % [nm, str(G.PROF_NAME[v.prof]), str(G.RES_NAME.get(tl, tl)), how], 180.0):
 						return
 		if v.energy < 15.0 and int(v.home) == 0:
-			if hint("sleep_" + str(v.id), "%s вымотан и спит на земле. Постройте дом: в нём сон лечит и согревает." % nm, 150.0):
+			if hint("sleep_" + str(v.id), "%s %s и спит на земле. Постройте дом: в нём сон лечит и согревает." % [nm, "вымотана" if fem else "вымотан"], 150.0):
 				return
 		if v.warmth < 25.0:
 			if hint("cold_" + str(v.id), "%s замерзает! Нужен костёр рядом и дрова. Постройте дом." % nm, 120.0):
@@ -1794,12 +1799,19 @@ func start_craft(rid: String) -> String:
 # =================================================================== симуляция
 func _purge_chat(delta: float) -> void:
 	chat_purge_t -= delta
-	if chat_purge_t > 0.0 or chat_log.is_empty():
+	if chat_purge_t > 0.0:
 		return
 	chat_purge_t = 3.0
 	var now := Time.get_ticks_msec()
+	var hn := hint_log.size()
+	hint_log = hint_log.filter(func(m): return now - int(m.ms) < HINT_LIFE_MS)
+	if hint_log.size() != hn:
+		hint_ver += 1
+		hint_unread = mini(hint_unread, hint_log.size())
+	if chat_log.is_empty():
+		return
 	var before := chat_log.size()
-	chat_log = chat_log.filter(func(m): return now - int(m.ms) < int(CHAT_LIFE_MS * (3.0 if str(m.get("k", "")) == "hint" else 1.0)))
+	chat_log = chat_log.filter(func(m): return now - int(m.ms) < CHAT_LIFE_MS)
 	if chat_log.size() != before:
 		chat_ver += 1
 		chat_unread = mini(chat_unread, chat_log.size())

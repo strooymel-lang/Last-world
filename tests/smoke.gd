@@ -439,8 +439,12 @@ func _ready() -> void:
 	var first_hint: bool = wa.hint("smoke_k", "проверка подсказки", 60.0)
 	var second_hint: bool = wa.hint("smoke_k", "проверка подсказки", 60.0)
 	check("подсказка: второй раз подряд не дублируется", first_hint and not second_hint)
-	var last_msg: Dictionary = wa.chat_log[wa.chat_log.size() - 1]
-	check("подсказка попадает в чат с пометкой hint", str(last_msg.get("k", "")) == "hint" and wa.hint_unread >= 1)
+	var in_chat := false
+	for cm in wa.chat_log:
+		if str(cm.t) == "проверка подсказки":
+			in_chat = true
+	var last_hint: Dictionary = wa.hint_log[wa.hint_log.size() - 1]
+	check("подсказка идёт в отдельный чат советов, а не в общий", str(last_hint.t) == "проверка подсказки" and not in_chat and wa.hint_unread >= 1)
 	wa.speed = 3.0
 	check("стройка не ускоряется от x3 (real_dt)", absf(wa.real_dt(3.0) - 1.0) < 0.0001, "%.3f" % wa.real_dt(3.0))
 	wa.speed = 1.0
@@ -567,6 +571,8 @@ func _ready() -> void:
 		var ca: Vector2i = trees[0][1]
 		var cb: Vector2i = trees[1][1]
 		var cempty: Vector2i = wa.cell_of(qv.pos)
+		while wa.obj_at(cempty) != null:
+			cempty.x += 1
 		var r1: bool = run_queue(wa, qv, {"type": "gather", "cell": cempty}, {"type": "gather", "cell": cb})
 		check("очередь: первая цель исчезла, берётся вторая", r1, "goal=%s q=%d" % [str(qv.goal), qv.order_q.size()])
 		var saved: Array = []
