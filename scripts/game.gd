@@ -27,6 +27,7 @@ var p_drag := false
 var p_start := Vector2.ZERO
 var p_off: Array = []
 var chat_ver_shown := -1
+var chat_rich: RichTextLabel
 var toast_box: VBoxContainer
 var card: PanelContainer
 var card_box: VBoxContainer
@@ -599,27 +600,44 @@ func _bb(t: String) -> String:
 func _build_chat() -> void:
 	var box := _open_panel("Чат посёлка", "chat")
 	world.chat_unread = 0
-	chat_ver_shown = world.chat_ver
 	var note := Label.new()
 	note.text = "Разговоры жителей и события. Сообщения стираются через 2 минуты. Подсказки лежат в «Советах»."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 13)
 	note.modulate = Color(0.7, 0.7, 0.72)
 	box.add_child(note)
+	chat_rich = RichTextLabel.new()
+	chat_rich.bbcode_enabled = true
+	chat_rich.fit_content = true
+	chat_rich.scroll_active = false
+	chat_rich.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	chat_rich.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chat_rich.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chat_rich.add_theme_font_size_override("normal_font_size", 17)
+	chat_rich.add_theme_font_size_override("bold_font_size", 17)
+	box.add_child(chat_rich)
+	_refresh_chat()
+	world.chat_unread = 0
+
+
+func _refresh_chat() -> void:
+	if chat_rich == null or not is_instance_valid(chat_rich):
+		return
 	if world.chat_log.is_empty():
-		var e := Label.new()
-		e.text = "Пока тихо. Жители разговаривают, когда отдыхают рядом."
-		e.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		box.add_child(e)
-	# Показываем историю в естественном порядке: от старых сообщений сверху к новым снизу.
-	for m in world.chat_log:
-		var h: float = float(m.h)
-		var stamp := "День %d, %02d:%02d" % [int(m.d), int(h), int((h - int(h)) * 60.0)]
-		var who: String = str(m.w)
-		if who == "":
-			box.add_child(_rich("[color=#8a8f9a]%s[/color]  [color=#e6d27a]%s[/color]" % [stamp, _bb(str(m.t))], 18))
-		else:
-			box.add_child(_rich("[color=#8a8f9a]%s[/color]  [b][color=#9fd3ff]%s[/color][/b]: %s" % [stamp, _bb(who), _bb(str(m.t))], 18))
+		chat_rich.text = "Пока тихо. Жители разговаривают, когда отдыхают рядом."
+	else:
+		var lines := PackedStringArray()
+		# Один RichTextLabel вместо десятков отдельных элементов интерфейса.
+		for m in world.chat_log:
+			var h: float = float(m.h)
+			var stamp := "День %d, %02d:%02d" % [int(m.d), int(h), int((h - int(h)) * 60.0)]
+			var who: String = str(m.w)
+			if who == "":
+				lines.append("[color=#8a8f9a]%s[/color]  [color=#e6d27a]%s[/color]" % [stamp, _bb(str(m.t))])
+			else:
+				lines.append("[color=#8a8f9a]%s[/color]  [b][color=#9fd3ff]%s[/color][/b]: %s" % [stamp, _bb(who), _bb(str(m.t))])
+		chat_rich.text = "\n\n".join(lines)
+	chat_ver_shown = world.chat_ver
 
 
 func _show_hints() -> void:
@@ -1210,7 +1228,7 @@ func _process(delta: float) -> void:
 		_update_hud()
 		_refresh_detail()
 	if panel_kind == "chat" and chat_ver_shown != world.chat_ver:
-		_build_chat()
+		_refresh_chat()
 	if panel_kind == "hints" and hint_ver_shown != world.hint_ver:
 		_build_hints()
 	glove_t = maxf(0.0, glove_t - delta)
