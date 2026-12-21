@@ -793,7 +793,7 @@ func _rotate_build() -> void:
 		_toast("Забор сам соединяется с соседними заборами")
 		return
 	var old := world.rot_size(t, build_rot)
-	build_rot = (build_rot + 1) % 4
+	build_rot = (build_rot + 2) % 4
 	var nw := world.rot_size(t, build_rot)
 	var c: Vector2i = world.ghost.cell
 	world.ghost.cell = Vector2i(c.x + (old.x - nw.x) / 2, c.y + (old.y - nw.y) / 2)
