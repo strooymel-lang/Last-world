@@ -83,6 +83,7 @@ var g_deep := 0
 
 
 func _ready() -> void:
+	seed(777)
 	var g = get_node("/root/G")
 	g_deep = int(g.T_DEEP)
 	var w := World.new()
@@ -320,6 +321,10 @@ func _ready() -> void:
 		check("старое сохранение: значения по умолчанию (волна 0, таймер 0, кулдаун 330)", w4.raid_wave == 0 and w4.raid_t == 0.0 and w4.raid_cd == 330.0, "%d %.1f %.1f" % [w4.raid_wave, w4.raid_t, w4.raid_cd])
 
 	print("PHASE отмена стройки")
+	# После случайной волны выживших может не быть. Для стройки нужен отдельный посёлок.
+	w = World.new()
+	add_child(w)
+	w.new_world(777)
 	# --- отмена недостроенного здания возвращает ресурсы: 100% при нулевом прогрессе, не меньше 50% позже
 	w.stock = {}
 	w.add_stock("wood", 30)
