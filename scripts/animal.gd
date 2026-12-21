@@ -156,20 +156,21 @@ func tick(dt: float) -> void:
 		var flee_r := 80.0
 		if bool(st.get("tame", false)):
 			flee_r = 40.0
-		var tp = null
+		var source = null
 		if panic_source != null and is_instance_valid(panic_source) and panic_source.alive:
-			tp = panic_source.pos
+			source = panic_source
 		var v2 = w.nearest_villager(pos, flee_r)
 		if v2 != null and not (bool(st.get("retal", false)) and angry_t > 0.0):
-			tp = v2.pos
-		if tp == null and threat_t <= 0.0:
+			source = v2
+		if source == null and threat_t <= 0.0:
 			threat_t = 0.6
 			threat = _find_threat(70.0)
-		if tp == null and threat != null and threat.alive and threat.pos.distance_to(pos) < 75.0:
-			tp = threat.pos
-		if tp != null:
-			if panic_source != tp:
-				panic_source = tp
+		if source == null and threat != null and threat.alive and threat.pos.distance_to(pos) < 75.0:
+			source = threat
+		if source != null:
+			var tp: Vector2 = source.pos
+			if panic_source != source:
+				panic_source = source
 				panic_t = 0.8
 				state = "chase"
 				frame += dt * 9.0
