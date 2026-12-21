@@ -1758,6 +1758,10 @@ func find_prey(pos: Vector2) -> Variant:
 	for a in animals:
 		if a.alive and not a.hostile():
 			var c := cell_of(a.pos)
+			# Не выбираем добычу за пределами поселения: иначе охотник снова
+			# начинал погоню за тем же зверем сразу после отказа от неё.
+			if not settlement_area_contains(c):
+				continue
 			if revealed[c.y * W + c.x] == 0:
 				continue
 			var d: float = a.pos.distance_to(pos)
