@@ -1060,6 +1060,14 @@ func _hunt(dt: float) -> void:
 		hunt_target = null
 		_idle(0.3)
 		return
+	# Добыча покинула территорию поселения: житель прекращает погоню и сообщает об упущенной добыче.
+	if not w.settlement_area_contains(w.cell_of(a.pos)):
+		hunt_target = null
+		steer_mode = false
+		steer_fail = 0.0
+		bubble("Упустил добычу… В следующий раз обязательно догоню!", 4.0)
+		_idle(1.0)
+		return
 	if hp < 50.0 and a.hostile():
 		hunt_target = null
 		_idle(0.0)
