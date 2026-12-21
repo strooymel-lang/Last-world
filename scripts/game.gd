@@ -13,6 +13,7 @@ var top_labels := {}
 var lbl_time: Label
 var lbl_pop: Label
 var btn_speed: Button
+var btn_menu: Button
 var btn_chat: Button
 var glove: TextureRect
 var glove_t := 0.0
@@ -463,6 +464,11 @@ func _build_ui() -> void:
 	btn_speed = _btn("x1", _cycle_speed, 64)
 	btn_speed.custom_minimum_size.y = 34
 	hb.add_child(btn_speed)
+	btn_menu = _btn("⋮", _show_menu, 48, "BtnMenu")
+	btn_menu.custom_minimum_size = Vector2(48, 42)
+	btn_menu.add_theme_font_size_override("font_size", 30)
+	btn_menu.tooltip_text = "Меню и настройки"
+	hb.add_child(btn_menu)
 
 	toast_box = VBoxContainer.new()
 	toast_box.position = Vector2(10, 84)
@@ -477,11 +483,14 @@ func _build_ui() -> void:
 	var bb := HBoxContainer.new()
 	bb.alignment = BoxContainer.ALIGNMENT_CENTER
 	bottom_bar.add_child(bb)
-	var defs := [["Строить", _show_build, "BtnBuild", "u_build"], ["Жители", _show_villagers, "BtnPeople", "u_people"],
-		["Склад", _show_inventory, "BtnStock", "u_bag"], ["Карта", _show_map, "BtnMap", "u_map"], ["Меню", _show_menu, "BtnMenu", "u_menu"]]
+	var defs := [["СТРОЙКА", _show_build, "BtnBuild", "u_build"], ["ЖИТЕЛИ", _show_villagers, "BtnPeople", "u_people"],
+		["СКЛАД", _show_inventory, "BtnStock", "u_bag"], ["КАРТА", _show_map, "BtnMap", "u_map"]]
+	bb.add_theme_constant_override("separation", 6)
 	for d in defs:
-		var b := _btn(d[0], d[1], 130, d[2], d[3])
+		var b := _btn(d[0], d[1], 0, d[2], d[3])
+		b.custom_minimum_size = Vector2(0, 54)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 16)
 		bb.add_child(b)
 
 	# панель размещения здания
@@ -669,11 +678,17 @@ func _show_menu() -> void:
 	if panel_kind == "menu":
 		_close_panel()
 		return
-	var box := _open_panel("Пауза", "menu")
-	box.add_child(_btn("Продолжить", _close_panel))
-	box.add_child(_btn("Сохранить игру", func(): save_game()))
+	var box := _open_panel("Меню и настройки", "menu")
+	box.add_child(_btn("▶  Продолжить игру", _close_panel, 220, "BtnGo"))
+	box.add_child(_btn("Сохранить сейчас", func(): save_game()))
+	var section := Label.new()
+	section.text = "ЗВУК И ОБЩИЕ НАСТРОЙКИ"
+	section.add_theme_font_size_override("font_size", 15)
+	section.add_theme_color_override("font_color", Color(0.86, 0.72, 0.43))
+	box.add_child(section)
 	G.build_settings_box(box)
-	box.add_child(_btn("В главное меню", _exit_to_menu))
+	box.add_child(HSeparator.new())
+	box.add_child(_btn("В главное меню", _exit_to_menu, 220, "BtnClose"))
 
 
 func _show_build() -> void:
