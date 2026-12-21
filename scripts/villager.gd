@@ -43,6 +43,11 @@ var emote_t := 0.0
 var mood_cd := 20.0
 var stuck_t := 0.0
 var raid_chk := 0.0
+var swim := 100.0
+var steer_mode := false
+var steer_fail := 0.0
+var last_say := ""
+var last_say_t := -100.0
 var w
 var say := ""
 var say_t := 0.0
@@ -104,9 +109,35 @@ func _mood_tick(dt: float) -> void:
 			set_emote("happy", 2.5)
 
 
-func bubble(t: String, secs: float = 3.0) -> void:
+func bubble(t: String, secs: float = 3.0, log: bool = true) -> void:
 	say = t
 	say_t = secs
+	if log and w != null:
+		w.log_say(self, t)
+
+
+func _swim_tick(dt: float) -> void:
+	# шкала дыхания: в глубокой воде тратится быстро, на суше восстанавливается
+	var deep: bool = w.in_deep_px(pos)
+	var wet: bool = deep or w.is_shallow_px(pos)
+	if deep:
+		swim = maxf(0.0, swim - 7.0 * dt)
+	elif wet:
+		swim = maxf(0.0, swim - 0.8 * dt)
+	else:
+		swim = minf(100.0, swim + 12.0 * dt)
+	if wet and swim < 35.0 and goal != "shore" and state != "sleep":
+		var land = w.nearest_land_px(pos)
+		if land != null:
+			path = PackedVector2Array([land])
+			path_i = 0
+			goal = "shore"
+			state = "walk"
+			act = "Плывёт к берегу"
+			bubble("Тону! К берегу!", 2.0, false)
+	if swim <= 0.0 and deep:
+		hp -= 6.0 * dt
+		death_cause = "утопления"
 
 
 # ------------------------------------------------------------------ тик
@@ -118,6 +149,7 @@ func tick(dt: float) -> void:
 	atk_cd = maxf(0.0, atk_cd - dt)
 	_mood_tick(dt)
 	_needs(dt)
+	_swim_tick(dt)
 	if w.raid_on:
 		raid_chk -= dt
 		if raid_chk <= 0.0:
@@ -193,6 +225,8 @@ func _move(dt: float) -> bool:
 		sp *= 0.6
 	if state == "hunt" or goal == "raid":
 		sp *= 1.25
+	if w.in_deep_px(pos):
+		sp *= 0.5
 	var stp := sp * dt
 	var before := pos
 	if path_i < path.size() - 1 and not w.walkable_px(tgt):
@@ -302,7 +336,7 @@ func _raid_think() -> bool:
 		elif friends >= 2 and dthr < 300.0:
 			go = true
 		if go:
-			bubble(["За дом!", "Не отдадим!", "Держимся вместе!", "Бей их!"][randi() % 4], 2.0)
+			bubble(["За дом!", "Не отдадим!", "Держимся вместе!", "Бей их!"][randi() % 4], 2.0, false)
 			set_emote("angry", 2.0)
 			return _start_hunt(thr)
 	var tb = hb
@@ -320,7 +354,7 @@ func _raid_think() -> bool:
 		return false
 	act = "Бежит к дому"
 	if randf() < 0.3:
-		bubble("К домам!", 1.8)
+		bubble("К домам!", 1.8, false)
 	return _go(p, "raid", {})
 
 
@@ -348,11 +382,19 @@ func think() -> void:
 		return
 	if warmth < 32.0 and _seek_warmth():
 		return
-	if order.is_empty() and not order_q.is_empty():
-		order = order_q.pop_front()
-	if not order.is_empty() and _do_order():
-		return
+	# очередь приказов: если текущий не выполнить (дерево срублено, не дойти), берём следующий сразу
+	var tries := 0
+	while tries < 8:
+		tries += 1
+		if order.is_empty() and not order_q.is_empty():
+			order = order_q.pop_front()
+		if order.is_empty():
+			break
+		if _do_order():
+			return
 	if carry_total() >= 6 and _deliver():
+		return
+	if not G.is_fighter(prof) and _job_fire():
 		return
 	if _do_job():
 		return
@@ -572,6 +614,17 @@ func _job_gather(res_list: Array) -> bool:
 	return false
 
 
+func _job_fire() -> bool:
+	var b = w.fire_needing(self)
+	if b == null:
+		return false
+	var p = w.path_any(pos, w.access_cells(b))
+	if p == null:
+		return false
+	act = "Идёт разжигать костёр"
+	return _go(p, "fire", {"bid": int(b.id)})
+
+
 func _job_miner() -> bool:
 	var ranked: Array = w.rank_needs(["wood", "stone", "iron", "coal"])
 	for res in ranked:
@@ -696,6 +749,10 @@ func _arrive() -> void:
 			_begin_work("drink", 2.5, "Пьёт воду")
 		"warm":
 			_begin_work("warm", 14.0, "Греется у огня")
+		"fire":
+			_begin_work("fire", 3.5, "Разжигает костёр")
+		"shore":
+			_idle(0.3)
 		"sleep_home":
 			inside = true
 			state = "sleep"
@@ -751,7 +808,7 @@ func _work(dt: float) -> void:
 			if b == null or b.done:
 				_idle(0.2)
 				return
-			b.prog = float(b.prog) + dt * (1.0 + sk("builder") * 0.08) / float(b.time)
+			b.prog = float(b.prog) + w.real_dt(dt) * (1.0 + sk("builder") * 0.08) / float(b.time)
 			timer -= dt
 			if timer <= 0.0:
 				timer = 1.1
@@ -768,7 +825,7 @@ func _work(dt: float) -> void:
 				_idle(0.2)
 				return
 			ub2.upg_stamp = w.time_s
-			ub2.upg = float(ub2.upg) - dt * (1.0 + sk("builder") * 0.08)
+			ub2.upg = float(ub2.upg) - w.real_dt(dt) * (1.0 + sk("builder") * 0.08)
 			timer -= dt
 			if timer <= 0.0:
 				timer = 1.1
@@ -817,6 +874,15 @@ func _finish_work() -> void:
 		"drink":
 			thirst = 100.0
 			_idle(0.2)
+		"fire":
+			var fb2 = w.get_building(int(gdata.bid))
+			if fb2 != null and w.take_stock("wood", 2):
+				fb2.fuel = 100.0
+				fb2.ftend = 0
+				w.fx_text(pos, "Костёр горит!", Color(1.0, 0.75, 0.35))
+				w.sfx_at(pos, "build")
+				add_skill(prof, 0.03)
+			_idle(0.3)
 		"eat":
 			_idle(0.2)
 		"farm_plant":
@@ -934,6 +1000,8 @@ func _sleep(dt: float) -> void:
 
 # ------------------------------------------------------------------ охота и бой
 func _start_hunt(a) -> bool:
+	steer_mode = false
+	steer_fail = 0.0
 	hunt_target = a
 	state = "hunt"
 	goal = "hunt"
@@ -941,6 +1009,29 @@ func _start_hunt(a) -> bool:
 	hunt_repath = 0.0
 	path = PackedVector2Array()
 	path_i = 0
+	return true
+
+
+func _steer(dv: Vector2, dt: float) -> bool:
+	if dv.length() < 0.01:
+		return false
+	var sp := SPEED * 1.25
+	if w.in_deep_px(pos):
+		sp *= 0.5
+	var np := pos + dv.normalized() * sp * dt
+	if w.walkable_px(np):
+		pos = np
+	elif w.walkable_px(Vector2(np.x, pos.y)):
+		pos.x = np.x
+	elif w.walkable_px(Vector2(pos.x, np.y)):
+		pos.y = np.y
+	else:
+		return false
+	if absf(dv.x) > absf(dv.y):
+		dir = 3 if dv.x > 0.0 else 2
+	else:
+		dir = 0 if dv.y > 0.0 else 1
+	frame += dt * 8.0
 	return true
 
 
@@ -959,16 +1050,31 @@ func _hunt(dt: float) -> void:
 	var reach: float = float(G.WARRIOR[prof].reach) if G.is_warrior(prof) else 24.0
 	if dist > reach:
 		hunt_repath -= dt
-		if hunt_repath <= 0.0 or path_i >= path.size():
+		if hunt_repath <= 0.0 or (path_i >= path.size() and not steer_mode):
 			hunt_repath = 0.6
 			var p = w.path_any(pos, w.target_cells(w.cell_of(a.pos)))
 			if p == null:
-				hunt_target = null
-				_idle(1.0)
-				return
-			path = p
-			path_i = 0
-		_move(dt)
+				# пути нет (заросли, берег): идём к цели напрямую, скользя вдоль препятствий
+				steer_mode = true
+				path = PackedVector2Array()
+				path_i = 0
+			else:
+				steer_mode = false
+				path = p
+				path_i = 0
+		if steer_mode or path_i >= path.size():
+			if _steer(d, dt):
+				steer_fail = 0.0
+			else:
+				steer_fail += dt
+				if steer_fail > 2.0:
+					steer_fail = 0.0
+					hunt_target = null
+					steer_mode = false
+					_idle(1.0)
+					return
+		else:
+			_move(dt)
 		if dist > 560.0:
 			hunt_target = null
 			_idle(1.0)

@@ -514,10 +514,68 @@ def make_music():
     build_track("m_t5", [(57, 60, 64), (55, 59, 62), (50, 53, 57), (57, 60, 64)], 62, [57, 60, 62, 64, 67, 69, 72], "bell", 5, melody_density=0.35)
 
 
+# ---------------------------------------------------------------- джинглы
+def _tone(freq, dur, harm, att=0.004, dec=0.25, vib=0.0):
+    t = tt(dur)
+    f = freq * (1 + vib * np.sin(2 * np.pi * 5.5 * t))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    sig = sum(a * np.sin(ph * (i + 1)) for i, a in enumerate(harm))
+    e = np.minimum(t / att, 1) * np.exp(-t / dec)
+    return sig * e
+
+
+def _mix(buf, sig, start):
+    i = int(start * SR)
+    n = min(len(sig), len(buf) - i)
+    if n > 0:
+        buf[i:i + n] += sig[:n]
+
+
+def make_jingles():
+    hz = lambda m: 440.0 * 2 ** ((m - 69) / 12)
+    # дом построен: короткая весёлая «та-да-динь» (мотив завершения стройки в мобильных стратегиях)
+    out = np.zeros(int(SR * 1.5))
+    for i, m in enumerate((72, 76, 79, 84)):
+        _mix(out, _tone(hz(m), 0.5, (1.0, 0.45, 0.2, 0.1), 0.003, 0.18) * 0.7, i * 0.085)
+    _mix(out, _tone(hz(84), 0.9, (1.0, 0.5, 0.3), 0.002, 0.4) * 0.8, 0.34)
+    _mix(out, _tone(hz(88), 0.9, (1.0, 0.3), 0.002, 0.45) * 0.5, 0.36)
+    _mix(out, _tone(hz(96), 0.6, (1.0,), 0.002, 0.25) * 0.25, 0.4)
+    knock = np.random.default_rng(3).normal(0, 1, int(SR * 0.05)) * np.exp(-tt(0.05) / 0.012)
+    _mix(out, knock * 0.5, 0.0)
+    wav("s_done", fade(out, 0.002, 0.2), 0.7)
+    # победа в волне: фанфара
+    out = np.zeros(int(SR * 2.6))
+    seq = [(0.0, 67, 0.22), (0.22, 72, 0.22), (0.44, 76, 0.22), (0.66, 79, 0.9)]
+    for st, m, d in seq:
+        _mix(out, _tone(hz(m), d + 0.5, (1.0, 0.7, 0.5, 0.35, 0.2, 0.1), 0.03, d * 1.6, 0.006) * 0.5, st)
+        _mix(out, _tone(hz(m - 12), d + 0.5, (1.0, 0.5, 0.25), 0.04, d * 1.6) * 0.35, st)
+    for m in (72, 76, 79, 84):
+        _mix(out, _tone(hz(m), 1.4, (1.0, 0.6, 0.4, 0.25, 0.12), 0.05, 0.9, 0.005) * 0.3, 1.0)
+    _mix(out, _tone(hz(91), 1.2, (1.0, 0.3), 0.002, 0.5) * 0.25, 1.05)
+    wav("s_victory", fade(out, 0.004, 0.4), 0.75)
+    # подсказка: два тихих «пинь»
+    out = np.zeros(int(SR * 0.9))
+    _mix(out, _tone(hz(88), 0.5, (1.0, 0.3), 0.002, 0.18), 0.0)
+    _mix(out, _tone(hz(93), 0.6, (1.0, 0.3), 0.002, 0.22), 0.14)
+    wav("s_hint", fade(out, 0.002, 0.1), 0.5)
+    # тревога волны: низкий рог
+    out = np.zeros(int(SR * 2.2))
+    for st in (0.0, 0.9):
+        _mix(out, _tone(hz(46), 0.8, (1.0, 0.8, 0.6, 0.4, 0.25), 0.12, 0.5, 0.004) * 0.6, st)
+        _mix(out, _tone(hz(53), 0.8, (1.0, 0.6, 0.3), 0.12, 0.5, 0.004) * 0.35, st)
+    wav("s_alarm", fade(out, 0.01, 0.3), 0.7)
+
+
 if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1:
+        for fn in sys.argv[1:]:
+            globals()[fn]()
+        raise SystemExit
     make_ambient()
     make_work()
     make_combat()
     make_voices()
     make_music()
+    make_jingles()
     print("sounds ok:", len([f for f in os.listdir(OUT) if f.endswith(".wav")]))

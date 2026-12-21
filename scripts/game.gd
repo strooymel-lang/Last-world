@@ -14,6 +14,12 @@ var lbl_time: Label
 var lbl_pop: Label
 var btn_speed: Button
 var btn_chat: Button
+var glove: TextureRect
+var glove_t := 0.0
+var banner_panel: PanelContainer
+var banner_lbl: Label
+var banner_tw: Tween
+var hint_font: FontVariation
 var pscroll: ScrollContainer
 var p_active := false
 var p_drag := false
@@ -61,8 +67,11 @@ func _ready() -> void:
 		cam.position = world.center_of(world.spawn_cell)
 	cam.make_current()
 	world.message.connect(_toast)
+	world.hint_posted.connect(_hint_toast)
+	world.banner.connect(_banner)
 	world.game_over.connect(_on_game_over)
 	_build_ui()
+	_build_overlay()
 	ambient = Ambient.new()
 	ambient.world = world
 	add_child(ambient)
@@ -319,6 +328,135 @@ func _toast(text: String) -> void:
 			l.queue_free())
 
 
+func _hint_font() -> FontVariation:
+	# отдельный шрифт подсказок: жирный и наклонный
+	if hint_font == null:
+		hint_font = FontVariation.new()
+		hint_font.base_font = ThemeDB.fallback_font
+		hint_font.variation_embolden = 0.7
+		hint_font.variation_transform = Transform2D(Vector2(1.0, 0.0), Vector2(-0.22, 1.0), Vector2.ZERO)
+	return hint_font
+
+
+func _hint_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.17, 0.10, 0.02, 0.95)
+	sb.border_color = Color(1.0, 0.82, 0.25)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(8)
+	return sb
+
+
+func _hint_label(text: String, size: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_override("font", _hint_font())
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", Color(1.0, 0.92, 0.45))
+	l.add_theme_color_override("font_outline_color", Color(0.12, 0.05, 0.0, 1))
+	l.add_theme_constant_override("outline_size", 5)
+	return l
+
+
+func _hint_toast(text: String) -> void:
+	# подсказка - главное сообщение: крупно, в рамке, держится дольше обычных
+	if toast_box == null:
+		return
+	glove_t = 45.0
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", _hint_style())
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.custom_minimum_size.x = 560
+	pc.modulate.a = 0.0
+	var l := _hint_label("ВАЖНО: " + text, 20)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.add_child(l)
+	toast_box.add_child(pc)
+	pc.create_tween().tween_property(pc, "modulate:a", 1.0, 0.25)
+	while toast_box.get_child_count() > 5:
+		var old := toast_box.get_child(0)
+		toast_box.remove_child(old)
+		old.queue_free()
+	get_tree().create_timer(16.0).timeout.connect(func():
+		if is_instance_valid(pc):
+			pc.queue_free())
+
+
+func _banner(text: String, kind: String) -> void:
+	# крупное объявление сверху экрана (волна - красным, победа - зелёным)
+	if banner_panel == null:
+		return
+	var col := Color(1.0, 0.25, 0.2)
+	var bg := Color(0.22, 0.02, 0.02, 0.9)
+	var edge := Color(1.0, 0.35, 0.25)
+	if kind == "win":
+		col = Color(0.7, 1.0, 0.55)
+		bg = Color(0.03, 0.16, 0.05, 0.9)
+		edge = Color(0.55, 0.95, 0.45)
+	elif kind == "info":
+		col = Color(1.0, 0.88, 0.45)
+		bg = Color(0.17, 0.10, 0.02, 0.9)
+		edge = Color(1.0, 0.82, 0.25)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = edge
+	sb.set_border_width_all(4)
+	sb.set_corner_radius_all(12)
+	sb.set_content_margin_all(10)
+	banner_panel.add_theme_stylebox_override("panel", sb)
+	banner_lbl.text = text
+	banner_lbl.add_theme_color_override("font_color", col)
+	if banner_tw != null and banner_tw.is_valid():
+		banner_tw.kill()
+	banner_panel.visible = true
+	banner_panel.modulate = Color(1, 1, 1, 0)
+	banner_tw = banner_panel.create_tween()
+	banner_tw.tween_property(banner_panel, "modulate:a", 1.0, 0.25)
+	if kind == "danger":
+		for i in 3:
+			banner_tw.tween_property(banner_panel, "modulate:a", 0.5, 0.25)
+			banner_tw.tween_property(banner_panel, "modulate:a", 1.0, 0.25)
+	banner_tw.tween_interval(5.0)
+	banner_tw.tween_property(banner_panel, "modulate:a", 0.0, 0.8)
+	banner_tw.tween_callback(func(): banner_panel.visible = false)
+
+
+func _build_overlay() -> void:
+	# верхний слой интерфейса: красное объявление и белая перчатка-указатель на чат
+	banner_panel = PanelContainer.new()
+	banner_panel.anchor_left = 0.5
+	banner_panel.anchor_right = 0.5
+	banner_panel.offset_left = -400
+	banner_panel.offset_right = 400
+	banner_panel.offset_top = 70
+	banner_panel.offset_bottom = 70
+	banner_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner_panel.visible = false
+	root.add_child(banner_panel)
+	banner_lbl = Label.new()
+	banner_lbl.custom_minimum_size.x = 760
+	banner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	banner_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner_lbl.add_theme_font_size_override("font_size", 38)
+	banner_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	banner_lbl.add_theme_constant_override("outline_size", 10)
+	banner_panel.add_child(banner_lbl)
+	glove = TextureRect.new()
+	glove.texture = G.tex("u_glove")
+	glove.custom_minimum_size = Vector2(40, 45)
+	glove.size = Vector2(40, 45)
+	glove.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glove.stretch_mode = TextureRect.STRETCH_SCALE
+	glove.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	glove.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glove.visible = false
+	root.add_child(glove)
+
+
 # =================================================================== построение интерфейса
 func _build_ui() -> void:
 	layer = CanvasLayer.new()
@@ -377,7 +515,7 @@ func _build_ui() -> void:
 	hb.add_child(btn_speed)
 
 	toast_box = VBoxContainer.new()
-	toast_box.position = Vector2(10, 58)
+	toast_box.position = Vector2(10, 84)
 	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(toast_box)
 
@@ -471,6 +609,19 @@ func _open_panel(title: String, kind: String = "") -> VBoxContainer:
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(t)
 	hb.add_child(_btn("X", _close_panel, 56))
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 6)
+	vb.add_child(nav)
+	var cur: String = "villagers" if panel_kind == "villager" else panel_kind
+	var navdefs := [["Чат", "chat", _show_chat], ["Жители", "villagers", _show_villagers],
+		["Строить", "build", _show_build], ["Склад", "inventory", _show_inventory]]
+	for nd in navdefs:
+		var nb := _btn(str(nd[0]), nd[2], 0.0)
+		nb.custom_minimum_size.y = 36
+		nb.add_theme_font_size_override("font_size", 16)
+		nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nb.disabled = (cur == str(nd[1]))
+		nav.add_child(nb)
 	var sc := ScrollContainer.new()
 	sc.scroll_deadzone = 100000
 	pscroll = sc
@@ -490,30 +641,64 @@ func _show_chat() -> void:
 	_build_chat()
 
 
+func _rich(bb: String, size: int = 17) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.scroll_active = false
+	r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.add_theme_font_size_override("normal_font_size", size)
+	r.add_theme_font_size_override("bold_font_size", size)
+	r.text = bb
+	return r
+
+
+func _bb(t: String) -> String:
+	return t.replace("[", "[lb]")
+
+
 func _build_chat() -> void:
-	var box := _open_panel("Чат посёлка (сообщения стираются через 2 минуты)", "chat")
+	var box := _open_panel("Чат посёлка", "chat")
 	world.chat_unread = 0
+	world.hint_unread = 0
 	chat_ver_shown = world.chat_ver
+	var note := Label.new()
+	note.text = "Обычные сообщения стираются через 2 минуты, важные подсказки живут дольше."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_size_override("font_size", 13)
+	note.modulate = Color(0.7, 0.7, 0.72)
+	box.add_child(note)
 	if world.chat_log.is_empty():
 		var e := Label.new()
 		e.text = "Пока тихо. Жители разговаривают, когда отдыхают рядом."
-		e.autowrap_mode = TextServer.AUTOWRAP_WORD
+		e.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(e)
 	var i := world.chat_log.size() - 1
 	while i >= 0:
 		var m: Dictionary = world.chat_log[i]
-		var h: float = float(m.h)
-		var l := Label.new()
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD
-		l.add_theme_font_size_override("font_size", 17)
-		var who: String = str(m.w)
-		if who == "":
-			l.text = "День %d, %02d:%02d · %s" % [int(m.d), int(h), int((h - int(h)) * 60.0), str(m.t)]
-			l.modulate = Color(0.85, 0.8, 0.55)
-		else:
-			l.text = "День %d, %02d:%02d · %s: %s" % [int(m.d), int(h), int((h - int(h)) * 60.0), who, str(m.t)]
-		box.add_child(l)
 		i -= 1
+		var h: float = float(m.h)
+		var stamp := "День %d, %02d:%02d" % [int(m.d), int(h), int((h - int(h)) * 60.0)]
+		var kind := str(m.get("k", ""))
+		var who: String = str(m.w)
+		if kind == "hint":
+			var pc := PanelContainer.new()
+			pc.add_theme_stylebox_override("panel", _hint_style())
+			var vb := VBoxContainer.new()
+			pc.add_child(vb)
+			var t1 := Label.new()
+			t1.text = "ВАЖНО · " + stamp
+			t1.add_theme_font_size_override("font_size", 14)
+			t1.add_theme_color_override("font_color", Color(1.0, 0.6, 0.25))
+			vb.add_child(t1)
+			vb.add_child(_hint_label(str(m.t), 19))
+			box.add_child(pc)
+		elif who == "":
+			box.add_child(_rich("[color=#8a8f9a]%s[/color]  [color=#e6d27a]%s[/color]" % [stamp, _bb(str(m.t))]))
+		else:
+			box.add_child(_rich("[color=#8a8f9a]%s[/color]  [b][color=#9fd3ff]%s[/color][/b]: %s" % [stamp, _bb(who), _bb(str(m.t))]))
 
 
 func _show_menu() -> void:
@@ -577,6 +762,7 @@ func _show_build() -> void:
 		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
 		lb.add_theme_font_size_override("font_size", 15)
+		var miss_txt := ""
 		var tt := "%s\n%s\n%d с" % [info.name, _cost_text(info.cost), int(info.time)]
 		if need > world.hall_level():
 			tt += " · Ратуша ур. %d" % need
@@ -585,7 +771,7 @@ func _show_build() -> void:
 		elif can_buy:
 			tt += " · МОЖНО СТРОИТЬ"
 		else:
-			tt += "\nНе хватает: " + _missing_text(info.cost)
+			miss_txt = "Не хватает: " + _missing_text(info.cost)
 		lb.text = tt
 		if can_buy:
 			lb.add_theme_color_override("font_color", Color(0.75, 1.0, 0.7))
@@ -595,7 +781,22 @@ func _show_build() -> void:
 			lb.add_theme_color_override("font_color", Color(0.7, 0.66, 0.62))
 			th.modulate = Color(0.55, 0.55, 0.58)
 			card_b.modulate = Color(0.8, 0.78, 0.78)
-		hb.add_child(lb)
+		var vbx := VBoxContainer.new()
+		vbx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vbx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vbx.alignment = BoxContainer.ALIGNMENT_CENTER
+		vbx.add_child(lb)
+		if miss_txt != "":
+			var lm := Label.new()
+			lm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			lm.text = miss_txt
+			lm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			lm.add_theme_font_size_override("font_size", 15)
+			lm.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3))
+			lm.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+			lm.add_theme_constant_override("outline_size", 3)
+			vbx.add_child(lm)
+		hb.add_child(vbx)
 		grid.add_child(card_b)
 
 
@@ -814,32 +1015,69 @@ func _show_inventory(tab: int = 0) -> void:
 	cr.name = "Крафт"
 	tc.add_child(cr)
 	if not world.craft_queue.is_empty():
-		var ql := Label.new()
-		var qn: Array = []
+		var counts := {}
+		var order: Array = []
 		for q in world.craft_queue:
-			qn.append(str(q.name))
-		ql.text = "В работе: %s (осталось %d с)" % [", ".join(qn), int(world.craft_queue[0].left)]
+			var qn: String = str(q.name)
+			if not counts.has(qn):
+				counts[qn] = 0
+				order.append(qn)
+			counts[qn] = int(counts[qn]) + 1
+		var parts: Array = []
+		for nm in order:
+			parts.append("%s ×%d" % [str(nm), int(counts[nm])])
+		var ql := Label.new()
+		ql.text = "В работе: %s\nСейчас: %s, осталось %d с" % [", ".join(parts), str(world.craft_queue[0].name), int(world.craft_queue[0].left)]
+		ql.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ql.add_theme_font_size_override("font_size", 16)
+		ql.add_theme_color_override("font_color", Color(0.95, 0.85, 0.5))
 		cr.add_child(ql)
 	for r in G.RECIPES:
-		var row2 := HBoxContainer.new()
-		var tx := Label.new()
-		var need: Array = []
+		var can := 999999
+		var need_bb: Array = []
 		for k in r["in"]:
-			need.append("%s %d" % [G.RES_NAME[k], int(r["in"][k])])
-		tx.text = "%s  (%s)  · %s" % [r.name, ", ".join(need), G.STATION_NAME[r.st]]
-		tx.autowrap_mode = TextServer.AUTOWRAP_WORD
-		tx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tx.add_theme_font_size_override("font_size", 17)
-		row2.add_child(tx)
-		row2.add_child(_btn("Создать", _craft.bind(str(r.id)), 120))
+			var need_n: int = int(r["in"][k])
+			var have: int = world.get_stock(str(k))
+			can = mini(can, int(have / float(need_n)))
+			var nm2: String = str(G.RES_NAME[k])
+			if have >= need_n:
+				need_bb.append("%s %d/%d" % [nm2, have, need_n])
+			else:
+				need_bb.append("[color=#ff5a4a]%s %d/%d[/color]" % [nm2, have, need_n])
+		var has_st: bool = world.has_station(str(r.st))
+		var outs: Array = []
+		for k in r["out"]:
+			outs.append("%s %d" % [str(G.RES_NAME.get(k, k)), int(r["out"][k])])
+		var can_txt := "[color=#7be07b]можно сделать: %d[/color]" % can
+		if can <= 0:
+			can_txt = "[color=#ff5a4a]не хватает ресурсов[/color]"
+		var st_txt := "[color=#9aa0aa]%s[/color]" % str(G.STATION_NAME[r.st])
+		if not has_st:
+			st_txt = "[color=#ff5a4a]нужна постройка: %s[/color]" % str(G.STATION_NAME[r.st])
+		var row2 := HBoxContainer.new()
+		row2.add_theme_constant_override("separation", 8)
+		var info_l := _rich("[b]%s[/b] → %s · %s\nНужно (есть/надо): %s\n%s" % [str(r.name), ", ".join(outs), can_txt, ", ".join(need_bb), st_txt], 16)
+		row2.add_child(info_l)
+		var bcol := VBoxContainer.new()
+		var b1 := _btn("Создать", _craft.bind(str(r.id), 1), 110)
+		b1.disabled = can <= 0 or not has_st
+		bcol.add_child(b1)
+		if can >= 2 and has_st:
+			var nn: int = mini(can, 5)
+			bcol.add_child(_btn("×%d" % nn, _craft.bind(str(r.id), nn), 110))
+		row2.add_child(bcol)
 		cr.add_child(row2)
+		var sep := HSeparator.new()
+		cr.add_child(sep)
 	tc.current_tab = tab
 
 
-func _craft(rid: String) -> void:
-	var err := world.start_craft(rid)
-	if err != "":
-		_toast(err)
+func _craft(rid: String, n: int = 1) -> void:
+	for i in n:
+		var err := world.start_craft(rid)
+		if err != "":
+			_toast(err)
+			break
 	_show_inventory(1)
 
 
@@ -1027,6 +1265,14 @@ func _process(delta: float) -> void:
 		_refresh_detail()
 	if panel_kind == "chat" and chat_ver_shown != world.chat_ver:
 		_build_chat()
+	glove_t = maxf(0.0, glove_t - delta)
+	if glove != null:
+		var show_g: bool = world.hint_unread > 0 and glove_t > 0.0 and panel_kind != "chat"
+		glove.visible = show_g
+		if show_g:
+			var bob := sin(float(Time.get_ticks_msec()) * 0.008) * 7.0
+			var gr := btn_chat.get_global_rect()
+			glove.position = Vector2(gr.position.x + gr.size.x * 0.5 - 20.0, gr.end.y + 2.0 + bob)
 	autosave_t -= delta
 	if autosave_t <= 0.0:
 		autosave_t = 60.0

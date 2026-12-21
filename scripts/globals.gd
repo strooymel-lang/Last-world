@@ -31,6 +31,7 @@ const FOOD_VAL := {"bread": 38.0, "meat": 30.0, "fish": 24.0, "grain": 14.0, "be
 const FOOD_ORDER := ["bread", "meat", "fish", "grain", "berries", "mushrooms"]
 
 const PROF_ORDER := ["builder", "hunter", "farmer", "miner", "fisher", "explorer", "gatherer", "guard", "swordsman", "spearman", "archer", "none"]
+const WANT_TOOLS_ALL := {"miner": ["axe", "pickaxe"], "hunter": ["spear"], "guard": ["spear"]}
 const PROF_NAME := {
 	"builder": "Строитель", "hunter": "Охотник", "farmer": "Фермер", "miner": "Добытчик", "fisher": "Рыбак",
 	"explorer": "Исследователь", "gatherer": "Собиратель", "guard": "Стражник", "swordsman": "Мечник", "spearman": "Копейщик", "archer": "Лучник", "none": "Без работы",
@@ -64,8 +65,8 @@ func prof_sprite(p: String) -> String:
 
 # Объекты мира. amt — запас ресурса, time — секунд на один цикл добычи
 const OBJ := {
-	"tree": {"name": "Дерево", "res": "wood", "time": 4.5, "yield": 2, "solid": true, "amt": 6},
-	"dead": {"name": "Сухое дерево", "res": "wood", "time": 3.0, "yield": 2, "solid": true, "amt": 3},
+	"tree": {"name": "Дерево", "res": "wood", "time": 4.5, "yield": 2, "solid": false, "amt": 6},
+	"dead": {"name": "Сухое дерево", "res": "wood", "time": 3.0, "yield": 2, "solid": false, "amt": 3},
 	"rock": {"name": "Камень", "res": "stone", "time": 5.5, "yield": 2, "solid": true, "amt": 8},
 	"iron": {"name": "Железная руда", "res": "iron", "time": 7.0, "yield": 1, "solid": true, "amt": 6},
 	"coal": {"name": "Уголь", "res": "coal", "time": 6.0, "yield": 1, "solid": true, "amt": 6},

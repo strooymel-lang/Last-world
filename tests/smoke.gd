@@ -394,5 +394,42 @@ func _ready() -> void:
 	check("лучник сохраняется и загружается", okw and found_archer)
 	wv.prof = "builder"
 
+	print("PHASE этап A (подсказки, баннеры, вода, ресурсы)")
+	var wa := World.new()
+	add_child(wa)
+	wa.new_world(555)
+	var first_hint: bool = wa.hint("smoke_k", "проверка подсказки", 60.0)
+	var second_hint: bool = wa.hint("smoke_k", "проверка подсказки", 60.0)
+	check("подсказка: второй раз подряд не дублируется", first_hint and not second_hint)
+	var last_msg: Dictionary = wa.chat_log[wa.chat_log.size() - 1]
+	check("подсказка попадает в чат с пометкой hint", str(last_msg.get("k", "")) == "hint" and wa.hint_unread >= 1)
+	wa.speed = 3.0
+	check("стройка не ускоряется от x3 (real_dt)", absf(wa.real_dt(3.0) - 1.0) < 0.0001, "%.3f" % wa.real_dt(3.0))
+	wa.speed = 1.0
+	var kinds_got: Array = []
+	wa.banner.connect(func(_t, k): kinds_got.append(str(k)))
+	wa.raid_cd = 0.0
+	wa._raid_tick(0.1)
+	if wa.raid_on:
+		check("начало волны: красный баннер сверху", kinds_got.has("danger"), str(kinds_got))
+		for an0 in wa.animals:
+			if an0.alive and an0.raider:
+				an0.alive = false
+		wa._raid_tick(0.1)
+		check("конец волны: баннер победы и волна выключена", kinds_got.has("win") and not wa.raid_on, str(kinds_got))
+	else:
+		print("INFO  волна не началась (нет пути для зверей), баннеры не проверены")
+	var deep_c := Vector2i(-1, -1)
+	for yy in range(0, World.H):
+		for xx in range(0, World.W):
+			if wa.tiles[yy * World.W + xx] == g.T_DEEP and deep_c.x < 0:
+				deep_c = Vector2i(xx, yy)
+	if deep_c.x >= 0:
+		var dp: Vector2 = wa.center_of(deep_c)
+		check("глубокая вода определяется, рядом есть берег", wa.in_water_px(dp) and wa.in_deep_px(dp) and wa.nearest_land_px(dp) != null)
+	else:
+		print("INFO  на карте нет глубокой воды")
+	check("спрайты: перчатка, фанфары победы, сигнал дома, заборы", ResourceLoader.exists("res://assets/u_glove.png") and ResourceLoader.exists("res://assets/s_victory.wav") and ResourceLoader.exists("res://assets/s_done.wav") and ResourceLoader.exists("res://assets/b_wall_m5_2.png"))
+
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

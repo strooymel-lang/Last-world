@@ -50,6 +50,7 @@ var rhome := Vector2.ZERO
 var rpath := PackedVector2Array()
 var rpath_i := 0
 var rpath_t := 0.0
+var swim := 100.0
 
 
 func setup(k: String, p: Vector2, world) -> void:
@@ -102,6 +103,8 @@ func tick(dt: float) -> void:
 	moving = false
 	var spd: float = float(st.speed)
 	stam = minf(100.0, stam + dt * 12.0)
+	if _swim_tick(spd, dt):
+		return
 	if raider:
 		_raid_ai(st, spd, dt)
 		return
@@ -124,7 +127,9 @@ func tick(dt: float) -> void:
 	elif hostile() and hp <= maxhp * 0.35:
 		var vv = w.nearest_villager(pos, 110.0)
 		if vv != null:
-			_step((pos - vv.pos).normalized(), spd, dt)
+			var run_k := 0.8 if stam > 0.0 else 0.45
+			stam = maxf(-20.0, stam - dt * 14.0)
+			_step((pos - vv.pos).normalized(), spd * run_k, dt)
 			frame += dt * 9.0
 			state = "flee"
 			return
@@ -186,6 +191,8 @@ func tick(dt: float) -> void:
 	if timer <= 0.0:
 		if randf() < 0.55:
 			target = home + Vector2(randf_range(-90, 90), randf_range(-90, 90))
+			if w.in_water_px(target):
+				target = pos
 			timer = randf_range(2.0, 5.0)
 		else:
 			target = pos
@@ -197,6 +204,30 @@ func tick(dt: float) -> void:
 		state = "wander"
 	else:
 		state = "rest"
+
+
+func _swim_tick(spd: float, dt: float) -> bool:
+	# шкала дыхания: глубина съедает её, на суше она восстанавливается. Устав, зверь плывёт к берегу.
+	var deep: bool = w.in_deep_px(pos)
+	if deep:
+		swim = maxf(0.0, swim - 6.0 * dt)
+	elif w.in_water_px(pos):
+		swim = maxf(0.0, swim - 0.7 * dt)
+	else:
+		swim = minf(100.0, swim + 14.0 * dt)
+	if swim <= 0.0 and deep:
+		hp -= 5.0 * dt
+		if hp <= 0.0:
+			alive = false
+			return true
+	if w.in_water_px(pos) and swim < 35.0:
+		var land = w.nearest_land_px(pos)
+		if land != null:
+			_step((land - pos).normalized(), spd * 0.9, dt)
+			frame += dt * 7.0
+			state = "flee"
+			return true
+	return false
 
 
 func _raid_walk(dest: Vector2, speed: float, dt: float) -> void:
@@ -290,6 +321,10 @@ func _find_threat(r: float) -> Variant:
 func _step(dirv: Vector2, speed: float, dt: float) -> void:
 	if dirv.length() < 0.01:
 		return
+	if w.in_deep_px(pos):
+		speed *= 0.55
+	elif w.is_shallow_px(pos):
+		speed *= 0.8
 	var np := pos + dirv * speed * dt
 	if w.walkable_px(np):
 		pos = np

@@ -4,6 +4,8 @@ extends Node2D
 
 signal message(text: String)
 signal game_over
+signal hint_posted(text: String)
+signal banner(text: String, kind: String)
 
 const T := 32
 const TL_SAND := 2
@@ -22,6 +24,7 @@ const OBJ_SPR := {
 	"cave": ["o_cave", 48, 40, 1],
 }
 const TARGET := {"wood": 80, "stone": 50, "iron": 25, "coal": 20, "berries": 40, "mushrooms": 25}
+const MAX_ACTIVE_LIGHTS := 9
 const LIGHT_SCALE := {"campfire": 3.4, "tower": 2.6, "house": 1.7, "workshop": 2.0, "barracks": 2.0}
 const WEATHER_NAME := {"clear": "Ясно", "cloudy": "Облачно", "rain": "Дождь", "storm": "Гроза", "snow": "Снег"}
 const SEASON_NAME := ["Весна", "Лето", "Осень", "Зима"]
@@ -75,6 +78,9 @@ var raid_cd := 330.0
 var raid_on := false
 var raid_t := 0.0
 var raid_wave := 0
+var hint_cd := {}
+var hint_unread := 0
+var hint_scan_t := 3.0
 var assign_t := 2.0
 var dead_count := 0
 var rng := RandomNumberGenerator.new()
@@ -155,6 +161,73 @@ const CHAT_LIFE_MS := 120000
 const QUARRELS := [["Ты опять ничего не делаешь!", "А ты сам-то много наработал?"], ["Это мой инструмент!", "Не жадничай, он общий"],
 	["Опять болтаешь, а работа стоит!", "Отстань, я устал"], ["Ты занял моё место у костра!", "Тут всем хватит"],
 	["Кто съел мои ягоды?!", "Не я, честное слово"]]
+
+
+func hint(key: String, text: String, cd: float = 90.0) -> bool:
+	# важная подсказка: отдельный стиль в чате, крупный текст на экране и перчатка у кнопки чата
+	if time_s < float(hint_cd.get(key, 0.0)):
+		return false
+	hint_cd[key] = time_s + cd
+	chat_ver += 1
+	chat_log.append({"d": day_num(), "h": hour(), "w": "", "t": text, "ms": Time.get_ticks_msec(), "k": "hint"})
+	if chat_log.size() > 80:
+		chat_log.pop_front()
+	chat_unread += 1
+	hint_unread += 1
+	hint_posted.emit(text)
+	G.sfx("hint")
+	return true
+
+
+func log_say(v, text: String) -> void:
+	# реплики над головой жителей тоже попадают в чат (одинаковые подряд не повторяются)
+	if str(v.get("last_say")) == text and time_s - float(v.get("last_say_t")) < 20.0:
+		return
+	v.last_say = text
+	v.last_say_t = time_s
+	add_chat(v.vname, text)
+
+
+func _hint_scan(dt: float) -> void:
+	hint_scan_t -= dt
+	if hint_scan_t > 0.0:
+		return
+	hint_scan_t = 4.0
+	for v in villagers:
+		if not v.alive:
+			continue
+		var nm: String = v.vname
+		if v.hunger < 28.0:
+			if food_total() < 6:
+				if hint("food_" + str(v.id), "СРОЧНО НУЖНА ЕДА! %s голодает, а на складе пусто. Постройте ферму, отправьте охотников и собирателей, испеките хлеб на костре." % nm, 100.0):
+					return
+			elif hint("hungry_" + str(v.id), "%s очень голоден. Еда на складе есть: пусть сходит поесть (или приготовьте хлеб на костре)." % nm, 140.0):
+				return
+		if v.hp < Villager.MAXHP * 0.45:
+			var cure := ""
+			if get_stock("medicine") <= 0:
+				cure = " Срочно нужно ЛЕКАРСТВО: Склад → Крафт → Лекарство (ягоды и грибы, костёр) и еда."
+			else:
+				cure = " На складе есть лекарство, пусть отдохнёт дома и поест."
+			if hint("hurt_" + str(v.id), "%s тяжело ранен!%s" % [nm, cure], 120.0):
+				return
+		if G.WANT_TOOLS_ALL.has(str(v.prof)):
+			for tl in G.WANT_TOOLS_ALL[str(v.prof)]:
+				if not v.tools.has(tl):
+					var how := "Склад → Крафт → %s." % str(G.RES_NAME.get(tl, tl))
+					if not has_station("workshop"):
+						how = "Постройте мастерскую, затем создайте в Крафте: %s." % str(G.RES_NAME.get(tl, tl))
+					if hint("tool_%s_%s" % [str(v.prof), tl], "%s (%s) нужен инструмент: %s. %s Без него работа идёт медленнее." % [nm, str(G.PROF_NAME[v.prof]), str(G.RES_NAME.get(tl, tl)), how], 180.0):
+						return
+		if v.energy < 15.0 and int(v.home) == 0:
+			if hint("sleep_" + str(v.id), "%s вымотан и спит на земле. Постройте дом: в нём сон лечит и согревает." % nm, 150.0):
+				return
+		if v.warmth < 25.0:
+			if hint("cold_" + str(v.id), "%s замерзает! Нужен костёр рядом и дрова. Постройте дом." % nm, 120.0):
+				return
+		if v.thirst < 18.0:
+			if hint("thirst_" + str(v.id), "%s хочет пить. Постройте колодец или стройте рядом с водой." % nm, 120.0):
+				return
 
 
 func add_chat(who: String, text: String) -> void:
@@ -244,10 +317,10 @@ func start_chat(v, o) -> void:
 		var l2: Array = _topic_lines(o)
 		a_line = str(l1[rng.randi() % l1.size()])
 		b_line = str(l2[rng.randi() % l2.size()])
-	v.bubble(a_line, 4.0)
-	o.bubble(b_line, 4.0)
-	add_chat(v.vname, a_line)
-	add_chat(o.vname, b_line)
+	v.bubble(a_line, 4.0, false)
+	o.bubble(b_line, 4.0, false)
+	add_chat(v.vname + " → " + o.vname, a_line)
+	add_chat(o.vname + " → " + v.vname, b_line)
 	v.set_emote("angry" if quarrel else "talk", 3.5)
 	o.set_emote("angry" if quarrel else "talk", 3.5)
 	_voice(v, quarrel, a_line)
@@ -270,6 +343,11 @@ func sfx_at(p: Vector2, name: String, pitch: float = 0.0) -> void:
 	var d := camera.get_screen_center_position().distance_to(p)
 	if d < 900.0:
 		G.sfx(name, clampf(1.0 - d / 1000.0, 0.15, 1.0), pitch)
+
+
+func real_dt(dt: float) -> float:
+	# стройка и улучшения идут по обычным секундам, даже если игра ускорена
+	return dt / maxf(1.0, speed)
 
 
 func get_stock(r: String) -> int:
@@ -353,6 +431,47 @@ func _set_blocked(c: Vector2i, on: bool) -> void:
 
 
 # =================================================================== пути
+func _cell_weight(i: int) -> float:
+	if tiles[i] == G.T_DEEP:
+		return 8.0
+	if tiles[i] == G.T_SHALLOW:
+		return 2.0
+	var o = objs[i]
+	if o != null and (o.t == "tree" or o.t == "dead"):
+		return 2.5
+	return 1.0
+
+
+func in_water_px(p: Vector2) -> bool:
+	var c := cell_of(p)
+	return in_map(c) and tiles[c.y * W + c.x] <= G.T_SHALLOW
+
+
+func in_deep_px(p: Vector2) -> bool:
+	var c := cell_of(p)
+	return in_map(c) and tiles[c.y * W + c.x] == G.T_DEEP
+
+
+func nearest_land_px(p: Vector2) -> Variant:
+	var c := cell_of(p)
+	for r in range(1, 16):
+		var best = null
+		var bd := 1e9
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var n := c + Vector2i(dx, dy)
+				if in_map(n) and tiles[n.y * W + n.x] > G.T_SHALLOW and solid[n.y * W + n.x] == 0 and bgrid[n.y * W + n.x] == 0:
+					var d := float(dx * dx + dy * dy)
+					if d < bd:
+						bd = d
+						best = n
+		if best != null:
+			return center_of(best)
+	return null
+
+
 func _free_neighbor(c: Vector2i) -> Variant:
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
@@ -373,6 +492,12 @@ func _astar_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 		out.append(center_of(f))
 	var p = astar.get_id_path(f, to)
 	if p.is_empty():
+		return PackedVector2Array()
+	var deep_n := 0
+	for pc in p:
+		if tiles[pc.y * W + pc.x] == G.T_DEEP:
+			deep_n += 1
+	if deep_n > 14:
 		return PackedVector2Array()
 	for k in range(1, p.size()):
 		out.append(center_of(p[k]))
@@ -771,9 +896,6 @@ func spawn_animal(kind: String, p: Vector2) -> Animal:
 
 
 func _finish_setup() -> void:
-	for i in W * H:
-		if tiles[i] == G.T_DEEP:
-			solid[i] = 1
 	poi.clear()
 	for o in objs:
 		if o != null and (o.t == "ruin" or o.t == "cave"):
@@ -789,8 +911,10 @@ func _finish_setup() -> void:
 		var c := Vector2i(i % W, i / W)
 		if solid[i] == 1:
 			astar.set_point_solid(c, true)
-		elif tiles[i] == G.T_SHALLOW:
-			astar.set_point_weight_scale(c, 2.0)
+		else:
+			var wgt := _cell_weight(i)
+			if wgt != 1.0:
+				astar.set_point_weight_scale(c, wgt)
 	astar_ready = true
 	bank_cells.clear()
 	for y in range(2, H - 2):
@@ -891,8 +1015,10 @@ func remove_obj(c: Vector2i) -> void:
 	objs[i] = null
 	if o != null and (o.t == "ruin" or o.t == "cave"):
 		poi.erase(o)
-	if bgrid[i] == 0 and tiles[i] != G.T_DEEP:
+	if bgrid[i] == 0:
 		_set_blocked(c, false)
+		if astar_ready:
+			astar.set_point_weight_scale(c, _cell_weight(i))
 	claimed.erase(i)
 
 
@@ -1291,7 +1417,7 @@ func finish_building(b: Dictionary) -> void:
 	_make_light(b)
 	assign_homes()
 	msg("Построено: " + str(G.BUILD[b.type].name))
-	sfx_at(center_of(Vector2i(b.x, b.y)), "build")
+	sfx_at(center_of(Vector2i(b.x, b.y)), "done")
 
 
 func refund_fraction(b: Dictionary) -> float:
@@ -1376,9 +1502,32 @@ func nearest_storage(pos: Vector2) -> Variant:
 	return nearest_building_of(pos, ["campfire", "storage"])
 
 
+func campfire_lit(b: Dictionary) -> bool:
+	return float(b.get("fuel", 100.0)) > 0.0
+
+
+func fire_needing(v) -> Variant:
+	if get_stock("wood") < 2:
+		return null
+	var best = null
+	var bd := 1e9
+	for b in buildings.values():
+		if b.done and b.type == "campfire" and float(b.get("fuel", 100.0)) < 35.0:
+			if int(b.get("ftend", 0)) != 0 and int(b.ftend) != int(v.id) and time_s - float(b.get("fstamp", 0.0)) < 25.0:
+				continue
+			var d: float = v.pos.distance_to(Vector2((int(b.x) + 0.5) * T, (int(b.y) + 0.5) * T))
+			if d < bd:
+				bd = d
+				best = b
+	if best != null:
+		best.ftend = int(v.id)
+		best.fstamp = time_s
+	return best
+
+
 func near_fire(pos: Vector2) -> bool:
 	for b in buildings.values():
-		if b.done and (b.type == "campfire" or b.type == "workshop"):
+		if b.done and ((b.type == "campfire" and campfire_lit(b)) or b.type == "workshop"):
 			var c := Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy) * 0.5) * T)
 			if pos.distance_squared_to(c) < 160.0 * 160.0:
 				return true
@@ -1510,7 +1659,7 @@ func find_explore(pos: Vector2, vid: int) -> Variant:
 		if c.x < 3 or c.y < 3 or c.x >= W - 3 or c.y >= H - 3:
 			continue
 		var i2 := c.y * W + c.x
-		if revealed[i2] == 1 or solid[i2] == 1 or not _near_revealed(c, 3):
+		if revealed[i2] == 1 or solid[i2] == 1 or tiles[i2] <= G.T_SHALLOW or not _near_revealed(c, 3):
 			continue
 		var d2 := Vector2(c - pc).length()
 		if d2 < bd:
@@ -1632,7 +1781,7 @@ func _purge_chat(delta: float) -> void:
 	chat_purge_t = 3.0
 	var now := Time.get_ticks_msec()
 	var before := chat_log.size()
-	chat_log = chat_log.filter(func(m): return now - int(m.ms) < CHAT_LIFE_MS)
+	chat_log = chat_log.filter(func(m): return now - int(m.ms) < int(CHAT_LIFE_MS * (3.0 if str(m.get("k", "")) == "hint" else 1.0)))
 	if chat_log.size() != before:
 		chat_ver += 1
 		chat_unread = mini(chat_unread, chat_log.size())
@@ -1677,11 +1826,24 @@ func _sim(dt: float) -> void:
 					has_builder = true
 					break
 			if has_builder:
-				hb.up = float(hb.up) - dt
+				hb.up = float(hb.up) - real_dt(dt)
 				if float(hb.up) <= 0.0:
 					hb.up = 0.0
 					hb.lvl = int(hb.lvl) + 1
 					msg("Ратуша достигла уровня %d! Открыты новые здания." % int(hb.lvl))
+	# костры прогорают; жители сами подбрасывают дрова и разжигают
+	for cb in buildings.values():
+		if cb.done and cb.type == "campfire":
+			var fr := 100.0 / G.DAY_LEN
+			if weather == "rain" or weather == "storm":
+				fr *= 2.6
+			elif weather == "snow":
+				fr *= 1.4
+			var was: bool = float(cb.get("fuel", 100.0)) > 0.0
+			cb.fuel = maxf(0.0, float(cb.get("fuel", 100.0)) - fr * dt)
+			if was and float(cb.fuel) <= 0.0:
+				msg("Костёр погас. Нужны дрова: жители разожгут его сами.")
+				hint("fire_out", "Костёр погас! Без огня холодно и темно. Жители разожгут его сами, если на складе есть дрова (2 шт.).", 200.0)
 	# башни
 	for b in buildings.values():
 		if b.done and b.type == "tower":
@@ -1724,6 +1886,7 @@ func _sim(dt: float) -> void:
 		assign_homes()
 	_events(dt)
 	_raid_tick(dt)
+	_hint_scan(dt)
 	respawn_t -= dt
 	if respawn_t <= 0.0:
 		respawn_t = 70.0
@@ -1830,8 +1993,10 @@ func _raid_tick(dt: float) -> void:
 		if raiders_alive() == 0:
 			raid_on = false
 			raid_cd = randf_range(G.DAY_LEN * 0.9, G.DAY_LEN * 1.4)
-			msg("Волна отбита! Звери побеждены.")
-			G.sfx("coin")
+			msg("ПОБЕДА! Волна отбита, звери побеждены.")
+			banner.emit("ПОБЕДА! ВОЛНА ОТБИТА", "win")
+			G.sfx("victory")
+			_raid_cleanup(true)
 		elif raid_t > 220.0:
 			for a in animals:
 				if a.alive and a.raider:
@@ -1843,6 +2008,8 @@ func _raid_tick(dt: float) -> void:
 			raid_on = false
 			raid_cd = randf_range(G.DAY_LEN * 0.9, G.DAY_LEN * 1.4)
 			msg("Уцелевшие звери отступили.")
+			banner.emit("Звери отступили", "win")
+			_raid_cleanup(false)
 		return
 	if villagers.is_empty():
 		return
@@ -1862,11 +2029,16 @@ func _start_raid() -> void:
 	var ctr := settlement_center()
 	var cc := cell_of(ctr)
 	var pick := Vector2i(-1, -1)
-	for k in 80:
+	var tgt := cc
+	for v0 in villagers:
+		tgt = cell_of(v0.pos)
+		break
+	for k in 120:
 		var ang := randf() * TAU
 		var r := randf_range(22.0, 34.0)
 		var c := Vector2i(cc.x + int(cos(ang) * r), cc.y + int(sin(ang) * r))
-		if _raid_cell_ok(c):
+		# звери должны иметь дорогу к посёлку (не остров за рекой)
+		if _raid_cell_ok(c) and not _astar_path(c, tgt).is_empty():
 			pick = c
 			break
 	if pick.x < 0:
@@ -1902,9 +2074,28 @@ func _start_raid() -> void:
 	elif dv.y < 0.0:
 		side = "с севера"
 	msg("ТРЕВОГА! Волна зверей %s: %d хищников. Жители бегут к домам!" % [side, n])
-	G.sfx("bell")
+	banner.emit("ВОЛНА ЗВЕРЕЙ! Идут %d хищника %s" % [n, side], "danger")
+	G.sfx("alarm")
 	for v in villagers:
 		v.raid_chk = 0.0
+
+
+func _raid_cleanup(win: bool) -> void:
+	# после конца волны жители сразу возвращаются к своим делам
+	var k := 0
+	for v in villagers:
+		var stop := false
+		if v.goal == "raid":
+			stop = true
+		elif v.state == "hunt":
+			stop = v.hunt_target == null or not v.hunt_target.alive or not v.hunt_target.hostile()
+		if stop:
+			v.interrupt()
+		v.raid_chk = 0.0
+		if win and v.state != "sleep" and k < 3:
+			v.bubble(["Отбились!", "Ура, победа!", "Дом цел!"][k % 3], 3.0)
+			v.set_emote("happy", 3.0)
+			k += 1
 
 
 func _events(dt: float) -> void:
@@ -2014,13 +2205,42 @@ func _update_visuals(delta: float) -> void:
 	if mod_node != null:
 		mod_node.color = col
 	night_f = clampf((0.85 - (col.r + col.g + col.b) / 3.0) / 0.45, 0.0, 1.0)
+	var cc2 := Vector2.ZERO
+	var vr := 1e9
+	if camera != null:
+		cc2 = camera.get_screen_center_position()
+		vr = (get_viewport_rect().size / camera.zoom).length() * 0.5 + 100.0
+	# Godot рисует не больше ~16 источников света на один объект (а мир - один объект),
+	# поэтому горят только ближайшие к камере; остальные плавно гаснут (костры важнее домов)
+	var cand: Array = []
+	for id0 in lights:
+		var l0: PointLight2D = lights[id0]
+		var b0 = buildings.get(id0)
+		var bonus := 0.0
+		var on0 := true
+		if b0 != null:
+			if b0.type == "campfire":
+				on0 = campfire_lit(b0)
+				bonus = 500.0
+			elif b0.type == "tower":
+				bonus = 150.0
+		if on0:
+			cand.append([l0.position.distance_to(cc2) - bonus, id0])
+	cand.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	var slot := {}
+	for k in mini(cand.size(), MAX_ACTIVE_LIGHTS):
+		slot[cand[k][1]] = true
 	for id in lights:
 		var l: PointLight2D = lights[id]
 		var b2 = buildings.get(id)
 		var base := 1.0
 		if b2 != null and b2.type == "house":
 			base = 0.7
-		l.energy = night_f * base * (0.9 + 0.1 * sin(anim_t * 9.0 + float(id)))
+		var lit := 1.0 if slot.has(id) else 0.0
+		var vis := clampf(1.0 - (l.position.distance_to(cc2) - vr) / 360.0, 0.0, 1.0)
+		var target := night_f * base * lit * vis * (0.9 + 0.1 * sin(anim_t * 9.0 + float(id)))
+		l.energy = lerpf(l.energy, target, minf(1.0, delta * 3.0))
+		l.visible = l.energy > 0.01 or target > 0.01
 
 
 # =================================================================== отрисовка
@@ -2230,7 +2450,16 @@ func _draw_villager(v: Villager) -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		draw_string(font, v.pos + Vector2(4, -14), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.9, 1))
 	else:
-		_spr(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos + Vector2(0, 3), v.dir == 3 and sc.y == 2, tint)
+		if in_water_px(v.pos):
+			_draw_swimmer(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos, v.dir == 3 and sc.y == 2, tint, float(v.swim), int(v.id), -34.0)
+		else:
+			_spr(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos + Vector2(0, 3), v.dir == 3 and sc.y == 2, tint)
+		if v.state == "work" and v.work_kind == "farm_plant":
+			var sdir := -1.0 if v.dir == 2 else 1.0
+			for k in 5:
+				var ph := fmod(anim_t * 1.8 + float(k) * 0.2, 1.0)
+				var sp := v.pos + Vector2(sdir * (5.0 + ph * 15.0), -13.0 + ph * 17.0 - sin(ph * PI) * 9.0)
+				draw_circle(sp, 1.3, Color(0.88, 0.72, 0.36, 1.0 - ph * 0.7))
 	if selected.get("kind", "") == "villager" and selected.ref == v:
 		draw_arc(v.pos + Vector2(0, -6), 12.0, 0.0, TAU, 18, Color(1, 0.9, 0.3), 2.0)
 		draw_string_outline(font, v.pos + Vector2(-24, -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
@@ -2289,13 +2518,33 @@ func _draw_emote(v: Villager) -> void:
 			draw_circle(c + Vector2(3.5, 0), 1.2, gr)
 
 
+func _draw_swimmer(tex: Texture2D, src: Rect2, pos: Vector2, flip: bool, tint: Color, meter: float, sid: int, bar_y: float) -> void:
+	# в воде видна только верхняя часть тела, вокруг расходятся круги; над головой шкала дыхания
+	var bob := sin(anim_t * 5.0 + float(sid)) * 1.2
+	var keep := src.size.y * 0.58
+	var csrc := Rect2(src.position, Vector2(src.size.x, keep))
+	_spr(tex, csrc, pos + Vector2(0, 3.0 - (src.size.y - keep) + bob), flip, tint * Color(0.82, 0.92, 1.0))
+	draw_set_transform(pos + Vector2(0, 2), 0.0, Vector2(1, 0.38))
+	for k in 2:
+		var ph := fmod(anim_t * 0.9 + float(k) * 0.5 + float(sid) * 0.13, 1.0)
+		draw_arc(Vector2.ZERO, 6.0 + ph * 10.0, 0.0, TAU, 20, Color(0.82, 0.93, 1.0, 0.75 * (1.0 - ph)), 1.6)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if meter < 99.0:
+		draw_rect(Rect2(pos + Vector2(-9, bar_y), Vector2(18, 3)), Color(0, 0, 0, 0.75))
+		var col := Color(0.35, 0.7, 1.0) if meter > 35.0 else Color(1.0, 0.45, 0.3)
+		draw_rect(Rect2(pos + Vector2(-9, bar_y), Vector2(18.0 * clampf(meter / 100.0, 0.0, 1.0), 3)), col)
+
+
 func _draw_animal(a: Animal) -> void:
 	var st: Dictionary = Animal.STATS[a.kind]
 	var fw: int = int(st.fw)
 	var fh: int = int(st.fh)
 	_shadow(a.pos + Vector2(0, 2), fw * 0.35)
 	var fr := int(a.frame) % 4 if a.moving else 0
-	_spr(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(0, 4), a.face == -1)
+	if in_water_px(a.pos):
+		_draw_swimmer(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(0, 1), a.face == -1, Color.WHITE, float(a.swim), int(a.get_instance_id() % 97), -fh - 6.0)
+	else:
+		_spr(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(0, 4), a.face == -1)
 	if a.hp < a.maxhp:
 		draw_rect(Rect2(a.pos + Vector2(-9, -fh - 2), Vector2(18, 2)), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(a.pos + Vector2(-9, -fh - 2), Vector2(18.0 * a.hp / a.maxhp, 2)), Color(0.85, 0.25, 0.2))
@@ -2361,10 +2610,15 @@ func _draw_building(b: Dictionary) -> void:
 	var done: bool = b.done
 	if done:
 		var fr := 0
-		if b.type == "campfire":
+		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
+		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * 8.0 + int(b.id)) % 3
-		_spr(tex, Rect2(fr * fw, 0, fw, fh), Vector2(bx, by), bflip)
-		if b.type == "campfire":
+		_spr(tex, Rect2(fr * fw, 0, fw, fh), Vector2(bx, by), bflip, Color.WHITE if cf_lit else Color(0.42, 0.4, 0.45))
+		if b.type == "campfire" and not cf_lit:
+			for k in 3:
+				var ph := fmod(anim_t * 0.25 + float(k) * 0.33 + float(int(b.id)) * 0.2, 1.0)
+				draw_circle(Vector2(bx + sin(ph * 6.0 + float(k)) * 4.0, by - 10.0 - ph * 26.0), 2.0 + ph * 3.0, Color(0.55, 0.55, 0.6, 0.35 * (1.0 - ph)))
+		if b.type == "campfire" and cf_lit:
 			var fbase := Vector2(bx, by - 12)
 			draw_circle(fbase, 26.0 + sin(anim_t * 7.0 + int(b.id)) * 2.0, Color(1.0, 0.6, 0.2, 0.07 + 0.2 * night_f * 0.3))
 			for k in 5:
@@ -2551,7 +2805,7 @@ func load_dict(d: Dictionary) -> bool:
 	for bd in d.b:
 		var b := {"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
-			"tender": 0, "users": 0, "cd": 0.0, "rot": int(bd.get("rot", 0)), "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false}
+			"tender": 0, "users": 0, "cd": 0.0, "rot": int(bd.get("rot", 0)), "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false, "fuel": float(bd.get("fuel", 100.0))}
 		buildings[b.id] = b
 		for fc in footprint_cells(b):
 			bgrid[fc.y * W + fc.x] = b.id
