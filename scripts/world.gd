@@ -185,8 +185,8 @@ func hint(key: String, text: String, cd: float = 90.0) -> bool:
 
 
 func log_say(v, text: String) -> void:
-	# реплики над головой жителей тоже попадают в чат (одинаковые подряд не повторяются)
-	if str(v.get("last_say")) == text and time_s - float(v.get("last_say_t")) < 20.0:
+	# Не засоряем чат одинаковыми репликами одного жителя.
+	if str(v.get("last_say")) == text and time_s - float(v.get("last_say_t")) < 90.0:
 		return
 	v.last_say = text
 	v.last_say_t = time_s
