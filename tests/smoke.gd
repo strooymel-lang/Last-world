@@ -1,5 +1,5 @@
-extends SceneTree
-# Автотест без экрана: godot --headless --path . --script res://tests/smoke.gd
+extends Node
+# Автотест без экрана: godot --headless --path . res://tests/smoke.tscn
 # Проверяет логику мира (заборы, фермы, уровни от ратуши, волны зверей, сохранение).
 # Рисование и сенсорный ввод он НЕ проверяет — это смотрит человек на телефоне.
 
@@ -45,10 +45,10 @@ func avg_dist(w) -> float:
 	return s / float(maxi(n, 1))
 
 
-func _initialize() -> void:
-	var g = root.get_node("/root/G")
+func _ready() -> void:
+	var g = get_node("/root/G")
 	var w := World.new()
-	root.add_child(w)
+	add_child(w)
 	w.new_world(777)
 	check("мир создан, жители и звери есть", w.villagers.size() > 0 and w.animals.size() > 0)
 
@@ -157,7 +157,7 @@ func _initialize() -> void:
 	var parsed = JSON.parse_string(txt)
 	check("сохранение превращается в JSON и читается", parsed is Dictionary)
 	var w2 := World.new()
-	root.add_child(w2)
+	add_child(w2)
 	var loaded: bool = parsed is Dictionary and w2.load_dict(parsed)
 	check("загрузка сохранения", loaded)
 	if loaded:
@@ -178,4 +178,4 @@ func _initialize() -> void:
 	check("волна не длится вечно", not w.raid_on)
 
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
-	quit(1 if fails > 0 else 0)
+	get_tree().quit(1 if fails > 0 else 0)
