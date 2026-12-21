@@ -45,6 +45,8 @@ var foe = null
 var prey_ref = null
 var threat_t := 0.0
 var threat = null
+var panic_t := 0.0
+var panic_source = null
 var raider := false
 var rhome := Vector2.ZERO
 var rpath := PackedVector2Array()
@@ -109,6 +111,14 @@ func tick(dt: float) -> void:
 	stam = minf(100.0, stam + dt * 12.0)
 	if _swim_tick(spd, dt):
 		return
+	# После первого контакта зверь коротко остаётся на месте в боевой фазе,
+	# затем мирные виды могут отступить. Это не даёт мгновенно убегать при сближении.
+	if panic_t > 0.0:
+		panic_t = maxf(0.0, panic_t - dt)
+		state = "chase"
+		frame += dt * 9.0
+		if panic_t > 0.0:
+			return
 	if raider:
 		_raid_ai(st, spd, dt)
 		return
@@ -147,6 +157,8 @@ func tick(dt: float) -> void:
 		if bool(st.get("tame", false)):
 			flee_r = 40.0
 		var tp = null
+		if panic_source != null and is_instance_valid(panic_source) and panic_source.alive:
+			tp = panic_source.pos
 		var v2 = w.nearest_villager(pos, flee_r)
 		if v2 != null and not (bool(st.get("retal", false)) and angry_t > 0.0):
 			tp = v2.pos
@@ -156,6 +168,12 @@ func tick(dt: float) -> void:
 		if tp == null and threat != null and threat.alive and threat.pos.distance_to(pos) < 75.0:
 			tp = threat.pos
 		if tp != null:
+			if panic_source != tp:
+				panic_source = tp
+				panic_t = 0.8
+				state = "chase"
+				frame += dt * 9.0
+				return
 			var away: Vector2 = pos - tp
 			var run := 1.5 if stam > 0.0 else 0.65
 			stam = maxf(-20.0, stam - dt * 22.0)
@@ -392,6 +410,8 @@ func hurt(dmg: float, by) -> void:
 		foe = by
 		angry_t = 10.0
 	elif not hostile():
+		panic_source = by
+		panic_t = 0.8
 		timer = 3.0
 
 
