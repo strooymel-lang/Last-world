@@ -2197,15 +2197,30 @@ func _start_raid() -> void:
 		raid_cd = 60.0
 		return
 	raid_wave += 1
-	var n := 3 + randi() % 2
+	# Малые отряды выпадают чаще, крупные волны остаются редким событием.
+	var roll := randf()
+	var n := 5
+	if roll < 0.52:
+		n = randi_range(5, 10)
+	elif roll < 0.82:
+		n = randi_range(11, 20)
+	elif roll < 0.94:
+		n = randi_range(21, 30)
+	elif roll < 0.985:
+		n = randi_range(31, 40)
+	else:
+		n = randi_range(41, 50)
 	var kinds: Array = []
+	var bears := 0
 	for i in n:
-		kinds.append("wolf")
-	if raid_wave >= 2 and randf() < 0.5:
-		kinds[0] = "boar"
-	if raid_wave >= 4:
-		kinds[0] = "bear" if randf() < 0.5 else "boar"
-		kinds[1] = "boar" if randf() < 0.4 else "wolf"
+		var kd := "wolf"
+		var species_roll := randf()
+		if raid_wave >= 2 and species_roll > 0.68:
+			kd = "boar"
+		if raid_wave >= 4 and species_roll > 0.94 and bears < maxi(1, int(n / 18)):
+			kd = "bear"
+			bears += 1
+		kinds.append(kd)
 	for kd in kinds:
 		var sc := pick
 		for k in 8:
