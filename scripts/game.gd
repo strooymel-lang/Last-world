@@ -611,17 +611,15 @@ func _build_chat() -> void:
 		e.text = "Пока тихо. Жители разговаривают, когда отдыхают рядом."
 		e.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(e)
-	var i := world.chat_log.size() - 1
-	while i >= 0:
-		var m: Dictionary = world.chat_log[i]
-		i -= 1
+	# Показываем историю в естественном порядке: от старых сообщений сверху к новым снизу.
+	for m in world.chat_log:
 		var h: float = float(m.h)
 		var stamp := "День %d, %02d:%02d" % [int(m.d), int(h), int((h - int(h)) * 60.0)]
 		var who: String = str(m.w)
 		if who == "":
-			box.add_child(_rich("[color=#8a8f9a]%s[/color]  [color=#e6d27a]%s[/color]" % [stamp, _bb(str(m.t))]))
+			box.add_child(_rich("[color=#8a8f9a]%s[/color]  [color=#e6d27a]%s[/color]" % [stamp, _bb(str(m.t))], 18))
 		else:
-			box.add_child(_rich("[color=#8a8f9a]%s[/color]  [b][color=#9fd3ff]%s[/color][/b]: %s" % [stamp, _bb(who), _bb(str(m.t))]))
+			box.add_child(_rich("[color=#8a8f9a]%s[/color]  [b][color=#9fd3ff]%s[/color][/b]: %s" % [stamp, _bb(who), _bb(str(m.t))], 18))
 
 
 func _show_hints() -> void:
@@ -645,7 +643,7 @@ func _build_hints() -> void:
 		i -= 1
 		var h: float = float(m.h)
 		var stamp := "День %d, %02d:%02d" % [int(m.d), int(h), int((h - int(h)) * 60.0)]
-		box.add_child(_rich("[color=#8a8f9a]%s[/color]  [color=#ffd98a]%s[/color]" % [stamp, _bb(str(m.t))], 16))
+		box.add_child(_rich("[color=#8a8f9a]%s[/color]  [color=#ffd98a]%s[/color]" % [stamp, _bb(str(m.t))], 19))
 		box.add_child(HSeparator.new())
 
 
