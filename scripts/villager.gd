@@ -684,8 +684,8 @@ func _wander() -> bool:
 	if chat_cd <= 0.0:
 		var o = w.idle_neighbor(self, 52.0)
 		if o != null:
-			chat_cd = 30.0
-			o.chat_cd = 30.0
+			chat_cd = 90.0
+			o.chat_cd = 90.0
 			w.start_chat(self, o)
 			add_skill(prof, 0.04)
 			o.add_skill(o.prof, 0.04)
