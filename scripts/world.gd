@@ -1767,7 +1767,7 @@ func _raid_tick(dt: float) -> void:
 		raid_t += dt
 		if raiders_alive() == 0:
 			raid_on = false
-			raid_cd = randf_range(DAY_LEN * 0.9, DAY_LEN * 1.4)
+			raid_cd = randf_range(G.DAY_LEN * 0.9, G.DAY_LEN * 1.4)
 			msg("Волна отбита! Звери побеждены.")
 			G.sfx("coin")
 		elif raid_t > 220.0:
@@ -1779,7 +1779,7 @@ func _raid_tick(dt: float) -> void:
 					a.target = a.rhome
 					a.timer = 0.0
 			raid_on = false
-			raid_cd = randf_range(DAY_LEN * 0.9, DAY_LEN * 1.4)
+			raid_cd = randf_range(G.DAY_LEN * 0.9, G.DAY_LEN * 1.4)
 			msg("Уцелевшие звери отступили.")
 		return
 	if villagers.is_empty():
