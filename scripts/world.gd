@@ -98,6 +98,15 @@ var font: Font
 
 func _ready() -> void:
 	font = ThemeDB.fallback_font
+	bubble_style = StyleBoxFlat.new()
+	bubble_style.bg_color = Color(0.075, 0.09, 0.12, 0.96)
+	bubble_style.border_color = Color(0.78, 0.66, 0.43, 0.95)
+	bubble_style.set_border_width_all(1)
+	bubble_style.set_corner_radius_all(6)
+	bubble_style.content_margin_left = 7.0
+	bubble_style.content_margin_right = 7.0
+	bubble_style.content_margin_top = 5.0
+	bubble_style.content_margin_bottom = 5.0
 	mod_node = CanvasModulate.new()
 	add_child(mod_node)
 	for n in G.TILE_TEX:
@@ -2554,13 +2563,44 @@ func _draw_villager(v: Villager) -> void:
 		draw_string(font, v.pos + Vector2(-24, -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1))
 	_draw_emote(v)
 	if v.say_t > 0.0 and v.say != "":
-		var sz := font.get_string_size(v.say, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
-		var bp := v.pos + Vector2(-sz.x * 0.5, -40)
-		draw_rect(Rect2(bp + Vector2(-3, -11), sz + Vector2(6, 5)), Color(0, 0, 0, 0.72))
-		draw_string(font, bp, v.say, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 0.97, 0.85))
+		var lines := _wrap_speech(v.say, 206.0, 12)
+		var line_h := 15.0
+		var box_w := 0.0
+		for line in lines:
+			box_w = maxf(box_w, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+		var box_size := Vector2(box_w + 14.0, float(lines.size()) * line_h + 10.0)
+		var box_pos := Vector2(v.pos.x - box_size.x * 0.5, v.pos.y - 48.0 - box_size.y)
+		draw_style_box(bubble_style, Rect2(box_pos, box_size))
+		var tail_x := v.pos.x
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(tail_x - 5.0, box_pos.y + box_size.y - 1.0),
+			Vector2(tail_x + 5.0, box_pos.y + box_size.y - 1.0),
+			Vector2(tail_x, v.pos.y - 37.0)
+		]), bubble_style.bg_color)
+		for i in lines.size():
+			var line := lines[i]
+			var line_size := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+			var text_pos := Vector2(v.pos.x - line_size.x * 0.5, box_pos.y + 13.0 + float(i) * line_h)
+			draw_string_outline(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.015, 0.02, 0.025, 0.95))
+			draw_string(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.96, 0.84))
 	if v.hp < Villager.MAXHP * 0.6:
 		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16, 2)), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16.0 * v.hp / Villager.MAXHP, 2)), Color(0.85, 0.2, 0.2))
+
+
+func _wrap_speech(raw: String, max_width: float, font_size: int) -> PackedStringArray:
+	var out := PackedStringArray()
+	var current := ""
+	for word in raw.split(" ", false):
+		var candidate := word if current.is_empty() else current + " " + word
+		if not current.is_empty() and font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > max_width:
+			out.append(current)
+			current = word
+		else:
+			current = candidate
+	if not current.is_empty():
+		out.append(current)
+	return out
 
 
 func _draw_emote(v: Villager) -> void:
