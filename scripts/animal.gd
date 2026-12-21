@@ -5,21 +5,21 @@ extends RefCounted
 
 const STATS := {
 	"deer": {"name": "Олень", "hp": 30.0, "speed": 40.0, "hostile": false, "meat": 6, "tex": "a_deer", "fw": 32, "fh": 28,
-		"dmg": 0.0, "aggr": "Пугливый", "snd": "yelp", "prey": []},
+		"dmg": 0.0, "aggr": "Пугливый", "snd": "yelp", "hurt_snd": "yelp", "death_snd": "yelp", "hurt_pitch": 0.82, "death_pitch": 0.72, "prey": []},
 	"rabbit": {"name": "Заяц", "hp": 8.0, "speed": 34.0, "hostile": false, "meat": 2, "tex": "a_rabbit", "fw": 16, "fh": 12,
-		"dmg": 0.0, "aggr": "Пугливый", "snd": "yelp", "prey": []},
+		"dmg": 0.0, "aggr": "Пугливый", "snd": "yelp", "hurt_snd": "yelp", "death_snd": "yelp", "hurt_pitch": 1.42, "death_pitch": 1.28, "prey": []},
 	"fox": {"name": "Лиса", "hp": 16.0, "speed": 50.0, "hostile": false, "meat": 2, "tex": "a_fox", "fw": 28, "fh": 16,
-		"dmg": 5.0, "cd": 1.2, "aggr": "Осторожная, охотится на зайцев", "snd": "yelp", "prey": ["rabbit"]},
+		"dmg": 5.0, "cd": 1.2, "aggr": "Осторожная, охотится на зайцев", "snd": "yelp", "hurt_snd": "yelp", "death_snd": "yelp", "hurt_pitch": 1.12, "death_pitch": 0.96, "prey": ["rabbit"]},
 	"sheep": {"name": "Овца", "hp": 22.0, "speed": 26.0, "hostile": false, "meat": 5, "tex": "a_sheep", "fw": 24, "fh": 20,
-		"dmg": 0.0, "aggr": "Мирная", "snd": "sheep", "prey": [], "tame": true},
+		"dmg": 0.0, "aggr": "Мирная", "snd": "sheep", "hurt_snd": "sheep", "death_snd": "sheep", "hurt_pitch": 1, "death_pitch": 0.88, "prey": [], "tame": true},
 	"ram": {"name": "Баран", "hp": 40.0, "speed": 30.0, "hostile": false, "meat": 6, "tex": "a_ram", "fw": 28, "fh": 22,
-		"dmg": 6.0, "cd": 1.8, "aggr": "Бодается, если напасть", "snd": "sheep", "prey": [], "retal": true, "tame": true},
+		"dmg": 6.0, "cd": 1.8, "aggr": "Бодается, если напасть", "snd": "sheep", "hurt_snd": "sheep", "death_snd": "sheep", "hurt_pitch": 0.78, "death_pitch": 0.72, "prey": [], "retal": true, "tame": true},
 	"boar": {"name": "Кабан", "hp": 65.0, "speed": 44.0, "hostile": false, "meat": 7, "tex": "a_boar", "fw": 32, "fh": 22,
-		"dmg": 9.0, "cd": 1.6, "aggr": "Опасен, если напасть", "snd": "grunt", "prey": [], "retal": true},
+		"dmg": 9.0, "cd": 1.6, "aggr": "Опасен, если напасть", "snd": "grunt", "hurt_snd": "grunt", "death_snd": "grunt", "hurt_pitch": 0.92, "death_pitch": 0.78, "prey": [], "retal": true},
 	"wolf": {"name": "Волк", "hp": 45.0, "speed": 58.0, "hostile": true, "meat": 3, "tex": "a_wolf", "fw": 32, "fh": 22,
-		"dmg": 5.0, "cd": 1.6, "aggro": 95.0, "aggr": "Хищник, стайный", "snd": "growl", "prey": ["deer", "rabbit", "sheep"], "limit": 16.0},
+		"dmg": 5.0, "cd": 1.6, "aggro": 95.0, "aggr": "Хищник, стайный", "snd": "growl", "hurt_snd": "growl", "death_snd": "howl", "hurt_pitch": 0.88, "death_pitch": 0.92, "prey": ["deer", "rabbit", "sheep"], "limit": 16.0},
 	"bear": {"name": "Медведь", "hp": 110.0, "speed": 46.0, "hostile": true, "meat": 10, "tex": "a_bear", "fw": 40, "fh": 30,
-		"dmg": 12.0, "cd": 1.9, "aggro": 80.0, "aggr": "Хищник, одиночка", "snd": "growl", "prey": ["ram", "sheep", "deer"], "limit": 30.0},
+		"dmg": 12.0, "cd": 1.9, "aggro": 80.0, "aggr": "Хищник, одиночка", "snd": "growl", "hurt_snd": "growl", "death_snd": "growl", "hurt_pitch": 0.68, "death_pitch": 0.62, "prey": ["ram", "sheep", "deer"], "limit": 30.0},
 }
 
 var kind := "deer"
