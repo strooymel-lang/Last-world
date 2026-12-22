@@ -94,3 +94,29 @@ static func run(root) -> void:
 		var audio=G._get_track(i)
 		ok=ok and audio!=null and audio.get_length()>55
 	root.check("16 музыкальных файлов",ok)
+	var archive=preload("res://scripts/archives.gd").new()
+	root.add_child(archive)
+	root.check("Два режима при создании",archive.mode.get_item_text(0)=="Стандартный" and archive.mode.get_item_text(1)=="Бесконечный")
+	root.check("Название не задаёт режим",archive.mode_name({"title":"Бесконечный"})=="Стандартный" and archive.mode_name({"title":"Стандартный","endless":true})=="Бесконечный")
+	var free:=G.free_slot()
+	if free>=0:
+		var prior:=G.world_title
+		var source:Dictionary=d.duplicate(true)
+		source.title="Север"
+		if G.write_slot(free,JSON.stringify(source)):
+			archive.refresh()
+			archive.begin_name(free)
+			archive.edit_name.text="   "
+			archive.apply_name()
+			root.check("Пустое имя отклонено",G.read_slot(free).title=="Север")
+			archive.cancel_name()
+			archive.begin_name(free)
+			archive.edit_name.text="  Стандартный  "
+			archive.apply_name()
+			var result:=G.read_slot(free)
+			source.title="Стандартный"
+			root.check("Меняется только название",result.recursive_equal(source,20))
+			root.check("В облаке виден фактический режим",archive.slot.get_item_text(free).ends_with("Бесконечный  ·  Стандартный"))
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(G.slot_path(free)))
+			G.world_title=prior
+	archive.free()

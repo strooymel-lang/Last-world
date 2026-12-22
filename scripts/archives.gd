@@ -1,5 +1,17 @@
 extends PanelContainer
 
+const STANDARD := "Стандартный"
+const ENDLESS := "Бесконечный"
+var new_row:=HBoxContainer.new()
+var edit_row:=HBoxContainer.new()
+var edit_name:=LineEdit.new()
+var edit_label:=Label.new()
+var edit_slot:=-1
+var save_name:Button
+
+func mode_name(data:Dictionary)->String:
+	return ENDLESS if data.get("endless",false) else STANDARD
+
 var list := VBoxContainer.new()
 var message := Label.new()
 var title := LineEdit.new()
@@ -45,16 +57,26 @@ func _ready() -> void:
 	var local := VBoxContainer.new()
 	local.name="Мои миры"
 	tabs.add_child(local)
-	var row := HBoxContainer.new()
-	local.add_child(row)
+	local.add_child(new_row)
 	title.placeholder_text="Название нового мира"
 	title.max_length=28
 	title.size_flags_horizontal=SIZE_EXPAND_FILL
-	row.add_child(title)
-	mode.add_item("Обычный")
-	mode.add_item("Бесконечный")
-	row.add_child(mode)
-	button(row,"Создать",create_world)
+	new_row.add_child(title)
+	mode.add_item(STANDARD)
+	mode.add_item(ENDLESS)
+	new_row.add_child(mode)
+	button(new_row,"Создать",create_world)
+	local.add_child(edit_row)
+	edit_row.hide()
+	edit_row.add_child(edit_label)
+	edit_name.placeholder_text="Новое название мира"
+	edit_name.max_length=title.max_length
+	edit_name.size_flags_horizontal=SIZE_EXPAND_FILL
+	edit_row.add_child(edit_name)
+	save_name=button(edit_row,"Сохранить",apply_name)
+	button(edit_row,"Отмена",cancel_name)
+	edit_name.text_changed.connect(func(value): save_name.disabled=value.strip_edges().is_empty())
+	edit_name.text_submitted.connect(func(_value): apply_name())
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical=SIZE_EXPAND_FILL
 	local.add_child(scroll)
@@ -88,7 +110,9 @@ func _ready() -> void:
 	request.request_completed.connect(done)
 	visibility_changed.connect(func():
 		if visible: refresh()
-		else: secret.clear())
+		else:
+			secret.clear()
+			cancel_name())
 	refresh()
 
 func refresh() -> void:
@@ -106,19 +130,75 @@ func refresh() -> void:
 		var d:Dictionary=cache.get(i,{}) if exists else {}
 		if exists:
 			name_text = str(d.get("title","Прежний мир" if i==0 else "Мир %d"%(i+1))) if not d.is_empty() else "Ошибка чтения"
-		slot.add_item("%02d  ·  "%(i+1)+name_text)
+		var prefix:="%02d  ·  "%(i+1)
+		if not d.is_empty(): prefix+=mode_name(d)+"  ·  "
+		slot.add_item(prefix+name_text)
 		if not exists: continue
 		var row := HBoxContainer.new()
 		list.add_child(row)
-		var info := Label.new()
+		var label:=Label.new()
+		label.text="%02d   %s   "%[i+1,mode_name(d) if not d.is_empty() else "—"]
+		label.custom_minimum_size.x=207
+		label.add_theme_color_override("font_color",Color("ffda93") if d.get("endless",false) else Color("a7dbcc"))
+		row.add_child(label)
+		var details:=VBoxContainer.new()
+		details.size_flags_horizontal=SIZE_EXPAND_FILL
+		row.add_child(details)
+		var info:=Label.new()
 		info.clip_text=true
-		info.size_flags_horizontal=SIZE_EXPAND_FILL
-		info.text="%02d    %s    ·    %s    ·    День %d    ·    Жителей %d"%[i+1,name_text,"Бесконечный" if d.get("endless",false) else "Обычный",1+int(float(d.get("time",0))/G.DAY_LEN),d.get("people",0)]
-		row.add_child(info)
-		button(row,"Войти",open_world.bind(i)).disabled=d.is_empty()
-		button(row,"Удалить",erase_world.bind(i))
+		info.text=name_text
+		details.add_child(info)
+		if not d.is_empty():
+			var stats:=Label.new()
+			stats.add_theme_font_size_override("font_size",15)
+			stats.add_theme_color_override("font_color",Color("c6bfaf"))
+			stats.text="День %d   ·   Жителей %d"%[1+int(float(d.time)/G.DAY_LEN),d.people]
+			details.add_child(stats)
+		button(row,"Войти",open_world.bind(i)).disabled=d.is_empty() or edit_slot>=0
+		button(row,"Переименовать",begin_name.bind(i)).disabled=d.is_empty() or edit_slot>=0
+		button(row,"Удалить",erase_world.bind(i)).disabled=edit_slot>=0
 	slot.select(G.active_slot)
 	if list.get_child_count()==0: message.text="Пока нет миров. Выбери режим и нажми «Создать»."
+
+func begin_name(i:int)->void:
+	var saved:=G.read_slot(i)
+	if saved.is_empty() or edit_slot>=0: return
+	edit_slot=i
+	message.text=""
+	edit_label.text="%02d   %s   "%[i+1,mode_name(saved)]
+	edit_name.text=str(saved.get("title","Прежний мир"))
+	save_name.disabled=edit_name.text.strip_edges().is_empty()
+	new_row.hide()
+	edit_row.show()
+	refresh()
+	edit_name.grab_focus()
+	edit_name.select_all()
+
+func cancel_name()->void:
+	if edit_slot<0: return
+	edit_slot=-1
+	edit_name.release_focus()
+	edit_name.clear()
+	edit_row.hide()
+	new_row.show()
+	message.text=""
+	if visible: refresh()
+
+func apply_name()->void:
+	var value:=edit_name.text.strip_edges()
+	if edit_slot<0 or value.is_empty(): return
+	var saved:=G.read_slot(edit_slot)
+	if saved.is_empty():
+		message.text="Не удалось прочитать мир."
+		return
+	saved["title"]=value
+	if not G.write_slot(edit_slot,JSON.stringify(saved,"",true,true)):
+		message.text="Не удалось сохранить название. Повтори попытку."
+		return
+	if G.active_slot==edit_slot: G.world_title=value
+	cache.erase(edit_slot)
+	cancel_name()
+	message.text="Название изменено на устройстве."
 
 func ask(caption: String, cb: Callable) -> void:
 	for link in confirm.confirmed.get_connections():
