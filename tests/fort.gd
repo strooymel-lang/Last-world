@@ -1,0 +1,96 @@
+extends RefCounted
+
+static func run(root) -> void:
+	var w:=World.new()
+	root.add_child(w)
+	w.new_world(875,true)
+	var f=w.stronghold
+	root.check("Крепость: 10 жителей и 120 секций",w.villagers.size()==10 and w.buildings.values().filter(func(b): return b.type=="wall").size()==120)
+	root.check("Крепость: жильё, вода, шахта, ферма", w.free_beds()>=2 and w.has_station("well") and w.has_station("mine") and w.has_station("farm"))
+	var d=JSON.parse_string(JSON.stringify(w.to_dict()))
+	var other:=World.new()
+	root.add_child(other)
+	root.check("Загрузка крепости",G.valid_world(d) and other.load_dict(d) and other.stronghold.data.gate==f.data.gate)
+	var paths:={}
+	for i in 15: paths[G.slot_path(i)]=true
+	root.check("15 мест и старый путь",paths.size()==15 and G.slot_path(0)==G.SAVE_PATH)
+	other.free()
+	var pop:=w.villagers.size()
+	f.data.birth=0
+	f.data.plan=0
+	f.economy(0.1)
+	root.check("Пополнение за еду и запуск стройки",w.villagers.size()==pop+1 and f.total("workshop")==1)
+	w._auto_assign_jobs()
+	root.check("Безработный получает профессию",w.villagers[-1].prof!="none")
+	f.data.birth=0
+	w.stock={}
+	f.economy(0.1)
+	root.check("Без еды население не растёт",w.villagers.size()==pop+1)
+	f.launch()
+	root.check("Штурм издалека",w.raid_wave==1 and w.raiders_alive()>=5 and w.animals.all(func(a):return not a.raider or a.pos.distance_to(w.center_of(f.gate()))>=500))
+	root.check("Облачная копия крепости",G.valid_world(JSON.parse_string(JSON.stringify(w.to_dict()))) and not G.valid_world({"endless":true}))
+	var saved:=World.new()
+	root.add_child(saved)
+	root.check("Армия после загрузки",saved.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and saved.animals.any(func(a):return a.enemy=="rider"))
+	saved.free()
+	for a in w.animals:
+		if a.raider: a.alive=false
+	w._raid_tick(0.1)
+	root.check("Победа и таймер",not w.raid_on and f.data.wins==1 and w.raid_cd>0)
+	var gate=w.buildings[f.data.gate]
+	f.strike(gate,30)
+	root.check("Урон воротам",gate.wounds==30)
+	f.strike(gate,500)
+	root.check("Пролом без возврата материалов",not w.buildings.has(gate.id) and w.get_stock("wood")==0)
+	w.stock={"wood":35,"stone":20,"plank":12}
+	root.check("Восстановление ворот",f.mend() and w.buildings.has(f.data.gate))
+	var reserve=f.ready_build("tower",f.gate()+Vector2i(10,-1))
+	root.check("Передислокация после прорыва",f.reinforce() and reserve.x==f.gate().x+2)
+	var guard=w.villagers[6]
+	guard.pos=w.center_of(f.gate()+Vector2i(-3,-2))
+	f.station(guard)
+	root.check("Лучник на вышке",guard.post!=0 and f.staffed(w.buildings[guard.post]))
+	f.strike(w.buildings[guard.post],800)
+	root.check("Лучник покинул разрушенную вышку",guard.post==0)
+	f.recruit()
+	root.check("Спартанец",w.villagers.any(func(v):return v.spartan and v.hp==250 and v.hp_limit()==250))
+	w.raid_wave=9
+	f.launch()
+	var giant=w.animals.filter(func(a):return a.enemy=="giant")[0]
+	root.check("Музыка десятой волны",G.score(w)==12)
+	root.check("Разрушитель на десятой волне",giant.maxhp>=410)
+	f.data.charge=100
+	giant.hp=100
+	root.check("Залп 100 → 80 и перезарядка",f.volley() and giant.hp==80 and not f.volley())
+	f.data.kills=99
+	w.stock={}
+	w.hit_animal(giant,1000,null)
+	f.medals()
+	f.medals()
+	root.check("Сотня и гном без дублей",f.data.gems==2 and w.get_stock("wood")==20 and w.get_stock("stone")==20 and f.data.giants==1)
+	root.check("Алмазы и здоровье",f.buy("health") and w.villagers[0].hp_limit()==180 and not f.buy("armor"))
+	var again:=World.new()
+	root.add_child(again)
+	again.load_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	again.stronghold.medals()
+	root.check("Награды после загрузки",again.stronghold.data.gems==0 and again.villagers[0].hp_limit()==180)
+	again.free()
+	w.free()
+	for mode in [false,true]:
+		var arena:=World.new()
+		root.add_child(arena)
+		arena.new_world(231,mode)
+		root.check("Разные наборы музыки "+str(mode),(G.score(arena)>=6)==mode)
+		var v=arena.villagers[0]
+		var a=arena.spawn_animal("wolf",v.pos+Vector2(20,0))
+		arena.hurt_villager(v,1,"Удар",a)
+		arena.hit_animal(a,1,v)
+		root.check("Реакция на удар "+str(mode),v.flinch>0 and a.flinch>0 and v.recoil!=a.recoil)
+		arena._update_visuals(0.25)
+		root.check("Вспышка закончилась "+str(mode),v.flinch==0 and a.flinch==0)
+		arena.free()
+	var ok:=true
+	for i in G.TRACKS.size():
+		var audio=G._get_track(i)
+		ok=ok and audio!=null and audio.get_length()>55
+	root.check("16 музыкальных файлов",ok)

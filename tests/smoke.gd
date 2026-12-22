@@ -305,16 +305,18 @@ func check_fieldwork() -> void:
 		v.order = {}
 	w.remove_obj(c)
 	w.stock.wood = w.stock_cap()
-	for kind in ["tree","bush","mush"]:
+	for kind in ["tree","bush","mush","ruin","cave"]:
 		w._put(c.x,c.y,kind)
 		var obj = w.obj_at(c)
 		check("живой ресурс нельзя убрать "+kind, not w.clear_remains(obj))
 		obj.amt = 0
-		w.deplete_obj(obj)
+		if kind not in ["ruin","cave"]:
+			w.deplete_obj(obj)
 		var picked := w.pick(w.center_of(c))
-		var before := w.get_stock("wood")
+		var material := "wood" if kind in ["tree","bush"] else "stone"
+		var before := w.get_stock(material)
 		var removed: bool = picked.get("kind")=="remains" and w.clear_remains(picked.ref)
-		check("расчистка один раз "+kind,removed and not w.clear_remains(picked.ref) and w.get_stock("wood")==before+1 and w.can_place("wall",c))
+		check("расчистка один раз "+kind,removed and not w.clear_remains(picked.ref) and w.get_stock(material)==before+1 and w.can_place("wall",c))
 	w.place_building("wall",c,true)
 	w._regrow(125)
 	check("на очищенной земле под стеной ничего не растёт",w.obj_at(c)==null and w.remains_at(c)==null)
@@ -1396,5 +1398,6 @@ func _ready() -> void:
 	check_frontier()
 	check_fieldwork()
 	await check_horse_and_trees()
+	preload("res://tests/fort.gd").run(self)
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
