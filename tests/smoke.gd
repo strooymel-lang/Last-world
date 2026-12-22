@@ -252,6 +252,55 @@ func check_rotation_ui(gs) -> void:
 	gs._end_build()
 
 
+func check_raid_progress() -> void:
+	var w := World.new()
+	add_child(w)
+	w.new_world(784)
+	w.animals.clear()
+	var v: Villager = w.villagers[0]
+	var start := v.pos
+	var wolf = w.spawn_animal("wolf", start + Vector2(380,0))
+	wolf.raider = true
+	w.raid_on = true
+	v._go(PackedVector2Array([start+Vector2(32,0)]), "patrol", {})
+	for i in 10:
+		v.tick(0.05)
+	check("далёкая волна не прерывает путь рабочего", v.goal == "patrol" and v.pos.x > start.x + 20)
+	var c = find_free(w,"house",0,[])
+	if c != null:
+		var house = w.place_building("house",c,true)
+		house.done = true
+		v.home = house.id
+		var found := false
+		for side in w.access_cells(house):
+			var pt := w.center_of(side)
+			var middle := Vector2(house.x + house.sx*0.5,house.y + house.sy*0.5)*32
+			if w.walkable_px(pt) and pt.distance_to(middle) >= 64:
+				v.pos = pt
+				found = true
+				break
+		check("есть дальний угол дома",found)
+		wolf.pos = v.pos + Vector2(110,0)
+		v.interrupt()
+		var stable := true
+		for i in 80:
+			v.tick(0.05)
+			stable = stable and v.state == "idle" and v.say != "К домам!"
+		check("у дома нет повторных маршрутов и криков",stable)
+		wolf.pos = v.pos + Vector2(420,0)
+		v.tick(1.1)
+		check("после ухода угрозы житель не прячется",v.goal != "raid" and v.act != "Укрывается")
+	else:
+		check("место для дома",false)
+	wolf.pos = start
+	var dest := start + Vector2(32,-32)
+	for i in 35:
+		if wolf.pos.distance_to(dest) > 34:
+			wolf._raid_walk(dest, 50, 0.05)
+	check("зверь не застревает в соседней диагональной клетке",wolf.pos.distance_to(dest) <= 34)
+	w.queue_free()
+
+
 func check_arrows() -> void:
 	var w := World.new()
 	add_child(w)
@@ -1014,5 +1063,6 @@ func _ready() -> void:
 
 	check_dialogues()
 	check_arrows()
+	check_raid_progress()
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

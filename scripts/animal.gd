@@ -306,7 +306,13 @@ func _raid_walk(dest: Vector2, speed: float, dt: float) -> void:
 	rpath_t -= dt
 	if rpath_t <= 0.0 or rpath_i >= rpath.size():
 		rpath_t = 1.2
-		var p = w.path_any(pos, w.target_cells(w.cell_of(dest)))
+		# A diagonal neighbour can still be outside melee range.
+		var target_cell: Vector2i = w.cell_of(dest)
+		var p = w.path_any(pos, [target_cell])
+		if p == null:
+			var nearby: Array = w.target_cells(target_cell)
+			nearby.erase(w.cell_of(pos))
+			p = w.path_any(pos, nearby)
 		if p != null and p.size() > 0:
 			rpath = p
 			rpath_i = 0
