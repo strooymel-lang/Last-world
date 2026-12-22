@@ -112,6 +112,8 @@ func _ready() -> void:
 	add_child(mod_node)
 	for n in G.TILE_TEX:
 		tile_tex.append(G.tex(n))
+	G.graphics_changed.connect(_refresh_graphics)
+	_refresh_graphics()
 
 
 # =================================================================== утилиты
@@ -1443,7 +1445,7 @@ func _celebrate(b: Dictionary) -> void:
 	var base := Vector2((b.x + b.sx * 0.5) * T, b.y * T - 6)
 	if b.type == "tower":
 		base.y -= 78.0
-	var count := 1 if G.settings.low_gfx or b.type == "wall" else 3
+	var count := 1 if b.type == "wall" else int([1,2,3,3][int(G.settings.motion)])
 	for i in count:
 		var dest := base + Vector2([0, -21, 21][i], [-36, -19, -25][i])
 		fireworks.append({"p": dest, "age": -0.16 * i, "color": [Color("ffd570"), Color("73efdf"), Color("ff9877")][i]})
@@ -1470,7 +1472,7 @@ func _draw_fireworks() -> void:
 			draw_circle(tip, 2.0, Color.WHITE)
 			continue
 		t -= 0.25
-		var n := 8 if G.settings.low_gfx else 16
+		var n := int([6,10,14,18][int(G.settings.motion)])
 		color.a = 1.0 - smoothstep(0.2, 0.8, t)
 		draw_circle(f.p, 6.0, Color(color, 0.65 * maxf(0.0, 1.0 - t * 7.0)))
 		for j in n:
@@ -1610,6 +1612,53 @@ func demolish(b: Dictionary) -> void:
 			v.home = 0
 	assign_homes()
 	msg(("Здание снесено: " if b.done else "Стройка отменена: ") + str(G.BUILD[b.type].name))
+
+
+var hd_tiles: Array = []
+var amber: ShaderMaterial
+
+func _refresh_graphics() -> void:
+	if G.settings.low_gfx:
+		for light in lights.values():
+			light.queue_free()
+		lights.clear()
+	else:
+		for b in buildings.values():
+			if b.done:
+				_make_light(b)
+	if G.settings.light == 3:
+		if amber == null:
+			amber = ShaderMaterial.new()
+			amber.shader = preload("res://scripts/amber.gdshader")
+		material = amber
+	else:
+		material = null
+	if G.settings.detail == 3 and hd_tiles.is_empty():
+		# Один раз запекаем мелкие штрихи в атлас, размер каждой клетки 64×64.
+		var noise := RandomNumberGenerator.new()
+		noise.seed = 817
+		for i in tile_tex.size():
+			var img: Image = tile_tex[i].get_image()
+			if img == null or img.is_empty():
+				hd_tiles.append(null)
+				continue
+			if img.is_compressed():
+				img.decompress()
+			img.resize(256,64,Image.INTERPOLATE_NEAREST)
+			for j in 570:
+				var x := noise.randi_range(0,254)
+				var y := noise.randi_range(1,63)
+				var base := img.get_pixel(x,y)
+				var tint := base.lightened(0.09) if j%2 == 0 else base.darkened(0.18)
+				img.set_pixel(x,y,tint)
+				if i < 2 and x%64 < 63:
+					img.set_pixel(x+1,y,tint)
+				elif i == G.T_GRASS or i == G.T_DARK:
+					img.set_pixel(x,y-1,tint)
+			hd_tiles.append(ImageTexture.create_from_image(img))
+	elif G.settings.detail != 3:
+		hd_tiles.clear()
+	queue_redraw()
 
 
 func _make_light(b: Dictionary) -> void:
@@ -2551,11 +2600,12 @@ func _apply_light_budget(cc2: Vector2, vr: float, delta: float) -> void:
 				bonus = 500.0
 			elif b0.type == "tower":
 				bonus = 150.0
-		if on0:
+		if on0 and l0.position.distance_squared_to(cc2) < (vr + 360.0) * (vr + 360.0):
 			cand.append([l0.position.distance_to(cc2) - bonus, id0])
 	cand.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
 	var slot := {}
-	for k in mini(cand.size(), MAX_ACTIVE_LIGHTS):
+	var budget := mini(MAX_ACTIVE_LIGHTS, int([0,5,7,9][int(G.settings.light)]))
+	for k in mini(cand.size(), budget):
 		slot[cand[k][1]] = true
 	var fading: Array = []
 	var shown := 0
@@ -2621,7 +2671,10 @@ func _draw() -> void:
 	var x1 := mini(W - 1, int(ceil((cp.x + vs.x * 0.5) / T)) + 1)
 	var y0 := maxi(0, int(floor((cp.y - vs.y * 0.5) / T)) - 1)
 	var y1 := mini(H - 1, int(ceil((cp.y + vs.y * 0.5) / T)) + 4)
-	var wf := int(anim_t * 2.0)
+	var detail := int(G.settings.detail)
+	var hd := detail == 3 and camera.zoom.x >= 1.4 and hd_tiles.size() == tile_tex.size()
+	var wf := int(anim_t * (1.0 + int(G.settings.motion)))
+	var flowers := 13 if detail == 1 else 23
 	var tuft: Texture2D = G.tex("d_tuft")
 	var flow: Texture2D = G.tex("d_flowers")
 	# --- земля
@@ -2634,16 +2687,19 @@ func _draw() -> void:
 			var v := int(tvar[i])
 			if t <= 1:
 				v = (v + wf) % 4
-			draw_texture_rect_region(tile_tex[t], Rect2(x * T, y * T, T, T), Rect2(v * 32, 0, 32, 32))
-			if t == G.T_GRASS or t == G.T_DARK:
+			if hd and hd_tiles[t] != null:
+				draw_texture_rect_region(hd_tiles[t], Rect2(x*T,y*T,T,T),Rect2(v*64,0,64,64))
+			else:
+				draw_texture_rect_region(tile_tex[t], Rect2(x*T,y*T,T,T),Rect2(v*32,0,32,32))
+			if detail > 0 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < 9:
 					draw_texture_rect_region(tuft, Rect2(x * T + (hh >> 3) % 16, y * T + 6 + (hh >> 6) % 14, 16, 16), Rect2((hh % 4) * 16, 0, 16, 16))
-				elif t == G.T_GRASS and hh % 100 < 13:
+				elif t == G.T_GRASS and hh % 100 < flowers:
 					draw_texture_rect_region(flow, Rect2(x * T + (hh >> 3) % 16, y * T + 6 + (hh >> 6) % 14, 16, 16), Rect2((hh % 4) * 16, 0, 16, 16))
 	# --- фермы лежат на земле
 	for b in buildings.values():
-		if b.type == "farm":
+		if b.type == "farm" and b.x <= x1 and b.x + b.sx >= x0 and b.y <= y1 and b.y + b.sy >= y0:
 			_draw_farm(b)
 	# --- сортировка по строкам
 	var rows_n := y1 - y0 + 1
@@ -2794,6 +2850,8 @@ func _draw_obj(o: Dictionary) -> void:
 func _draw_villager(v: Villager) -> void:
 	_shadow(v.pos + Vector2(0, 2), 7.0)
 	var sc := v.sprite_cell()
+	if G.settings.motion == 0:
+		sc.x = sc.x & 2
 	var tex: Texture2D = G.tex("ch_%s_%d" % [G.prof_sprite(v.prof), v.hair])
 	var tint: Color = G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE
 	if v.state == "sleep":
@@ -2947,6 +3005,8 @@ func _draw_animal(a: Animal) -> void:
 	var fh: int = int(st.fh)
 	_shadow(a.pos + Vector2(0, 2), fw * 0.35)
 	var fr := int(a.frame) % 4 if a.moving else 0
+	if G.settings.motion == 0:
+		fr = fr & 2
 	if in_water_px(a.pos):
 		_draw_swimmer(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(0, 1), a.face == -1, Color.WHITE, float(a.swim), int(a.get_instance_id() % 97), -fh - 6.0)
 	else:
@@ -3018,7 +3078,7 @@ func _draw_building(b: Dictionary) -> void:
 		var fr := 0
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
-			fr = int(anim_t * 8.0 + int(b.id)) % 3
+			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
 		_spr(tex, Rect2(fr * fw, 0, fw, fh), Vector2(bx, by), bflip, Color.WHITE if cf_lit else Color(0.42, 0.4, 0.45))
 		if b.type == "campfire" and not cf_lit:
 			for k in 3:
@@ -3027,7 +3087,7 @@ func _draw_building(b: Dictionary) -> void:
 		if b.type == "campfire" and cf_lit:
 			var fbase := Vector2(bx, by - 12)
 			draw_circle(fbase, 26.0 + sin(anim_t * 7.0 + int(b.id)) * 2.0, Color(1.0, 0.6, 0.2, 0.07 + 0.2 * night_f * 0.3))
-			for k in 5:
+			for k in int(G.settings.motion) * 2:
 				var ph := fmod(anim_t * 0.8 + float(k) * 0.2 + float(int(b.id)) * 0.37, 1.0)
 				var sp := fbase + Vector2(sin(ph * 9.0 + float(k) * 2.0) * 7.0, -8.0 - ph * 30.0)
 				draw_circle(sp, 1.3 - ph * 0.6, Color(1.0, 0.75 - ph * 0.3, 0.2, 1.0 - ph))

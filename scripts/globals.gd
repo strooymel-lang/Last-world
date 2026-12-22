@@ -108,7 +108,7 @@ const STATION_NAME := {"sawmill": "лесопилка", "workshop": "масте�
 const NAMES_M := ["Артём", "Борис", "Глеб", "Дмитрий", "Егор", "Ждан", "Игорь", "Кирилл", "Лев", "Матвей", "Назар", "Олег", "Роман", "Семён", "Тимур", "Фёдор", "Яромир", "Захар", "Гордей", "Мирон"]
 const NAMES_F := ["Алиса", "Вера", "Дарина", "Ева", "Злата", "Ирина", "Лада", "Мира", "Нина", "Ольга", "Полина", "Руслана", "София", "Таисия", "Ульяна", "Фаина", "Яна", "Белла", "Варя", "Майя"]
 
-var settings := {"music": 0.6, "sfx": 0.8, "amb": 0.7, "low_gfx": false}
+var settings := {"music": 0.6, "sfx": 0.8, "amb": 0.7, "low_gfx": false, "pan": 0.5, "quality": 1, "detail": 1, "motion": 1, "light": 1, "frames": 2}
 var want_continue := false
 var _tex := {}
 const TRACKS := ["m_t1", "m_t2", "m_t3", "m_t4", "m_t5"]
@@ -173,6 +173,8 @@ func _start_track() -> void:
 
 
 func _process(delta: float) -> void:
+	if _settings_dirty and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		save_settings()
 	if _mus.is_empty() or _mus_cur < 0:
 		return
 	_mus_t += delta
@@ -231,22 +233,46 @@ func sfx(name: String, vol: float = 1.0, pitch: float = 0.0, ambient: bool = fal
 	chosen.play()
 
 
+signal graphics_changed
+const PRESETS := ["Эконом", "Баланс", "Высокое", "Ультра"]
+const FPS := [30, 45, 60]
+var _knob: ImageTexture
+var _active_knob: ImageTexture
+var _settings_dirty := false
+
+
 func apply_settings() -> void:
-	Engine.max_fps = 30 if bool(settings.low_gfx) else 60
+	settings.low_gfx = int(settings.light) == 0
+	Engine.max_fps = FPS[int(settings.frames)]
+	graphics_changed.emit()
+
+
+func choose_profile(index: int) -> void:
+	settings.quality = index
+	for key in ["detail", "motion", "light"]:
+		settings[key] = index
+	settings.frames = 0 if index == 0 else 2
+	apply_settings()
 
 
 func load_settings() -> void:
-	if FileAccess.file_exists(SET_PATH):
-		var f := FileAccess.open(SET_PATH, FileAccess.READ)
-		if f != null:
-			var d = JSON.parse_string(f.get_as_text())
-			if d is Dictionary:
-				for k in d:
-					if settings.has(k):
-						settings[k] = d[k]
+	if not FileAccess.file_exists(SET_PATH):
+		return
+	var f := FileAccess.open(SET_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var d = JSON.parse_string(f.get_as_text())
+	if d is Dictionary:
+		var legacy := 0 if d.get("low_gfx",false) else 1
+		for k in ["music","sfx","amb","pan"]:
+			settings[k] = clampf(float(d.get(k,settings[k])),0,1)
+		for k in ["quality","detail","motion","light"]:
+			settings[k] = clampi(int(d.get(k,legacy)),0,3)
+		settings.frames = clampi(int(d.get("frames",0 if legacy == 0 else 2)),0,2)
 
 
 func save_settings() -> void:
+	_settings_dirty = false
 	var f := FileAccess.open(SET_PATH, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(settings))
@@ -262,47 +288,131 @@ func delete_save() -> void:
 
 
 # Блок настроек звука и графики (используется в меню и в игре)
+func _gold_knob(active: bool) -> ImageTexture:
+	var img := Image.create(30,30,false,Image.FORMAT_RGBA8)
+	for y in 30:
+		for x in 30:
+			var d := Vector2(x-14.5,y-14.5).length()
+			var color := Color.TRANSPARENT
+			if d <= 14:
+				color = Color("211a16")
+			if d < 12:
+				color = Color("ffedbb").lerp(Color("976124"), y/30.0)
+			if d < 9:
+				color = Color("714220") if active else Color("32251e")
+			if absf(x-14.5) + absf(y-14.5) < 6:
+				color = Color("fff3c5") if active else Color("e3b664")
+			img.set_pixel(x,y,color)
+	return ImageTexture.create_from_image(img)
+
+
+func _settings_row(box: Control, key: String, caption: String, values: Array, reset: Callable) -> HSlider:
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var label := Label.new()
+	label.text = caption
+	label.custom_minimum_size.x = 160
+	label.add_theme_font_size_override("font_size",18)
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.name = key
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.custom_minimum_size = Vector2(175,42)
+	slider.max_value = 1 if values.is_empty() else values.size()-1
+	slider.step = 0.05 if values.is_empty() else 1.0
+	slider.value = float(settings[key])
+	slider.scrollable = false
+	slider.add_theme_icon_override("grabber",_knob)
+	slider.add_theme_icon_override("grabber_highlight",_active_knob)
+	for style in ["slider","grabber_area","grabber_area_highlight"]:
+		var bar := StyleBoxFlat.new()
+		bar.set_content_margin_all(4)
+		bar.set_corner_radius_all(4)
+		bar.bg_color = Color("312b29") if style == "slider" else (Color("efc277") if style.ends_with("highlight") else Color("b4823e"))
+		bar.border_color = Color("735537")
+		bar.set_border_width_all(1)
+		slider.add_theme_stylebox_override(style,bar)
+	row.add_child(slider)
+	var readout := Label.new()
+	readout.custom_minimum_size.x = 106
+	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	readout.add_theme_color_override("font_color",Color("f0c57e"))
+	readout.add_theme_font_size_override("font_size",17)
+	row.add_child(readout)
+	var display := func(v: float):
+		readout.text = ("%d%%" % roundi(v*100)) if values.is_empty() else str(values[int(v)])
+	display.call(slider.value)
+	slider.value_changed.connect(func(v: float):
+		display.call(v)
+		if values.is_empty():
+			settings[key] = v
+		elif int(settings[key]) != int(v):
+			settings[key] = int(v)
+			reset.call()
+			apply_settings()
+		_settings_dirty = true)
+	slider.drag_ended.connect(func(_changed): save_settings())
+	return slider
+
+
 func build_settings_box(parent: Control) -> void:
+	if _knob == null:
+		_knob = _gold_knob(false)
+		_active_knob = _gold_knob(true)
+	var pages := TabContainer.new()
+	pages.tab_alignment = TabBar.ALIGNMENT_CENTER
+	pages.use_hidden_tabs_for_min_size = true
+	pages.add_theme_font_size_override("font_size",18)
+	parent.add_child(pages)
+	var visual := VBoxContainer.new()
+	visual.name = "Графика"
+	pages.add_child(visual)
+	var audio := VBoxContainer.new()
+	audio.name = "Звук и камера"
+	pages.add_child(audio)
+	var profiles := HBoxContainer.new()
+	visual.add_child(profiles)
+	var group := ButtonGroup.new()
+	var sliders := []
+	var clear := func():
+		for button in group.get_buttons():
+			button.set_pressed_no_signal(false)
+	var custom := false
+	for key in ["detail","motion","light"]:
+		custom = custom or settings[key] != settings.quality
+	custom = custom or settings.frames != (0 if settings.quality == 0 else 2)
+	for i in 4:
+		var button := Button.new()
+		button.text = PRESETS[i]
+		button.toggle_mode = true
+		button.button_group = group
+		button.button_pressed = not custom and i == settings.quality
+		button.custom_minimum_size.y = 43
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size",17)
+		button.add_theme_stylebox_override("pressed",_btn_style(Color("704c22"),Color("f9c879")))
+		button.pressed.connect(func():
+			choose_profile(i)
+			for r in sliders:
+				r.value = settings[str(r.name)]
+			save_settings())
+		profiles.add_child(button)
 	var box := VBoxContainer.new()
-	parent.add_child(box)
-	var l1 := Label.new()
-	l1.text = "Музыка"
-	box.add_child(l1)
-	var s1 := HSlider.new()
-	s1.min_value = 0.0
-	s1.max_value = 1.0
-	s1.step = 0.05
-	s1.value = float(settings.music)
-	s1.custom_minimum_size = Vector2(300, 36)
-	s1.value_changed.connect(func(v: float): settings.music = v; apply_settings(); save_settings())
-	box.add_child(s1)
-	var l2 := Label.new()
-	l2.text = "Звуки"
-	box.add_child(l2)
-	var s2 := HSlider.new()
-	s2.min_value = 0.0
-	s2.max_value = 1.0
-	s2.step = 0.05
-	s2.value = float(settings.sfx)
-	s2.custom_minimum_size = Vector2(300, 36)
-	s2.value_changed.connect(func(v: float): settings.sfx = v; save_settings(); sfx("click"))
-	box.add_child(s2)
-	var l3 := Label.new()
-	l3.text = "Звуки окружающего мира"
-	box.add_child(l3)
-	var s3 := HSlider.new()
-	s3.min_value = 0.0
-	s3.max_value = 1.0
-	s3.step = 0.05
-	s3.value = float(settings.amb)
-	s3.custom_minimum_size = Vector2(300, 36)
-	s3.value_changed.connect(func(v: float): settings.amb = v; save_settings())
-	box.add_child(s3)
-	var cb := CheckButton.new()
-	cb.text = "Экономная графика (30 FPS, меньше эффектов)"
-	cb.button_pressed = bool(settings.low_gfx)
-	cb.toggled.connect(func(on: bool): settings.low_gfx = on; apply_settings(); save_settings())
-	box.add_child(cb)
+	box.add_theme_constant_override("separation",1)
+	visual.add_child(box)
+	sliders.append(_settings_row(box,"detail","Текстуры",["Простые","Обычные","Детальные","Ультра"],clear))
+	sliders.append(_settings_row(box,"light","Освещение",["Выкл.","Мягкое","Полное","Ультра"],clear))
+	sliders.append(_settings_row(box,"motion","Анимации",["Минимум","Обычные","Плавные","Ультра"],clear))
+	sliders.append(_settings_row(box,"frames","Частота кадров",["30 FPS","45 FPS","60 FPS"],clear))
+	var tip := Label.new()
+	tip.add_theme_color_override("font_color",Color("d8bd8d"))
+	tip.add_theme_font_size_override("font_size",15)
+	tip.text = "При нагреве телефона выберите «Эконом»."
+	visual.add_child(tip)
+	_settings_row(audio,"pan","Ход камеры",[],clear)
+	_settings_row(audio,"music","Музыка",[],clear)
+	_settings_row(audio,"sfx","Звуки",[],clear)
+	_settings_row(audio,"amb","Окружение",[],clear)
 
 
 func _btn_style(bg: Color, border: Color) -> StyleBoxFlat:

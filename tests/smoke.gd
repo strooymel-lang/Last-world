@@ -788,7 +788,40 @@ func _ready() -> void:
 		upv.position = ctr + Vector2(0, -16)
 		gs._input(upv)
 		check("прокрутка пальцем: сдвиг на 16 px (порог 12) прокручивает панель на те же 16 px", after_v - before_v == 16, "было %d стало %d" % [before_v, after_v])
+	gs._close_panel()
+	var old_options: Dictionary = g.settings.duplicate()
+	g.choose_profile(0)
+	check("экономия отключает свет и снижает FPS", Engine.max_fps == 30 and gs.world.lights.is_empty() and gs.rain_count == 0)
+	g.choose_profile(3)
+	check("ультра включает шейдер, тайлы и освещение", gs.world.material != null and gs.world.hd_tiles.size() == 8 and not gs.world.lights.is_empty() and Engine.max_fps == 60)
+	gs.warmup = 0.0
+	gs.world.speed = 1.0
+	gs.world.frozen = false
+	for i in 20:
+		gs._watch_frames(0.1, 19.0)
+	check("короткая просадка без предупреждения", not gs.perf_note.visible)
+	for i in 50:
+		gs._watch_frames(0.1, 19.0)
+	check("длительная просадка показывает совет", gs.perf_note.visible)
+	g.choose_profile(1)
+	check("после смены профиля совет скрыт", not gs.perf_note.visible and gs.world.hd_tiles.is_empty())
+	g.settings = old_options
+	g.apply_settings()
 	gs.queue_free()
+	var menu = load("res://scenes/menu.tscn").instantiate()
+	add_child(menu)
+	menu.set_process(false)
+	for shot in 4:
+		menu.t = 9.0 * shot + 3.0
+		menu.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		check("сцена меню %d" % (shot + 1), menu.film.shot == shot)
+	menu.settings_panel.show()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("8 ползунков и компактная панель", menu.settings_panel.find_children("*","HSlider",true,false).size() == 8 and menu.settings_panel.size.y <= 576)
+	menu.queue_free()
 
 	check_dialogues()
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])

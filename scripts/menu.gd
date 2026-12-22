@@ -1,7 +1,9 @@
 extends Control
 # Главное меню.
 
-var t := 0.0
+var t := 1.0
+var film = preload("res://scripts/menu_film.gd").new()
+var render_in := 0.0
 var box: VBoxContainer
 var settings_panel: PanelContainer
 var new_armed := false
@@ -49,7 +51,8 @@ func _ready() -> void:
 	b3.custom_minimum_size = Vector2(0, 54)
 	b3.pressed.connect(func():
 		G.sfx("click")
-		settings_panel.visible = true)
+		settings_panel.visible = true
+		box.visible = false)
 	box.add_child(b3)
 	var b4 := Button.new()
 	b4.text = "Выход"
@@ -59,20 +62,22 @@ func _ready() -> void:
 
 	settings_panel = PanelContainer.new()
 	settings_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	settings_panel.position = Vector2(420, 120)
+	settings_panel.custom_minimum_size = Vector2(620, 0)
+	settings_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	settings_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	settings_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	settings_panel.visible = false
 	add_child(settings_panel)
 	var sv := VBoxContainer.new()
 	settings_panel.add_child(sv)
-	var st := Label.new()
-	st.text = "Настройки"
-	st.add_theme_font_size_override("font_size", 26)
-	sv.add_child(st)
 	G.build_settings_box(sv)
 	var back := Button.new()
 	back.text = "Назад"
+	back.add_theme_font_size_override("font_size", 18)
 	back.custom_minimum_size = Vector2(0, 48)
-	back.pressed.connect(func(): settings_panel.visible = false)
+	back.pressed.connect(func():
+		settings_panel.visible = false
+		box.visible = true)
 	sv.add_child(back)
 
 
@@ -88,41 +93,14 @@ func _on_new() -> void:
 
 
 func _process(delta: float) -> void:
+	if settings_panel.visible:
+		return
 	t += delta
-	queue_redraw()
+	render_in -= delta
+	if render_in <= 0.0:
+		render_in = 1.0 / [15.0, 24.0, 30.0, 60.0][int(G.settings.motion)]
+		queue_redraw()
 
 
 func _draw() -> void:
-	var s := size
-	var top := Color(0.04, 0.05, 0.1)
-	var bot := Color(0.32, 0.15, 0.12)
-	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(s.x, 0), Vector2(s.x, s.y), Vector2(0, s.y)]), PackedColorArray([top, top, bot, bot]))
-	draw_circle(Vector2(s.x * 0.78, s.y * 0.2), 38.0, Color(0.9, 0.82, 0.65, 0.95))
-	draw_circle(Vector2(s.x * 0.78 + 14, s.y * 0.2 - 6), 34.0, Color(0.07, 0.07, 0.12, 0.9))
-	for layer in 2:
-		var pts := PackedVector2Array([Vector2(0, s.y)])
-		var n := 40
-		for i in n + 1:
-			var x := s.x * i / n
-			var y := s.y * (0.62 + layer * 0.1) - (sin(i * 0.55 + layer * 2.0) * 0.5 + 0.5) * s.y * 0.16
-			pts.append(Vector2(x, y))
-		pts.append(Vector2(s.x, s.y))
-		var c := Color(0.09, 0.07, 0.11) if layer == 0 else Color(0.05, 0.05, 0.07)
-		draw_colored_polygon(pts, c)
-	var pine: Texture2D = G.tex("o_pine")
-	var k := 0
-	var x := -20.0
-	while x < s.x:
-		var sc := 2.4 + (k % 3) * 0.4
-		draw_texture_rect_region(pine, Rect2(x, s.y - 64 * sc + 10, 40 * sc, 64 * sc), Rect2((k % 3) * 40, 0, 40, 64), Color(0.5, 0.55, 0.6))
-		x += 70 + (k * 37) % 50
-		k += 1
-	var fire: Texture2D = G.tex("b_campfire")
-	var fr := int(t * 8.0) % 3
-	var fp := Vector2(s.x * 0.75, s.y * 0.8)
-	draw_circle(fp, 120.0 + sin(t * 9.0) * 5.0, Color(1.0, 0.6, 0.25, 0.10))
-	draw_texture_rect_region(fire, Rect2(fp.x - 64, fp.y - 120, 128, 128), Rect2(fr * 32, 0, 32, 32))
-	var ch: Texture2D = G.tex("ch_builder_1")
-	draw_texture_rect_region(ch, Rect2(fp.x - 150, fp.y - 100, 64, 96), Rect2(0, 0, 16, 24))
-	var ch2: Texture2D = G.tex("ch_hunter_0")
-	draw_texture_rect_region(ch2, Rect2(fp.x + 90, fp.y - 100, 64, 96), Rect2(0, 48, 16, 24))
+	film.paint(self, t)

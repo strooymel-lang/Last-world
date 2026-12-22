@@ -56,6 +56,46 @@ var flash := 0.0
 var over := false
 
 
+var slow_time := 0.0
+var warning_time := 0.0
+var warmup := 5.0
+var perf_note: Label
+var rain_count := 0
+var weather_visible := false
+
+func _reset_monitor() -> void:
+	slow_time = 0.0
+	warmup = 5.0
+	warning_time = 0.0
+	perf_note.hide()
+	rain_count = [0, 62, 100, 140][int(G.settings.motion)]
+	fx_ctl.queue_redraw()
+
+
+func _watch_frames(dt: float, fps: float) -> void:
+	if warning_time > 0.0:
+		warning_time -= dt
+		if warning_time <= 0.0:
+			perf_note.hide()
+			warmup = 90.0
+		return
+	if warmup > 0.0:
+		warmup -= dt
+		return
+	if world.frozen or world.speed == 0 or holder.visible:
+		slow_time = 0.0
+		return
+	if G.settings.light + G.settings.motion + G.settings.detail + G.settings.frames == 0:
+		return
+	var target := float(G.FPS[int(G.settings.frames)])
+	slow_time = maxf(0.0, slow_time + (dt if fps < target * 0.73 else -dt * 2.0))
+	if slow_time >= 6.0:
+		slow_time = 0.0
+		perf_note.text = "  Низкая частота кадров · %d FPS  \n  Снизьте графику в меню ⋮  \n  Телефон может нагреваться  " % roundi(fps)
+		perf_note.show()
+		warning_time = 9.0
+
+
 func _ready() -> void:
 	world = World.new()
 	add_child(world)
@@ -76,6 +116,15 @@ func _ready() -> void:
 	world.game_over.connect(_on_game_over)
 	_build_ui()
 	_build_overlay()
+	perf_note = Label.new()
+	perf_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	perf_note.add_theme_font_size_override("font_size", 17)
+	perf_note.add_theme_color_override("font_color",Color("ffcb59"))
+	perf_note.add_theme_stylebox_override("normal",G._btn_style(Color("21161bef"),Color("ff9640")))
+	root.add_child(perf_note)
+	perf_note.position = Vector2(12,70)
+	G.graphics_changed.connect(_reset_monitor)
+	_reset_monitor()
 	ambient = Ambient.new()
 	ambient.world = world
 	add_child(ambient)
@@ -186,7 +235,7 @@ func _on_touch(ev: InputEvent) -> void:
 		if ti2 != null and (ti2.p as Vector2).distance_to(ev.position) > 14.0:
 			ti2.moved = true
 		if touches.size() == 1:
-			cam.position -= ev.relative / cam.zoom.x
+			cam.position -= ev.relative / cam.zoom.x * (0.5 + float(G.settings.pan))
 			_clamp_cam()
 		elif touches.size() >= 2:
 			var d := _pinch_dist()
@@ -233,6 +282,11 @@ func _input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
 		if ev.pressed:
 			p_active = pscroll.get_global_rect().has_point(ev.position)
+			if p_active and panel_kind == "menu":
+				for slider in pscroll.find_children("*","HSlider",true,false):
+					if slider.is_visible_in_tree() and slider.get_global_rect().has_point(ev.position):
+						p_active = false
+						break
 			p_drag = false
 			p_start = ev.position
 		else:
@@ -683,7 +737,7 @@ func _show_menu() -> void:
 	box.add_child(_btn("▶  Продолжить игру", _close_panel, 220, "BtnGo"))
 	box.add_child(_btn("Сохранить сейчас", func(): save_game()))
 	var section := Label.new()
-	section.text = "ЗВУК И ОБЩИЕ НАСТРОЙКИ"
+	section.text = "ГРАФИКА, УПРАВЛЕНИЕ И ЗВУК"
 	section.add_theme_font_size_override("font_size", 15)
 	section.add_theme_color_override("font_color", Color(0.86, 0.72, 0.43))
 	box.add_child(section)
@@ -1237,6 +1291,7 @@ func _order(kind: String) -> void:
 
 # =================================================================== кадр
 func _process(delta: float) -> void:
+	_watch_frames(minf(delta,0.25), Engine.get_frames_per_second())
 	ui_t -= delta
 	if ui_t <= 0.0:
 		ui_t = 0.25
@@ -1271,9 +1326,10 @@ func _process(delta: float) -> void:
 	if world.weather == "storm" and randf() < delta * 0.15:
 		flash = 0.6
 	flash = maxf(0.0, flash - delta * 1.5)
-	if world.weather in ["rain", "storm", "snow"] and not bool(G.settings.low_gfx):
+	if world.weather in ["rain", "storm", "snow"] and rain_count > 0:
 		var fall := 1.4 if world.weather == "storm" else (0.35 if world.weather == "snow" else 1.0)
-		for i in particles.size():
+		weather_visible = true
+		for i in rain_count:
 			var p: Vector2 = particles[i]
 			p.y += delta * fall * (1.2 if world.weather != "snow" else 0.4)
 			p.x += delta * (0.12 if world.weather != "snow" else sin(p.y * 9.0 + i) * 0.04)
@@ -1283,7 +1339,8 @@ func _process(delta: float) -> void:
 				p.x -= 1.0
 			particles[i] = p
 		fx_ctl.queue_redraw()
-	elif flash > 0.0:
+	elif flash > 0.0 or weather_visible:
+		weather_visible = flash > 0.0
 		fx_ctl.queue_redraw()
 
 
@@ -1318,11 +1375,13 @@ func _update_hud() -> void:
 func _draw_weather() -> void:
 	var s := fx_ctl.size
 	if world.weather == "rain" or world.weather == "storm":
-		for p in particles:
+		for i in rain_count:
+			var p: Vector2 = particles[i]
 			var a := Vector2(p.x * s.x, p.y * s.y)
 			fx_ctl.draw_line(a, a + Vector2(-4, 14), Color(0.7, 0.8, 1.0, 0.45), 1.5)
 	elif world.weather == "snow":
-		for p in particles:
+		for i in rain_count:
+			var p: Vector2 = particles[i]
 			fx_ctl.draw_rect(Rect2(p.x * s.x, p.y * s.y, 3, 3), Color(1, 1, 1, 0.8))
 	if flash > 0.0:
 		fx_ctl.draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 1, flash * 0.5))
