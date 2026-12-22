@@ -183,3 +183,4 @@ static func run(root) -> void:
 	root.check("При дальнем обзоре пролёт завершается за краем",not dragon.visible)
 	sky.free()
 	preload("res://tests/expansion.gd").run(root)
+	preload("res://tests/settlement_ui.gd").hazards(root)

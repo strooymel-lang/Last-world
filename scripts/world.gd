@@ -81,11 +81,14 @@ const FIRST_RAID_DELAY := 720.0
 const RAID_DELAY_MIN := 600.0
 const RAID_DELAY_MAX := 900.0
 var raid_cd := FIRST_RAID_DELAY
+var tiers=preload("res://scripts/facades.gd").new()
 var province=preload("res://scripts/province.gd").new()
 var snow_cover := 0.0
 var horse_pos := Vector2.ZERO
 var horse_goal := Vector2.ZERO
 var horse_wait := 0.0
+var horse_walk:=0.0
+var horse_rest:=0.0
 var horse_phase := 0.0
 var horse_side := -1.0
 var horse_moving := false
@@ -102,7 +105,7 @@ func site_seconds(site: Dictionary, dt: float) -> float:
 
 func site_eta(site: Dictionary) -> int:
 	var remaining := float(site.upg) if site.done else float(site.time) * (1.0 - float(site.prog))
-	return maxi(0, ceili(remaining / maxi(1, int(crews.get(site.id, 0))) - 0.00001))
+	return maxi(0, ceili(remaining - 0.00001))
 
 
 func site_caption(site: Dictionary) -> String:
@@ -110,11 +113,12 @@ func site_caption(site: Dictionary) -> String:
 	var task := "Улучшение" if site.done else "Стройка %d%%" % int(float(site.prog)*100)
 	if count == 0:
 		return task + " · нужен строитель"
-	return "%s · строителей %d · ещё %d с" % [task, count, site_eta(site)]
+	return "%s · темп ×%d · осталось %d с работы" % [task, count, site_eta(site)]
 
 
 func release_mount(v: Villager) -> void:
 	v.mounted = false
+	v.saddle_rest=0
 	if horse_pos == Vector2.ZERO:
 		horse_pos = v.pos
 		horse_goal = Vector2.ZERO
@@ -135,7 +139,17 @@ func _walk_horse(dt: float) -> void:
 	# The spearman's route ends at the current position, so wait for him.
 	for v in villagers:
 		if v.alive and v.goal == "tame" and v.state in ["walk","work"]:
+			horse_rest=0
 			return
+	if raid_on or nearest_hostile(horse_pos,150)!=null:
+		horse_rest=0
+	elif horse_rest>0:
+		horse_rest=maxf(0,horse_rest-dt)
+		return
+	elif horse_walk>=225 and horse_goal==Vector2.ZERO:
+		horse_rest=11
+		horse_walk=0
+		return
 	horse_wait = maxf(0.0,horse_wait-dt)
 	if horse_wait > 0:
 		return
@@ -160,6 +174,7 @@ func _walk_horse(dt: float) -> void:
 	var delta := next-horse_pos
 	if absf(delta.x)>0.01:
 		horse_side = signf(delta.x)
+	horse_walk+=delta.length()
 	horse_phase = fposmod(horse_phase+delta.length()*TAU/30.0,TAU)
 	horse_moving = true
 	horse_pos = next
@@ -1540,7 +1555,7 @@ func upgrade_cost(b: Dictionary) -> Dictionary:
 
 
 func upgrade_time(b: Dictionary) -> float:
-	return maxf(8.0, float(b.time) * 0.5 * float(b.lvl))
+	return maxf(8.0, float(G.BUILD[b.type].time) * 0.5 * float(b.lvl))
 
 
 func can_afford_upgrade(b: Dictionary) -> bool:
@@ -1695,7 +1710,7 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) ->
 	var info: Dictionary = G.BUILD[t]
 	var rs2 := rot_size(t, rot)
 	var b := {"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": rs2.x, "sy": rs2.y, "rot": rot,
-		"prog": 0.0, "done": false, "time": float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0, "upg": 0.0, "upg_t": 1.0, "upg_stamp": 0.0, "pri": false}
+		"prog": 0.0, "done": false, "time": 2.0*float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0, "upg": 0.0, "upg_t": 1.0, "upg_stamp": 0.0, "pri": false}
 	next_bid += 1
 	buildings[b.id] = b
 	for fc in footprint_cells(b):
@@ -1722,6 +1737,15 @@ func can_move_to(b: Dictionary, c: Vector2i, rot: int) -> bool:
 		if solid_own:
 			solid[fc.y * W + fc.x] = 1
 	return ok
+
+
+func placement_ok()->bool:
+	if ghost.is_empty(): return false
+	var rot:=int(ghost.get("rot",0))
+	if ghost.has("move"):
+		var b=get_building(int(ghost.move))
+		return b!=null and can_move_to(b,ghost.cell,rot)
+	return can_afford(ghost.type) and can_place(ghost.type,ghost.cell,rot) and int(G.BUILD[ghost.type].get("lvl",1))<=hall_level() and (ghost.type!="townhall" or not has_hall())
 
 
 func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
@@ -3085,8 +3109,11 @@ func _draw() -> void:
 						_draw_obj(it[2])
 					4:
 						_shadow(horse_pos,14)
-						art.horse(self,horse_pos,horse_side,horse_phase if horse_moving else 0.0,false,0.0,0.0 if horse_moving else horse_wait)
+						if selected.get("kind","")=="horse": draw_arc(horse_pos,17,0,TAU,22,Color("ffcb70"),1.4)
+						if horse_rest>0: sleeping_horse(horse_pos,horse_side)
+						else: art.horse(self,horse_pos,horse_side,horse_phase if horse_moving else 0.0,false,0.0,0.0 if horse_moving else horse_wait)
 	_draw_falls()
+	province.draw_events()
 	if stronghold!=null: stronghold.draw_rain()
 	# A quiet, purely symbolic memorial; no extra PointLight2D slots.
 	for m in memorials:
@@ -3342,6 +3369,9 @@ func _draw_villager(v: Villager) -> void:
 		draw_set_transform(Vector2.ZERO)
 	elif v.state=="work" and v.work_kind=="gather" and v._at_resource():
 		_draw_harvest(v,obj_at(v.gdata.cell))
+	elif v.mounted and v.saddle_rest>0:
+		sleeping_horse(v.pos+Vector2(-9,0),-1)
+		_spr(province.skin(v),Rect2(0,0,16,24),v.pos+Vector2(12,1),false,Color("b98be1"))
 	elif v.mounted and v.state != "sleep" and not in_water_px(v.pos):
 		var thrust := sin(clampf((1.0-v.atk_cd)*3.0,0,1)*PI) if v.state=="hunt" else 0.0
 		var side := (-1.0 if v.dir==2 else 1.0) if v.dir>=2 else v.facing
@@ -3418,9 +3448,21 @@ func _draw_villager(v: Villager) -> void:
 			var text_pos := Vector2(v.pos.x - line_size.x * 0.5, box_pos.y + 13.0 + float(i) * line_h)
 			draw_string_outline(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.015, 0.02, 0.025, 0.95 * fade))
 			draw_string(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.96, 0.84, fade))
-	if v.hp < Villager.MAXHP * 0.6:
-		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16, 2)), Color(0, 0, 0, 0.7))
-		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16.0 * v.hp / v.hp_limit(), 2)), Color(0.85, 0.2, 0.2))
+	health_strip(v.pos+Vector2(0,-43 if v.mounted or v.spartan else -32),v.hp,v.hp_limit(),selected.get("ref")==v if selected.get("kind")=="villager" else false)
+
+
+func health_strip(p:Vector2,hp:float,cap:float,focused:=false)->void:
+	if hp<=0 or (hp>=cap and not focused): return
+	var r:=clampf(hp/maxf(1,cap),0,1)
+	var ink:=Color("77ec9c") if r>0.60 else (Color("ffc354") if r>0.30 else Color("ff635b"))
+	var scale_factor:=clampf(1.25/camera.zoom.x,0.85,1.65) if camera!=null else 1.0
+	var origin:=p-Vector2(11,1.5)*scale_factor
+	var bar:=Rect2(origin,Vector2(22,3)*scale_factor)
+	draw_rect(bar.grow(2.0*scale_factor),Color(ink,0.19))
+	draw_rect(bar.grow(scale_factor),Color("131424e6"))
+	bar.size.x*=r
+	draw_rect(bar,ink)
+	draw_line(origin,origin+Vector2(bar.size.x,0),Color(1,1,1,0.5),0.7*scale_factor)
 
 
 func _wrap_speech(raw: String, max_width: float, font_size: int) -> PackedStringArray:
@@ -3525,9 +3567,7 @@ func _draw_animal(a: Animal) -> void:
 		_draw_swimmer(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(0, 1), a.face == -1, Color.WHITE, float(a.swim), int(a.get_instance_id() % 97), -fh - 6.0)
 	else:
 		_spr(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(float(a.face) * sin(a.attack_pose / 0.18 * PI) * 1.5, 1), a.face == -1)
-	if a.hp < a.maxhp:
-		draw_rect(Rect2(a.pos + Vector2(-9, -fh - 2), Vector2(18, 2)), Color(0, 0, 0, 0.7))
-		draw_rect(Rect2(a.pos + Vector2(-9, -fh - 2), Vector2(18.0 * a.hp / a.maxhp, 2)), Color(0.85, 0.25, 0.2))
+	health_strip(a.pos+Vector2(0,-fh-4),a.hp,a.maxhp,selected.get("kind","")=="animal" and selected.ref==a)
 	if selected.get("kind", "") == "animal" and selected.ref == a:
 		draw_arc(a.pos + Vector2(0, -8), 16.0, 0.0, TAU, 18, Color(1, 0.4, 0.3), 2.0)
 
@@ -3628,7 +3668,11 @@ func _draw_building(b: Dictionary) -> void:
 		if b.type not in ["campfire","wall","farm"]:
 			province.foundation(Vector2(bx,by),int(b.sx)*T)
 		if b.type=="market":
-			province.sprite(14,Vector2(bx,by),Vector2(67,59))
+			province.sprite(14,Vector2(bx,by),Vector2(67,59),bflip)
+		elif G.ultra!=null and b.type in tiers.TYPES:
+			tiers.paint(self,b.type,blv,Vector2(bx,by),bflip,longitudinal)
+			if night_f>0.05 and b.type=="house":
+				draw_texture_rect(G.tex("glow"),Rect2(bx-19,by-37,38,38),false,Color(1,0.63,0.16,0.55*night_f))
 		elif G.ultra != null and G.Ultra.ART.has(b.type) and cf_lit:
 			var index: int = blv-1 if b.type=="house" else G.Ultra.ART[b.type]
 			var dims := Vector2(int(b.sx)*T,fh)
@@ -3685,7 +3729,9 @@ func _draw_building(b: Dictionary) -> void:
 		var shown := maxf(2.0, fh * p)
 		var src := Rect2(0, fh - shown, fw, shown)
 		var bc := Vector2(bx, by).round()
-		if longitudinal:
+		if G.ultra!=null and b.type in tiers.TYPES:
+			tiers.paint(self,b.type,blv,bc,bflip,longitudinal,p,0.95)
+		elif longitudinal:
 			_long_building(tex_name,b.type,blv,tex,bc,bflip,p,Color(1,1,1,0.95))
 		else:
 			_spr(tex,src,bc,bflip,Color(1,1,1,0.95))
@@ -3720,6 +3766,8 @@ func _draw_building(b: Dictionary) -> void:
 
 
 	if stronghold!=null and b.done: stronghold.draw_post(b,Vector2(bx,by))
+	elif b.get("wounds",0)>0:
+		health_strip(Vector2(bx,by+3),160*b.lvl-b.wounds,160*b.lvl)
 
 func _draw_overlay() -> void:
 	for s in shots:
@@ -3737,11 +3785,7 @@ func _draw_overlay() -> void:
 		var gs := rot_size(t, grot)
 		var sx: int = gs.x
 		var sy: int = gs.y
-		var ok: bool = can_place(t, c, grot) and can_afford(t)
-		if ghost.has("move"):
-			var mb = get_building(int(ghost.move))
-			ok = mb != null and can_move_to(mb, c, grot)
-		ghost.ok = ok
+		var ok:bool=ghost.get("ok",false)
 		var col := Color(0.3, 1, 0.4, 0.35) if ok else Color(1, 0.3, 0.25, 0.4)
 		for dy in sy:
 			for dx in sx:
@@ -3760,6 +3804,10 @@ func _draw_overlay() -> void:
 		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
 		if t == "farm":
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
+		elif G.ultra!=null and t in tiers.TYPES:
+			tiers.paint(self,t,level,bc,grot>=2,sy>sx,1.0,0.72)
+		elif t=="market":
+			province.sprite(14,bc,Vector2(67,59),grot>=2,Color(1,1,1,0.72))
 		elif G.ultra != null and G.Ultra.ART.has(t):
 			var idx: int = level-1 if t=="house" else G.Ultra.ART[t]
 			var height: int = tex.get_height() + (T if sy>sx else 0)
@@ -3788,7 +3836,25 @@ func _draw_overlay() -> void:
 
 
 # =================================================================== выбор объектов
+func horse_info()->String:
+	var activity:="Гуляет" if horse_moving else "Пасётся"
+	if horse_rest>0: activity="Лежит · отдых %d с"%ceili(horse_rest)
+	return "%s\nСкорость · 29 пикс./с    В седле · +38%%\nДо привала · %d клеток\n%s"%[activity,ceili(maxf(0,225-horse_walk)/T),"Доступен копейщику" if cavalry_unlocked() else "Нужна казарма 3-го уровня"]
+
+
+func sleeping_horse(p:Vector2,side:float)->void:
+	var breath:=sin(anim_t*2.8)*0.55
+	draw_set_transform(p,0,Vector2(side,1))
+	for i in [-1,1]:
+		draw_line(Vector2(8*i,-4),Vector2(8*i-5,-1),Color("b9b5b5"),3.2)
+		draw_line(Vector2(8*i-5,-1),Vector2(8*i+1,-1),Color("e9e3d9"),2.5)
+	draw_texture_rect_region(G.tex("a_horse"),Rect2(-18,-20+breath,36,19),Rect2(0,30,36,21))
+	draw_set_transform(Vector2.ZERO)
+
+
 func pick(wp: Vector2) -> Dictionary:
+	if horse_pos!=Vector2.ZERO and wp.distance_to(horse_pos-Vector2(0,10))<21:
+		return {"kind":"horse"}
 	var debris = remains_at(cell_of(wp))
 	if debris != null:
 		return {"kind":"remains","ref":debris}
@@ -3797,7 +3863,7 @@ func pick(wp: Vector2) -> Dictionary:
 	for v in villagers:
 		if v.inside:
 			continue
-		var d: float = v.pos.distance_to(wp + Vector2(0, 8))
+		var d: float = (v.pos-Vector2(0,province.height_at(v.pos))).distance_to(wp + Vector2(0, 8))
 		if d < bd:
 			bd = d
 			best = v
@@ -3810,7 +3876,7 @@ func pick(wp: Vector2) -> Dictionary:
 		var c := cell_of(a.pos)
 		if revealed[c.y * W + c.x] == 0:
 			continue
-		var d2: float = a.pos.distance_to(wp + Vector2(0, 8))
+		var d2: float = (a.pos-Vector2(0,province.height_at(a.pos))).distance_to(wp + Vector2(0, 8))
 		if d2 < bd:
 			bd = d2
 			best = a
@@ -3831,6 +3897,8 @@ func pick(wp: Vector2) -> Dictionary:
 				if hit.type in UPG_TEX and int(hit.lvl) > 1:
 					key += "_%d" % mini(3,int(hit.lvl))
 				var height := G.tex(key).get_height() + (T if hit.sy > hit.sx else 0)
+				if G.ultra!=null and hit.type in tiers.TYPES:
+					height=87 if hit.sy>hit.sx else tiers.HEIGHT[tiers.TYPES.find(hit.type)]
 				if wp.y < (hit.y + hit.sy)*T - height - 2:
 					continue
 			return {"kind": "building", "ref": hit}
@@ -3885,7 +3953,7 @@ func to_dict() -> Dictionary:
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
-		"horse": [horse_pos.x, horse_pos.y], "raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover, "wild_attack_cd": wild_attack_cd}
+		"horse": [horse_pos.x, horse_pos.y],"horse_rest":horse_rest,"horse_walk":horse_walk, "raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover, "wild_attack_cd": wild_attack_cd}
 
 
 func load_dict(d: Dictionary) -> bool:
@@ -3966,6 +4034,8 @@ func load_dict(d: Dictionary) -> bool:
 	horse_goal = Vector2.ZERO
 	horse_wait = 0.0
 	horse_pos = Vector2(mount_point[0],mount_point[1])
+	horse_rest=float(d.get("horse_rest",0))
+	horse_walk=float(d.get("horse_walk",0))
 	_pasture()
 	province.setup(self,d.get("province",{}))
 	if season() == 3:

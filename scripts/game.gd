@@ -23,11 +23,11 @@ var banner_tw: Tween
 var btn_hints: Button
 var hint_ver_shown := -1
 var pscroll: ScrollContainer
-var p_active := false
-var p_drag := false
-var scroll_origin:=0
-var p_start := Vector2.ZERO
-var p_off: Array = []
+var gesture=preload("res://scripts/panel_gesture.gd").new()
+var site_pad=preload("res://scripts/site_pad.gd").new()
+var craft_rows:Dictionary={}
+var stock_lines:Dictionary={}
+var queue_line:Label
 var chat_ver_shown := -1
 var chat_rich: RichTextLabel
 var toast_box: VBoxContainer
@@ -36,7 +36,7 @@ var crew_label: Label
 var card: PanelContainer
 var card_box: VBoxContainer
 var bottom_bar: PanelContainer
-var build_bar: PanelContainer
+var build_bar: Control
 var build_label: Label
 var fx_ctl: Control
 var ambient: Ambient
@@ -252,57 +252,9 @@ func _on_touch(ev: InputEvent) -> void:
 			cam.zoom = Vector2.ONE * clampf(cam.zoom.x / 1.1, 0.55, 3.6)
 
 
-func _collect_buttons(n: Node, out: Array) -> void:
-	for c in n.get_children():
-		if c is Button:
-			out.append(c)
-		_collect_buttons(c, out)
-
-
-func _freeze_buttons() -> void:
-	if pscroll == null:
-		return
-	var all: Array = []
-	_collect_buttons(pscroll, all)
-	for b in all:
-		if not b.disabled:
-			b.disabled = true
-			p_off.append(b)
-
-
-func _unfreeze_buttons() -> void:
-	await get_tree().create_timer(0.12).timeout
-	for b in p_off:
-		if is_instance_valid(b):
-			b.disabled = false
-	p_off.clear()
-
-
 func _input(ev: InputEvent) -> void:
-	if pscroll == null or not is_instance_valid(pscroll) or not holder.visible:
-		return
-	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
-		if ev.pressed:
-			p_active = pscroll.get_global_rect().has_point(ev.position)
-			if p_active and panel_kind == "menu":
-				for slider in pscroll.find_children("*","HSlider",true,false):
-					if slider.is_visible_in_tree() and slider.get_global_rect().has_point(ev.position):
-						p_active = false
-						break
-			p_drag = false
-			p_start = ev.position
-			scroll_origin=pscroll.scroll_vertical
-		else:
-			if p_drag:
-				_unfreeze_buttons()
-			p_active = false
-			p_drag = false
-	elif ev is InputEventMouseMotion and p_active and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
-		if not p_drag and ev.position.distance_to(p_start) > 12.0:
-			p_drag = true
-			_freeze_buttons()
-		if p_drag:
-			pscroll.scroll_vertical=scroll_origin+roundi(p_start.y-ev.position.y)
+	if panel_kind!="map":
+		gesture.handle(ev,pscroll)
 
 
 func _tap(sp: Vector2) -> void:
@@ -314,6 +266,7 @@ func _tap(sp: Vector2) -> void:
 		world.ghost = {"type": build_type, "cell": c, "ok": false, "rot": build_rot}
 		if keep_move != null:
 			world.ghost["move"] = keep_move
+		site_pad.sync()
 		return
 	var p := world.pick(wp)
 	world.selected = p
@@ -400,6 +353,10 @@ func _banner(text: String, kind: String) -> void:
 		col = Color(0.7, 1.0, 0.55)
 		bg = Color(0.03, 0.16, 0.05, 0.9)
 		edge = Color(0.55, 0.95, 0.45)
+	elif kind=="watch":
+		col=Color("ffd990")
+		bg=Color("271829ee")
+		edge=Color("dfab56")
 	elif kind == "info":
 		col = Color(1.0, 0.88, 0.45)
 		bg = Color(0.17, 0.10, 0.02, 0.9)
@@ -411,6 +368,7 @@ func _banner(text: String, kind: String) -> void:
 	sb.set_corner_radius_all(12)
 	sb.set_content_margin_all(10)
 	banner_panel.add_theme_stylebox_override("panel", sb)
+	banner_lbl.add_theme_font_size_override("font_size",23 if kind=="watch" else 38)
 	banner_lbl.text = text
 	banner_lbl.add_theme_color_override("font_color", col)
 	if banner_tw != null and banner_tw.is_valid():
@@ -590,21 +548,18 @@ func _build_ui() -> void:
 		bb.add_child(b)
 
 	# панель размещения здания
-	build_bar = PanelContainer.new()
-	build_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	build_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	build_bar.visible = false
-	root.add_child(build_bar)
-	var bh := HBoxContainer.new()
-	build_bar.add_child(bh)
-	build_label = Label.new()
-	build_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	build_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	build_label.add_theme_font_size_override("font_size", 17)
-	bh.add_child(build_label)
-	bh.add_child(_btn("Повернуть", _rotate_build, 130, "BtnBuild"))
-	bh.add_child(_btn("Поставить", _place_ghost, 150, "BtnGo"))
-	bh.add_child(_btn("X", _end_build, 56))
+	build_bar = site_pad
+	root.add_child(site_pad)
+	site_pad.setup(self)
+	build_label=Label.new()
+	build_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	build_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	build_label.grow_horizontal=Control.GROW_DIRECTION_BOTH
+	build_label.grow_vertical=Control.GROW_DIRECTION_BEGIN
+	build_label.offset_bottom=-78
+	build_label.add_theme_font_size_override("font_size",16)
+	build_label.add_theme_stylebox_override("normal",G._btn_style(Color("11151dec"),Color("bd9557")))
+	site_pad.add_child(build_label)
 
 	# карточка выбранного объекта
 	card = PanelContainer.new()
@@ -626,7 +581,9 @@ func _build_ui() -> void:
 	holder.add_theme_constant_override("margin_top", 56)
 	holder.add_theme_constant_override("margin_bottom", 70)
 	holder.visible = false
+	holder.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	root.add_child(holder)
+	root.move_child(bottom_bar,-1)
 
 
 func _cycle_speed() -> void:
@@ -638,8 +595,9 @@ func _cycle_speed() -> void:
 # =================================================================== панели
 func _close_panel() -> void:
 	holder.visible = false
-	p_active=false
-	p_drag=false
+	gesture.reset()
+	craft_rows.clear()
+	stock_lines.clear()
 	pscroll = null
 	panel_kind = ""
 	detail_v = null
@@ -650,6 +608,9 @@ func _close_panel() -> void:
 
 func _open_panel(title: String, kind: String = "") -> VBoxContainer:
 	_close_panel()
+	if build_type!="": _end_build()
+	card.hide()
+	world.selected={}
 	panel_kind = kind if kind != "" else title
 	holder.visible = true
 	var pc := PanelContainer.new()
@@ -669,6 +630,7 @@ func _open_panel(title: String, kind: String = "") -> VBoxContainer:
 	# Разделы переключаются нижней постоянной панелью.
 	var sc := ScrollContainer.new()
 	sc.follow_focus=false
+	sc.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	sc.scroll_vertical=0
 	sc.scroll_deadzone = 100000
 	pscroll = sc
@@ -792,7 +754,7 @@ func _show_menu() -> void:
 func _show_build() -> void:
 	var box := _open_panel("Строительство", "build")
 	var hint := Label.new()
-	hint.text = "Выберите здание и коснитесь карты, чтобы поставить его."
+	hint.text = "Выберите здание. Стрелки сдвигают его на клетку, круговая стрелка разворачивает на 180°."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
 	hint.add_theme_font_size_override("font_size", 16)
 	box.add_child(hint)
@@ -828,7 +790,7 @@ func _show_build() -> void:
 		at.atlas = tx0
 		var fw0: int = 32 if k == "campfire" else tx0.get_width()
 		at.region = Rect2(0, 0, fw0, tx0.get_height())
-		th.texture = at
+		th.texture = world.tiers.tile(k,1) if G.ultra!=null and k in world.tiers.TYPES else at
 		th.custom_minimum_size = Vector2(64, 64)
 		th.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		th.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -840,7 +802,7 @@ func _show_build() -> void:
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
 		lb.add_theme_font_size_override("font_size", 15)
 		var miss_txt := ""
-		var tt := "%s\n%s\n%d с" % [info.name, _cost_text(info.cost), int(info.time)]
+		var tt := "%s\n%s\n%d с" % [info.name, _cost_text(info.cost), 2*int(info.time)]
 		if need > world.hall_level():
 			tt += " · Ратуша ур. %d" % need
 		elif locked:
@@ -884,10 +846,9 @@ func _start_build(t: String) -> void:
 	build_rot = 0
 	var c := world.cell_of(cam.position)
 	world.ghost = {"type": t, "cell": c - Vector2i(int(info.size[0]) / 2, int(info.size[1]) / 2), "ok": false, "rot": 0}
-	bottom_bar.visible = false
-	build_bar.visible = true
+	site_pad.sync()
 	card.visible = false
-	build_label.text = "%s: %s. Коснитесь карты, чтобы выбрать место." % [info.name, _cost_text(info.cost)]
+	build_label.text = "  %s   ·   %s  " % [info.name, _cost_text(info.cost)]
 
 
 func _start_move(b: Dictionary) -> void:
@@ -896,10 +857,9 @@ func _start_move(b: Dictionary) -> void:
 	build_rot = int(b.rot)
 	world.ghost = {"type": build_type, "cell": Vector2i(int(b.x), int(b.y)), "ok": false, "rot": build_rot, "move": int(b.id)}
 	world.selected = {}
-	bottom_bar.visible = false
-	build_bar.visible = true
+	site_pad.sync()
 	card.visible = false
-	build_label.text = "Перенос: %s (бесплатно). Коснитесь карты, чтобы выбрать новое место." % str(G.BUILD[b.type].name)
+	build_label.text = "  %s   ·   Перенос бесплатно  " % str(G.BUILD[b.type].name)
 
 
 func _rotate_build() -> void:
@@ -909,20 +869,36 @@ func _rotate_build() -> void:
 	if t == "wall":
 		_toast("Забор сам соединяется с соседними заборами")
 		return
-	var size_before := world.rot_size(t, build_rot)
-	if size_before.x == size_before.y:
-		# Разворот вокруг середины передней кромки переносит квадрат на другую сторону.
-		var shift := size_before.y if build_rot < 2 else -size_before.y
-		world.ghost.cell += Vector2i(0, shift)
-		build_rot = (build_rot + 2) % 4
-	else:
-		# У прямоугольника два положения. Сохраняем опорную клетку и старые пары 2/3.
-		build_rot = build_rot ^ 1
-	world.ghost.rot = build_rot
-	world.ghost.ok = false
+	_orient(build_rot ^ 2)
+
+
+func _change_axis()->void:
+	if world.ghost.is_empty(): return
+	var footprint:=world.rot_size(build_type,build_rot)
+	if footprint.x!=footprint.y: _orient(build_rot ^ 1)
+
+
+func _orient(rot:int)->void:
+	build_rot=rot
+	world.ghost.rot=rot
+	_nudge(Vector2i.ZERO)
+
+
+func _nudge(dir:Vector2i)->void:
+	if world.ghost.is_empty(): return
+	var limit:=Vector2i(World.W,World.H)-world.rot_size(build_type,build_rot)
+	var cell:Vector2i=world.ghost.cell+dir
+	world.ghost.cell=Vector2i(clampi(cell.x,0,limit.x),clampi(cell.y,0,limit.y))
+	var focus:Vector2=(Vector2(world.ghost.cell)+Vector2(world.rot_size(build_type,build_rot))*0.5)*T
+	var screen:=get_viewport().get_canvas_transform()*focus
+	var margin:=Vector2(136,182)
+	var bounded:=screen.clamp(margin,root.size-margin)
+	if not screen.is_equal_approx(bounded):
+		cam.position+=(screen-bounded)/cam.zoom
+		_clamp_cam()
+		cam.force_update_scroll()
+	site_pad.sync()
 	world.queue_redraw()
-	var footprint := world.rot_size(t, build_rot)
-	_toast("%s · %d×%d · %s" % [G.BUILD[t].name, footprint.x, footprint.y, ["вход снизу", "вход слева", "вход сверху", "вход справа"][build_rot]])
 
 
 func _place_ghost() -> void:
@@ -945,6 +921,7 @@ func _place_ghost() -> void:
 		_toast("Здесь строить нельзя (занято, вода, туман или нет горной породы)")
 	else:
 		_toast("Заложено: " + str(G.BUILD[t].name) + ". Нужен строитель!")
+		if t!="wall": _end_build()
 
 
 func _end_build() -> void:
@@ -1101,89 +1078,79 @@ func _show_inventory(tab: int = 0) -> void:
 	var cap := Label.new()
 	cap.text = "Вместимость каждого ресурса: %d" % world.stock_cap()
 	st.add_child(cap)
-	var shown := 0
-	for k in G.RES_ORDER:
-		var n := world.get_stock(k)
-		if n > 0:
-			var row := HBoxContainer.new()
-			row.add_child(_icon("i_" + k, 26))
-			var l := Label.new()
-			l.text = "%s: %d" % [G.RES_NAME[k], n]
-			row.add_child(l)
-			st.add_child(row)
-			shown += 1
-	if shown == 0:
-		var e := Label.new()
-		e.text = "Склад пуст"
-		st.add_child(e)
-	var cr := VBoxContainer.new()
-	cr.name = "Крафт"
+	for key in G.RES_ORDER:
+		var row:=HBoxContainer.new()
+		row.add_child(_icon("i_"+key,26))
+		var line:=Label.new()
+		row.add_child(line)
+		st.add_child(row)
+		stock_lines[key]=line
+	var cr:=VBoxContainer.new()
+	cr.name="Крафт"
 	tc.add_child(cr)
-	if not world.craft_queue.is_empty():
-		var counts := {}
-		var order: Array = []
-		for q in world.craft_queue:
-			var qn: String = str(q.name)
-			if not counts.has(qn):
-				counts[qn] = 0
-				order.append(qn)
-			counts[qn] = int(counts[qn]) + 1
-		var parts: Array = []
-		for nm in order:
-			parts.append("%s ×%d" % [str(nm), int(counts[nm])])
-		var ql := Label.new()
-		ql.text = "В работе: %s\nСейчас: %s, осталось %d с" % [", ".join(parts), str(world.craft_queue[0].name), int(world.craft_queue[0].left)]
-		ql.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ql.add_theme_font_size_override("font_size", 16)
-		ql.add_theme_color_override("font_color", Color(0.95, 0.85, 0.5))
-		cr.add_child(ql)
-	for r in G.RECIPES:
-		var can := 999999
-		var need_bb: Array = []
-		for k in r["in"]:
-			var need_n: int = int(r["in"][k])
-			var have: int = world.get_stock(str(k))
-			can = mini(can, int(have / float(need_n)))
-			var nm2: String = str(G.RES_NAME[k])
-			if have >= need_n:
-				need_bb.append("%s %d/%d" % [nm2, have, need_n])
-			else:
-				need_bb.append("[color=#ff5a4a]%s %d/%d[/color]" % [nm2, have, need_n])
-		var has_st: bool = world.has_station(str(r.st))
-		var outs: Array = []
-		for k in r["out"]:
-			outs.append("%s %d" % [str(G.RES_NAME.get(k, k)), int(r["out"][k])])
-		var can_txt := "[color=#7be07b]можно сделать: %d[/color]" % can
-		if can <= 0:
-			can_txt = "[color=#ff5a4a]не хватает ресурсов[/color]"
-		var st_txt := "[color=#9aa0aa]%s[/color]" % str(G.STATION_NAME[r.st])
-		if not has_st:
-			st_txt = "[color=#ff5a4a]нужна постройка: %s[/color]" % str(G.STATION_NAME[r.st])
-		var row2 := HBoxContainer.new()
-		row2.add_theme_constant_override("separation", 8)
-		var info_l := _rich("[b]%s[/b] → %s · %s\nНужно (есть/надо): %s\n%s" % [str(r.name), ", ".join(outs), can_txt, ", ".join(need_bb), st_txt], 16)
-		row2.add_child(info_l)
-		var bcol := VBoxContainer.new()
-		var b1 := _btn("Создать", _craft.bind(str(r.id), 1), 110)
-		b1.disabled = can <= 0 or not has_st
-		bcol.add_child(b1)
-		if can >= 2 and has_st:
-			var nn: int = mini(can, 5)
-			bcol.add_child(_btn("×%d" % nn, _craft.bind(str(r.id), nn), 110))
-		row2.add_child(bcol)
-		cr.add_child(row2)
-		var sep := HSeparator.new()
-		cr.add_child(sep)
-	tc.current_tab = tab
+	queue_line=Label.new()
+	queue_line.custom_minimum_size.y=44
+	queue_line.clip_text=true
+	queue_line.add_theme_color_override("font_color",Color("ffc277"))
+	cr.add_child(queue_line)
+	for recipe in G.RECIPES:
+		var row:=HBoxContainer.new()
+		row.custom_minimum_size.y=102
+		var info:=_rich("",16)
+		row.add_child(info)
+		var actions:=VBoxContainer.new()
+		var single:=_btn("Создать",_craft.bind(recipe.id,1),114)
+		var batch:=_btn("×5",_batch.bind(recipe.id),114)
+		batch.add_theme_color_override("font_color",Color("ffab53"))
+		batch.add_theme_color_override("font_hover_color",Color("ffcb87"))
+		batch.add_theme_stylebox_override("normal",G._btn_style(Color("33231b"),Color("bd702d")))
+		actions.add_child(single)
+		actions.add_child(batch)
+		row.add_child(actions)
+		cr.add_child(row)
+		cr.add_child(HSeparator.new())
+		craft_rows[recipe.id]={"info":info,"single":single,"batch":batch,"count":0}
+	tc.current_tab=tab
+	_refresh_inventory()
 
 
-func _craft(rid: String, n: int = 1) -> void:
+func _refresh_inventory()->void:
+	if panel_kind!="inventory" or craft_rows.is_empty(): return
+	for k in stock_lines:
+		var line:Label=stock_lines[k]
+		line.text="%s · %d"%[G.RES_NAME[k],world.get_stock(k)]
+	var queue:=world.craft_queue
+	queue_line.text="Очередь пуста" if queue.is_empty() else "Сейчас · %s   %d с     В очереди · %d"%[queue[0].name,ceili(queue[0].left),queue.size()]
+	for recipe in G.RECIPES:
+		var entry:Dictionary=craft_rows[recipe.id]
+		var total:=999999
+		var needs:=PackedStringArray()
+		for k in recipe["in"]:
+			var price:=int(recipe["in"][k])
+			var count:=world.get_stock(k)
+			total=mini(total,count/price)
+			needs.append(("%s %d/%d" if count>=price else "[color=#ff7761]%s %d/%d[/color]")%[G.RES_NAME[k],count,price])
+		var station:=world.has_station(recipe.st)
+		var available:=total if station else 0
+		var caption:="[b]%s[/b]   ·   %d с    [color=#ffa94c]доступно ×%d[/color]\n%s\n%s%s"%[recipe.name,recipe.t,available,", ".join(needs),"Станция · " if station else "Нужно построить · ",G.STATION_NAME[recipe.st]]
+		if caption!=entry.info.text: entry.info.text=caption
+		entry.count=mini(5,available)
+		entry.single.disabled=available<1
+		entry.batch.disabled=available<2
+		entry.batch.text="×%d"%entry.count
+
+
+func _batch(rid:String)->void:
+	if craft_rows.has(rid): _craft(rid,craft_rows[rid].count)
+
+
+func _craft(rid:String,n:int=1)->void:
 	for i in n:
-		var err := world.start_craft(rid)
-		if err != "":
+		var err:=world.start_craft(rid)
+		if err!="":
 			_toast(err)
 			break
-	_show_inventory(1)
+	_refresh_inventory()
 
 
 func _show_map() -> void:
@@ -1237,11 +1204,15 @@ func _show_card() -> void:
 	card_box.add_child(trow)
 	card_box.add_child(body)
 	match str(s.kind):
+		"horse":
+			title.text="Белый конь"
+			body.text=world.horse_info()
 		"villager":
 			var v: Villager = s.ref
 			title.text = "%s — %s" % [v.vname, ("Конный рыцарь" if v.mounted else G.PROF_NAME[v.prof])]
 			body.text = "%d л. · Здор. %d · Еда %d · Вода %d · Энергия %d · Тепло %d\nНавык: %.1f · Инструменты: %s\nЗадача: %s" % [v.age, int(v.hp), int(v.hunger), int(v.thirst),
 				int(v.energy), int(v.warmth), v.sk(v.prof), ", ".join(v.tools.keys()) if not v.tools.is_empty() else "нет", v.status_text()]
+			if v.mounted: body.text+="\nБелый конь · скорость +38%% · %s"%("привал %d с"%ceili(v.saddle_rest) if v.saddle_rest>0 else "в седле")
 			card_box.add_child(_btn("Подробнее / профессия", _show_villager.bind(v)))
 		"animal":
 			var a: Animal = s.ref
@@ -1397,12 +1368,21 @@ func _order(kind: String) -> void:
 
 # =================================================================== кадр
 func _process(delta: float) -> void:
+	if build_type!="":
+		if world.ghost.has("move") and not world.buildings.has(world.ghost.move): _end_build()
+		else: site_pad.sync()
 	_watch_frames(minf(delta,0.25), Engine.get_frames_per_second())
 	ui_t -= delta
 	if ui_t <= 0.0:
 		ui_t = 0.25
 		_update_hud()
+		_refresh_inventory()
 		_refresh_detail()
+		if card.visible and world.selected.get("kind")=="horse":
+			if world.horse_pos==Vector2.ZERO:
+				world.selected={}
+				card.hide()
+			else: card_box.get_child(1).text=world.horse_info()
 		if card.visible and world.selected.get("kind") == "building":
 			var site: Dictionary = world.selected.ref
 			if not world.buildings.has(site.id):
@@ -1414,7 +1394,7 @@ func _process(delta: float) -> void:
 				crew_label.text = world.site_caption(site)
 	if panel_kind == "chat" and chat_ver_shown != world.chat_ver:
 		_refresh_chat()
-	if panel_kind == "hints" and hint_ver_shown != world.hint_ver and not p_active:
+	if panel_kind == "hints" and hint_ver_shown != world.hint_ver and gesture.down==null:
 		var offset:=pscroll.scroll_vertical
 		_build_hints()
 		pscroll.set_deferred("scroll_vertical",offset)
@@ -1450,8 +1430,8 @@ func _process(delta: float) -> void:
 		elif sk == "villager" and not world.selected.ref.alive:
 			world.selected = {}
 			card.visible = false
-	if world.weather == "storm" and randf() < delta * 0.15:
-		flash = 0.6
+	if world.province.lightning>0.17 and G.settings.motion>0 and not world.frozen and world.speed>0:
+		flash = 0.28
 	flash = maxf(0.0, flash - delta * 1.5)
 	if world.weather in ["rain", "storm", "snow"] and rain_count > 0:
 		var fall := 1.4 if world.weather == "storm" else (0.35 if world.weather == "snow" else 1.0)

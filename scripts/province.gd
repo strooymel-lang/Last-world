@@ -13,9 +13,15 @@ var interval:=0.0
 var heights:Dictionary={}
 var skins:Dictionary={}
 var market=null
+var lightning:=0.0
+var impact:=Vector2.ZERO
+var bursts:Array=[]
+
 
 func setup(world,saved:Dictionary)->void:
 	w=world
+	lightning=0
+	bursts.clear()
 	data=saved.duplicate(true)
 	heights.clear()
 	roads.clear()
@@ -44,6 +50,8 @@ func setup(world,saved:Dictionary)->void:
 				w._put(c.x,c.y,MONEY[i%3],0)
 				w._set_blocked(c,true)
 				break
+	if not data.has("fires"): data.fires=[]
+	if not data.has("thunder"): data.thunder=6.0
 	if not data.has("fauna"):
 		restock()
 		data.fauna=true
@@ -165,7 +173,8 @@ func needs_ore()->bool:
 
 func tick(dt:float)->void:
 	if w==null or w.villagers.is_empty(): return
-	if not w.raid_on: data.danger-=dt
+	weather_tick(w.real_dt(dt))
+	if not w.raid_on: data.danger-=w.real_dt(dt)
 	interval-=dt
 	if not w.raid_on and data.progress<roads.size() and w.villagers.any(func(v):return v.alive and not v.inside and v.travelling):
 		data.progress=minf(roads.size(),data.progress+dt*0.42)
@@ -299,6 +308,7 @@ func raid()->void:
 	data.danger=35
 	var p:Vector2=w.center_of(w.spawn_cell)
 	var depot=w.nearest_building_of(p,["storage"])
+	if depot==null: depot=w.nearest_building_of(p,["house","workshop","wall"])
 	if depot==null or threat(p)!=null: return
 	var doors:Array=w.access_cells(depot)
 	if doors.is_empty(): return
@@ -311,9 +321,11 @@ func raid()->void:
 		var target:Vector2=path[path.size()-1]
 		a.robbery={"id":depot.id,"x":target.x,"y":target.y,"life":55.0,"loot":{}}
 		data.danger=w.rng.randf_range(245,365)
-		w.msg("Разбойник идёт к складу!")
+		w.msg("Налёт! Разбойник в плаще у поселения.")
 		for guard in w.villagers:
-			if guard.alive and G.is_fighter(guard.prof) and guard.state!="sleep": guard.interrupt()
+			if guard.alive and G.is_fighter(guard.prof) and guard.goal!="shore":
+				guard.interrupt()
+				if guard._can_hunt(a): guard._start_hunt(a)
 		return
 
 func rob(a,dt:float)->void:
@@ -331,17 +343,15 @@ func rob(a,dt:float)->void:
 		job.fuse-=dt
 		if job.fuse<=0:
 			job.erase("fuse")
-			if b!=null:
-				strike(b,60)
-				a.attack_pose=0.18
-				w.sfx_at(door,"hit")
-				w.fx_text(door,"−60",Color.ORANGE)
+			var target:=Vector2(job.tx,job.ty) if job.has("tx") else door
+			blast(target,a)
+			a.attack_pose=0.18
 		return
 	if b==null or job.get("leave",false):
 		a._raid_walk(a.home,54,dt)
 		if a.pos.distance_to(a.home)<16: a.alive=false
 		return
-	if not w.cell_of(door) in w.access_cells(b) or not w.walkable_px(door):
+	if not Rect2i(b.x-1,b.y-1,b.sx+2,b.sy+2).has_point(w.cell_of(door)) or not w.walkable_px(door):
 		var path=w.path_any(a.pos,w.access_cells(b))
 		if path==null:
 			job.leave=true
@@ -350,14 +360,30 @@ func rob(a,dt:float)->void:
 		job.x=door.x
 		job.y=door.y
 	var dist:float=a.pos.distance_to(door)
-	if dist<88 and a.atk_cd<=0 and job.get("throws",0)<3:
-		job.throws=int(job.get("throws",0))+1
-		job.fuse=0.85
-		a.atk_cd=3.2
-	elif dist>13:
+	if a.atk_cd<=0 and job.get("throws",0)<3:
+		var victim=w.nearest_villager(a.pos,118)
+		var fence=w.nearest_building_of(a.pos,["wall"])
+		var mark:=Vector2.ZERO
+		if dist<88 and job.get("throws",0)==0:
+			mark=middle(b)
+		elif victim!=null and not victim.inside:
+			mark=victim.pos
+		elif fence!=null and a.pos.distance_to(middle(fence))<84 and not job.get("wall_hit",false):
+			mark=middle(fence)
+			job.wall_hit=true
+		elif dist<88:
+			mark=middle(b)
+		if mark!=Vector2.ZERO:
+			job.throws=int(job.get("throws",0))+1
+			job.tx=mark.x
+			job.ty=mark.y
+			job.fuse=0.85
+			a.atk_cd=3.2
+			return
+	if dist>13:
 		a._raid_walk(door,45,dt)
 	else:
-		if not job.get("stolen",false):
+		if b.type=="storage" and not job.get("stolen",false):
 			job.stolen=true
 			for item in ["gold","medicine","bread","iron","wood"]:
 				var n:=mini(w.get_stock(item),3)
@@ -402,23 +428,105 @@ func draw_creature(a)->void:
 	if a.kind=="bandit":
 		w._shadow(p,9)
 		if a.moving and phase>0: idx=13
-		sprite(idx,p+Vector2(0,-absf(phase)),Vector2(29,32),a.face>0)
+		var tail:=Vector2(-a.face*(15+3*sin(a.frame)), -3)
+		var hood:=p+Vector2(-a.face*2,-24)
+		w.draw_colored_polygon(PackedVector2Array([hood, p+tail,p+Vector2(0,-6)]),Color("591631"))
+		sprite(idx,p+Vector2(0,-absf(phase)),Vector2(29,32),a.face>0,Color("d1abbb"))
+		w.draw_line(hood,p+tail,Color("b66c44"),1.4)
+		w.draw_circle(hood,2,Color("ebba6b"))
 		if a.robbery.has("fuse"):
 			var u:=1-float(a.robbery.fuse)/0.85
-			var end:=Vector2(a.robbery.x,a.robbery.y)
-			var b=w.get_building(int(a.robbery.id))
-			if b!=null: end=Vector2(b.x+b.sx*0.5,b.y+b.sy*0.5)*32
+			var end:=Vector2(a.robbery.get("tx",a.robbery.x),a.robbery.get("ty",a.robbery.y))
 			var spark:Vector2=(p+Vector2(0,-21)).lerp(end,u)-Vector2(0,sin(PI*u)*40)
 			w.draw_circle(spark,4,Color("cd3e1a"))
 			w.draw_circle(spark+Vector2(1,-3),2,Color("ffed90"))
-			w.draw_arc(end,15*u,0,TAU,18,Color.ORANGE,1.4)
+			w.draw_arc(end,42,0,TAU,18,Color.ORANGE,1.4)
 	elif a.kind=="bird":
 		w._shadow(p+Vector2(4,10),7)
 		sprite(idx,p+Vector2(0,-3+phase*2),Vector2(width,22+phase*6),a.face>0)
 	else:
 		var lift:=5*maxf(0,sin(a.frame*0.34)) if a.kind=="dolphin" else 0.0
 		sprite(idx,p+Vector2(a.face*a.attack_pose*20,6+phase*1.6-lift),Vector2(width,width*0.74),a.face>0,Color(0.78,0.93,1,0.79+lift*0.04))
-	if a.hp<a.maxhp:
-		w.draw_rect(Rect2(p.x-10,p.y-34,20*a.hp/a.maxhp,2),Color.TOMATO)
+	w.health_strip(p+Vector2(0,-34),a.hp,a.maxhp,w.selected.get("kind","")=="animal" and w.selected.ref==a)
 	if w.selected.get("kind","")=="animal" and w.selected.ref==a:
 		w.draw_arc(p+Vector2.UP*9,16,0,TAU,16,Color.GOLD,1.5)
+
+func middle(b)->Vector2:
+	return Vector2(b.x+b.sx*0.5,b.y+b.sy*0.5)*32
+
+func distance_to_site(p:Vector2,b)->float:
+	var r:=Rect2(b.x*32,b.y*32,b.sx*32,b.sy*32)
+	return p.distance_to(p.clamp(r.position,r.end))
+
+func blast(p:Vector2,attacker)->void:
+	bursts.append({"p":p,"t":0.4})
+	w.sfx_at(p,"hit",0.65)
+	for v in w.villagers:
+		if v.alive and not v.inside and v.pos.distance_to(p)<=42:
+			w.hurt_villager(v,12,"петарды",attacker)
+	for b in w.buildings.values():
+		var d:=distance_to_site(p,b)
+		if d>=38 or not b.done: continue
+		var damage:=60 if d<1 else 22
+		strike(b,damage)
+		w.fx_text(middle(b),"−%d"%damage,Color.ORANGE)
+
+func ignite(c:Vector2i)->void:
+	if not w.in_map(c) or w.in_water_px(w.center_of(c)): return
+	impact=w.center_of(c)
+	lightning=0.34
+	data.fires.append({"x":c.x,"y":c.y,"life":9.0,"pulse":0.5})
+	w.msg("Молния ударила в землю! Огонь у поселения.")
+	w.sfx_at(impact,"hit",0.48)
+
+func weather_tick(dt:float)->void:
+	lightning=maxf(0,lightning-dt)
+	for burst in bursts:
+		burst.t-=dt
+	while not bursts.is_empty() and bursts[0].t<=0: bursts.pop_front()
+	if w.weather=="storm":
+		data.thunder-=dt
+		if data.thunder<=0:
+			data.thunder=w.rng.randf_range(19,32)
+			for attempt in 30:
+				var c:Vector2i=w.spawn_cell+Vector2i(w.rng.randi_range(-10,10),w.rng.randi_range(-10,10))
+				if w.revealed[c.y*w.W+c.x] and not w.in_water_px(w.center_of(c)):
+					ignite(c)
+					break
+	else: data.thunder=6
+	if data.fires.is_empty(): return
+	for f in data.fires.duplicate():
+		f.life-=dt
+		if f.life<=0:
+			data.fires.erase(f)
+			continue
+		f.pulse-=dt
+		if f.pulse>0: continue
+		f.pulse+=1.5
+		var p:Vector2=w.center_of(Vector2i(f.x,f.y))
+		for v in w.villagers:
+			if v.alive and not v.inside and v.pos.distance_to(p)<22:
+				w.hurt_villager(v,3,"огня")
+		var building=w.get_building(w.bgrid[int(f.y)*w.W+int(f.x)])
+		if building!=null and building.done: strike(building,5)
+
+func draw_events()->void:
+	if w==null: return
+	for f in data.fires:
+		var p:Vector2=w.center_of(Vector2i(f.x,f.y))
+		var radius:=32+3*sin(w.anim_t*11)
+		w.draw_texture_rect(G.tex("glow"),Rect2(p-Vector2.ONE*radius,Vector2.ONE*radius*2),false,Color(1,0.37,0.08,0.8))
+		w._spr(G.tex("b_campfire"),Rect2(int(w.anim_t*8)%3*32,0,32,32),p+Vector2(0,10),false,Color(1,0.78,0.5,minf(1,f.life)))
+	if lightning>0:
+		var previous:=impact
+		for i in range(1,19):
+			var next:=impact+Vector2(i*5+sin(i*24.7)*15,-i*42)
+			w.draw_line(previous,next,Color(0.47,0.64,1,lightning),9)
+			w.draw_line(previous,next,Color(0.94,0.98,1,minf(1,lightning*5)),2.3)
+			previous=next
+	for burst in bursts:
+		var u:=clampf(1-burst.t/0.4,0,1)
+		w.draw_arc(burst.p,1+41*u,0,TAU,24,Color(1,0.6,0.23,1-u),2.0)
+		for i in 9:
+			var ray:=Vector2.from_angle(i*TAU/9)
+			w.draw_line(burst.p+ray*17*u,burst.p+ray*34*u,Color(1,0.88,0.35,1-u),2)

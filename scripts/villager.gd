@@ -29,6 +29,31 @@ var prof := "none"
 var job_locked := false
 var job_wait := 0.0
 var mounted := false
+var saddle_distance:=0.0
+var saddle_rest:=0.0
+
+func mount_break(dt:float)->bool:
+	if not mounted: return false
+	if travelling: saddle_distance+=SPEED*1.38*dt
+	var alarm:bool=w.raid_on or w.nearest_hostile(pos,235)!=null
+	if alarm:
+		if saddle_rest>0:
+			saddle_rest=0
+			interrupt()
+		return false
+	if saddle_rest>0:
+		saddle_rest=maxf(0,saddle_rest-w.real_dt(dt))
+		act="На привале с конём"
+		energy=minf(100,energy+2*dt)
+		if saddle_rest==0: interrupt()
+		return saddle_rest>0
+	if saddle_distance>=370 and not travelling and state=="idle" and order.is_empty() and order_q.is_empty() and not w.in_water_px(pos) and hunger>28 and thirst>28:
+		saddle_rest=9
+		saddle_distance=0
+		act="На привале с конём"
+		return true
+	return false
+
 var gait := 0.0
 var travelling := false
 var facing := 1.0
@@ -213,6 +238,7 @@ func tick(dt: float) -> void:
 	if goal == "tame" and not _can_tame():
 		_idle(0.2)
 	job_wait = maxf(0.0, job_wait - w.real_dt(dt))
+	var camped:=mount_break(dt)
 	travelling = false
 	say_t = maxf(0.0, say_t - (w.real_dt(dt) if state == "talk" else dt))
 	chat_cd = maxf(0.0, chat_cd - dt)
@@ -221,6 +247,7 @@ func tick(dt: float) -> void:
 	_needs(dt)
 	_strain(dt)
 	_swim_tick(dt)
+	if camped and goal!="shore": return
 	if goal == "raid" and not w.raid_on:
 		interrupt()
 	if w.raid_on and not G.is_fighter(prof) and hp>0 and goal not in ["shore","raid"] and state!="sleep":
@@ -1062,6 +1089,9 @@ func _finish_work() -> void:
 		"tame":
 			if _can_tame() and pos.distance_to(w.horse_pos) < 24:
 				mounted = true
+				saddle_distance=w.horse_walk
+				w.horse_walk=0
+				w.horse_rest=0
 				w.horse_pos = Vector2.ZERO
 				w.msg("Новый конный рыцарь — " + vname + "!")
 			_idle(0.2)
@@ -1392,7 +1422,7 @@ func sprite_cell() -> Vector2i:
 
 func to_dict() -> Dictionary:
 	return {"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
-		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools,"pocket":pocket.duplicate(), "home": home, "fem": female, "vo": voice, "vp": vpitch}
+		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted,"saddle_distance":saddle_distance,"saddle_rest":saddle_rest, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools,"pocket":pocket.duplicate(), "home": home, "fem": female, "vo": voice, "vp": vpitch}
 
 
 static func from_dict(d: Dictionary, world) -> Villager:
@@ -1411,6 +1441,8 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	v.prof = str(d.pr)
 	v.job_locked = bool(d.get("locked", false))
 	v.job_wait = float(d.get("job_wait", 0.0))
+	v.saddle_distance=float(d.get("saddle_distance",0))
+	v.saddle_rest=float(d.get("saddle_rest",0))
 	v.mounted = v.prof == "spearman" and bool(d.get("mounted", false))
 	v.skills = d.sk
 	v.pos = Vector2(float(d.x), float(d.y))

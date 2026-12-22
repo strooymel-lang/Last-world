@@ -302,8 +302,7 @@ func draw_enemy(a) -> void:
 			w.draw_line(Vector2(-3,-5),tip,Color("da9353"),2)
 			w.draw_circle(tip,2,Color("d7e0f1"))
 		w.draw_set_transform(Vector2.ZERO)
-	w.draw_rect(Rect2(p.x-11,p.y+3,22,2),Color("250f18"))
-	w.draw_rect(Rect2(p.x-11,p.y+3,22*a.hp/a.maxhp,2),Color("e85447"))
+	w.health_strip(p+Vector2(0,4),a.hp,a.maxhp)
 
 func durability(b)->float:
 	return (480.0 if b.id==int(data.gate) else (300.0 if b.type=="tower" else 160.0))*b.lvl
@@ -372,8 +371,7 @@ func draw_post(b,p:Vector2)->void:
 		w.draw_rect(Rect2(top.x+7,top.y-26,6,16),Color("e29c47" if b.x<w.spawn_cell.x else "53b9ce"))
 		if staffed(b): w.draw_texture_rect_region(G.tex("ch_guard_0"),Rect2(top.x-8,top.y-20,16,24),Rect2(0,0,16,24))
 	if b.get("wounds",0)>0:
-		w.draw_rect(Rect2(p.x-15,p.y,30,3),Color("53241c"))
-		w.draw_rect(Rect2(p.x-15,p.y,30*(1-b.wounds/durability(b)),3),Color("87d67b"))
+		w.health_strip(p+Vector2(0,3),durability(b)-b.wounds,durability(b))
 
 func recruit()->bool:
 	if w.villagers.any(func(v):return v.spartan) or w.free_beds()<1: return false

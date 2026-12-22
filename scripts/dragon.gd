@@ -82,6 +82,8 @@ func begin_pass() -> void:
 		extent /= world.camera.zoom
 		origin = world.camera.get_screen_center_position()
 		call_player.max_distance = extent.x * 1.3
+		if world.stronghold!=null and not world.raid_on:
+			world.banner.emit("СМОТРИТЕЛЬ РУБЕЖЕЙ\nДракон хранит древний обет — дозором облетает стены крепости.", "watch")
 	started = true
 	sounded = false
 	visible = true

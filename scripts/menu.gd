@@ -6,6 +6,8 @@ var film = preload("res://scripts/menu_film.gd").new()
 var render_in := 0.0
 var box: VBoxContainer
 var settings_panel: PanelContainer
+var settings_scroll:=ScrollContainer.new()
+var gesture=preload("res://scripts/panel_gesture.gd").new()
 var archives = preload("res://scripts/archives.gd").new()
 var btn_new: Button
 var btn_endless: Button
@@ -154,7 +156,17 @@ func _ready() -> void:
 	add_child(settings_panel)
 	var sv := VBoxContainer.new()
 	settings_panel.add_child(sv)
-	G.build_settings_box(sv)
+	settings_scroll.scroll_deadzone=100000
+	settings_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	settings_scroll.custom_minimum_size.y=clampf(size.y-124,175,368)
+	sv.add_child(settings_scroll)
+	var content:=VBoxContainer.new()
+	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	settings_scroll.add_child(content)
+	G.build_settings_box(content)
+	settings_panel.visibility_changed.connect(func():
+		gesture.reset()
+		settings_scroll.scroll_vertical=0)
 	var back := Button.new()
 	back.text = "Назад"
 	back.add_theme_font_size_override("font_size", 18)
@@ -199,6 +211,10 @@ func _on_new() -> void:
 	G.sfx("click")
 	box.hide()
 	archives.show()
+
+
+func _input(event:InputEvent)->void:
+	gesture.handle(event,settings_scroll)
 
 
 func _process(delta: float) -> void:

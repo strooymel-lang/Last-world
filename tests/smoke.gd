@@ -184,9 +184,9 @@ func check_rotation_ui(gs) -> void:
 	if spot == null:
 		return
 	var c: Vector2i = spot
-	var buttons = gs.build_bar.get_child(0)
-	var rotate_button: Button = buttons.get_child(1)
-	var confirm: Button = buttons.get_child(2)
+	var rotate_button:Button=gs.site_pad.keys[4]
+	var axis:Button=gs.site_pad.keys[5]
+	var confirm:Button=gs.site_pad.keys[7]
 	for kind in ["farm","storage","workshop","barracks","sawmill"]:
 		var b = w.place_building(kind,c,true)
 		b.lvl = 2
@@ -196,6 +196,9 @@ func check_rotation_ui(gs) -> void:
 		var before := w.footprint_cells(b)
 		gs._start_move(b)
 		rotate_button.pressed.emit()
+		check(kind+" разворот на месте",w.ghost.cell==c and gs.build_rot==2 and w.rot_size(kind,gs.build_rot)==Vector2i(3,2))
+		rotate_button.pressed.emit()
+		axis.pressed.emit()
 		check(kind+" кнопка меняет схему на 2×3", w.rot_size(kind,gs.build_rot) == Vector2i(2,3) and w.ghost.cell == c and w.footprint_cells(b)==before)
 		var obstacle = w.place_building("wall",c+Vector2i(0,2),true)
 		confirm.pressed.emit()
@@ -217,7 +220,7 @@ func check_rotation_ui(gs) -> void:
 			check("повёрнутая ферма и урожай после загрузки",ok and saved!=null and restored.footprint_cells(saved)==after and saved.stage==2 and saved.grow==17.0 and saved.rot==1)
 			restored.queue_free()
 		gs._start_move(b)
-		rotate_button.pressed.emit()
+		axis.pressed.emit()
 		confirm.pressed.emit()
 		check(kind+" обратный поворот без смещения",w.footprint_cells(b)==before and b.rot==0)
 		w.demolish(b)
@@ -226,23 +229,22 @@ func check_rotation_ui(gs) -> void:
 	if site!=null:
 		var h = w.place_building("house",site,true)
 		h.lvl = 3
-		var target: Vector2i = site+Vector2i(0,2)
+		var target: Vector2i = site
 		gs._start_move(h)
 		rotate_button.pressed.emit()
-		check("дом 180° меняет клетки в предпросмотре",w.ghost.cell==target and h.y==site.y)
+		check("дом 180° остаётся в тех же клетках",w.ghost.cell==target and h.y==site.y)
 		rotate_button.pressed.emit()
 		check("два нажатия возвращают дом точно назад",w.ghost.cell==site and gs.build_rot==0)
 		rotate_button.pressed.emit()
 		confirm.pressed.emit()
-		check("дом занимает новые клетки с сохранением уровня",h.y==target.y and h.rot==2 and h.lvl==3 and w.can_place("house",site) and not w.can_place("house",target))
-		check("на старом месте дом больше не выбирается", w.pick(w.center_of(site)).get("kind","") != "building")
+		check("дом развёрнут без переноса",h.y==target.y and h.rot==2 and h.lvl==3 and not w.can_place("house",site) and w.bgrid[site.y*w.W+site.x]==h.id)
 		w.demolish(h)
 	var stock := w.stock.duplicate()
 	w.stock.wood = 50
 	w.stock.stone = 20
 	gs._start_build("farm")
 	w.ghost.cell = c
-	rotate_button.pressed.emit()
+	axis.pressed.emit()
 	confirm.pressed.emit()
 	var farm = w.get_building(w.bgrid[c.y*World.W+c.x])
 	check("новая ферма ставится вертикально кнопкой",farm!=null and farm.sx==2 and farm.sy==3 and farm.rot==1)
@@ -362,7 +364,7 @@ func check_frontier() -> void:
 		b.prog = 0.0
 		for i in 10:
 			w._sim(rate*0.1)
-		check("два строителя за секунду на ×%d" % rate,absf(b.prog*b.time-2)<0.001 and w.site_eta(b)==ceili((b.time-2)/2),str(b.prog*b.time))
+		check("два строителя за секунду на ×%d" % rate,absf(b.prog*b.time-2)<0.001 and w.site_eta(b)==ceili(b.time-2) and b.time==G.BUILD.barracks.time*2,str(b.prog*b.time))
 	v2.interrupt()
 	v2.timer = 4.0
 	w._sim(0.3)
@@ -379,7 +381,7 @@ func check_frontier() -> void:
 		w.speed = rate
 		for i in 10:
 			w._sim(rate*0.1)
-		check("два строителя улучшают на ×%d" % rate,absf(b.upg-18)<0.001 and w.site_eta(b)==9,str(b.upg))
+		check("два строителя улучшают на ×%d" % rate,absf(b.upg-18)<0.001 and w.site_eta(b)==18,str(b.upg))
 	v.interrupt()
 	v.prof = "spearman"
 	for level in [1,2]:
@@ -1304,6 +1306,7 @@ func _ready() -> void:
 		salvage.pressed.emit()
 	check("кнопка пня освобождает землю и даёт дерево",gs.world.get_stock("wood")==wood_before+1 and not gs.card.visible and gs.world.remains_at(cut_cell)==null)
 	check_rotation_ui(gs)
+	await preload("res://tests/settlement_ui.gd").run(self,gs)
 	var fire = gs.world.nearest_building_of(gs.world.center_of(gs.world.spawn_cell), ["campfire"])
 	gs.world.selected = {"kind": "building", "ref": fire}
 	gs._show_card()
