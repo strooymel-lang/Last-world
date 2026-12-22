@@ -430,6 +430,7 @@ func _build_overlay() -> void:
 
 
 # =================================================================== построение интерфейса
+var scatter_btn:Button
 var golden:Button
 var fortbar:HBoxContainer
 func _build_ui() -> void:
@@ -462,6 +463,16 @@ func _build_ui() -> void:
 	fx_ctl.draw.connect(_draw_weather)
 	root.add_child(fx_ctl)
 
+	scatter_btn=_btn("Разогнать ворон",func():
+		world.province.scatter()
+		scatter_btn.hide())
+	scatter_btn.add_theme_font_size_override("font_size",17)
+	root.add_child(scatter_btn)
+	scatter_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	scatter_btn.grow_horizontal=Control.GROW_DIRECTION_BEGIN
+	scatter_btn.offset_right=-32
+	scatter_btn.offset_top=139 if world.stronghold!=null else 85
+	scatter_btn.hide()
 	if world.stronghold!=null:
 		fortbar=HBoxContainer.new()
 		root.add_child(fortbar)
@@ -1260,10 +1271,10 @@ func _show_card() -> void:
 			var fort=world.stronghold
 			var is_gate:bool=fort!=null and b.id==int(fort.data.gate)
 
-			if b.get("wounds",0)>0 and b.type not in ["wall","tower"]:
+			if b.get("wounds",0)>0 and b.type not in ["wall","gate","tower"]:
 				txt+="\nПовреждения · %d"%ceili(b.wounds)
 			if is_gate: title.text="Главные ворота · Ур. %d"%card_level
-			if fort!=null and b.type in ["wall","tower"]:
+			if fort!=null and b.type in ["wall","gate","tower"]:
 				var full:float=fort.durability(b)
 				txt+="\nПрочность %d / %d"%[maxi(0,ceili(full-b.get("wounds",0))),int(full)]
 				if b.type=="tower":
@@ -1469,6 +1480,7 @@ func _process(delta: float) -> void:
 
 func _update_hud() -> void:
 	G._start_track(G.score(world))
+	if scatter_btn!=null: scatter_btn.visible=world.province.crows_here()
 	if golden!=null:
 		var charge:=int(world.stronghold.data.get("charge",0))
 		golden.text="     Залп %d%%"%charge
@@ -1491,7 +1503,7 @@ func _update_hud() -> void:
 		phase = "Вечер"
 	lbl_time.text = "День %d · %02d:%02d %s · %s · %d°C · %s" % [world.day_num(), int(h), int((h - int(h)) * 60.0), phase,
 		World.SEASON_NAME[world.season()], int(round(world.ambient_temp())), World.WEATHER_NAME[world.weather]]
-	if Engine.max_fps>60: lbl_time.text+=" · %d FPS"%Engine.get_frames_per_second()
+	lbl_time.text+=" · %d FPS"%Engine.get_frames_per_second()
 	lbl_pop.text = "Жителей: %d" % world.villagers.size()
 	if world.stronghold!=null:
 		var seconds:=ceili(world.raid_cd)

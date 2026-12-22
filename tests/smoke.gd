@@ -762,7 +762,7 @@ func _ready() -> void:
 	w.raid_cd = 0.0
 	w._raid_tick(0.1)
 	var n0: int = w.raiders_alive()
-	check("волна началась: размер зависит от населения", w.raid_on and n0 >= 2 and n0 <= 6, "raid_on=%s n=%d" % [str(w.raid_on), n0])
+	check("волна началась: размер зависит от населения", w.raid_on and n0 >= 6 and n0 <= 18 and n0%3==0, "raid_on=%s n=%d" % [str(w.raid_on), n0])
 	var d0 := avg_dist(w)
 	var reacted := false
 	var hunted := false

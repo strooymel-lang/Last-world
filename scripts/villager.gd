@@ -58,6 +58,7 @@ var gait := 0.0
 var travelling := false
 var facing := 1.0
 var skills := {}
+var render_prev:=Vector2.ZERO
 var pos := Vector2.ZERO
 var dir := 0
 var frame := 0.0
@@ -504,6 +505,8 @@ func think() -> void:
 	if not w.raid_on and G.is_fighter(prof) and order.is_empty():
 		var thief=w.province.threat(pos)
 		if thief!=null and _start_hunt(thief): return
+	if w.stronghold!=null and w.raid_on and G.is_warrior(prof) and prof!="archer" and hp>60 and order.is_empty():
+		if w.stronghold.intercept(self): return
 	if w.stronghold!=null and G.is_warrior(prof) and order.is_empty() and order_q.is_empty() and thirst>16 and energy>12 and (w.raid_on or not _can_tame()):
 		var intruder=w.nearest_raider(pos)
 		if intruder==null or not w.stronghold.inside(w.cell_of(intruder.pos)):
@@ -518,10 +521,6 @@ func think() -> void:
 	if thr != null:
 		if fighter and hp > 60.0:
 			if _start_hunt(thr):
-				return
-		elif prof!="hunter" and _can_defend(thr):
-			if _start_hunt(thr):
-				bubble("Держитесь, я помогу!", 2.0)
 				return
 		elif _flee():
 			return
@@ -1155,7 +1154,7 @@ func _finish_work() -> void:
 		"farm_harvest":
 			var hb = w.get_building(int(gdata.bid))
 			if hb != null and hb.done and hb.type=="farm" and int(hb.stage)==2:
-				var n3 := 8
+				var n3:int=w.province.harvest(hb)
 				carry["grain"] = int(carry.get("grain", 0)) + n3
 				hb.stage = 0
 				w.fx_text(pos, "+%d Зерно" % n3, Color(0.95, 0.85, 0.4))
@@ -1265,6 +1264,7 @@ func _sleep(dt: float) -> void:
 
 # ------------------------------------------------------------------ охота и бой
 func _can_hunt(a) -> bool:
+	if a!=null and (a.hostile() or a.raider) and (not G.is_fighter(prof) or not w.defense_zone(a.pos)): return false
 	if prof=="hunter" and (a==null or not a.livestock() or w.raid_on or not w.short_of_food()): return false
 	if a!=null and a.livestock() and prof!="hunter": return false
 	if a!=null and (a.kind in ["fish","shark","dolphin"] or (a.kind=="bird" and prof!="archer")): return false
@@ -1338,6 +1338,9 @@ func _steer(dv: Vector2, dt: float) -> bool:
 
 func _hunt(dt: float) -> void:
 	var a = hunt_target
+	if a!=null and (a.raider or a.hostile()) and (not G.is_fighter(prof) or not w.defense_zone(a.pos) or not w.defense_zone(pos)):
+		interrupt()
+		return
 	if a == null or not a.alive or (prof=="hunter" and (not a.livestock() or not w.short_of_food() or w.raid_on)) or (prof!="hunter" and a.livestock()):
 		hunt_target = null
 		_idle(0.3)

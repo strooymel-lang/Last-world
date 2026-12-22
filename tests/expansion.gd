@@ -7,7 +7,7 @@ static func run(root)->void:
 	var p=w.province
 	root.check("Доступен атлас мира",p.atlas!=null and p.atlas.get_width()==1254 and G.tex("i_gold").get_width()>0)
 	var old_frames:int=G.settings.frames
-	G.settings.frames=4
+	G.settings.frames=G.FPS.find(120)
 	G.apply_settings()
 	root.check("Предел движка 120 FPS",Engine.max_fps==120)
 	G.settings.frames=old_frames

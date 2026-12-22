@@ -225,7 +225,16 @@ var font: Font
 var bubble_style: StyleBoxFlat
 
 
+var terrain:Node2D
+var terrain_key:=[]
+var terrain_view:=Rect2i()
+var terrain_revision:=0
+
 func _ready() -> void:
+	terrain=Node2D.new()
+	terrain.show_behind_parent=true
+	add_child(terrain)
+	terrain.draw.connect(_paint_ground)
 	font = ThemeDB.fallback_font
 	bubble_style = StyleBoxFlat.new()
 	bubble_style.bg_color = Color(0.075, 0.09, 0.12, 0.96)
@@ -651,6 +660,7 @@ func target_cells(c: Vector2i) -> Array:
 
 
 func _set_blocked(c: Vector2i, on: bool) -> void:
+	terrain_revision+=1
 	var i := c.y * W + c.x
 	solid[i] = 1 if on else 0
 	if astar_ready:
@@ -1154,6 +1164,7 @@ func spawn_animal(kind: String, p: Vector2) -> Animal:
 
 
 func _finish_setup() -> void:
+	terrain_key.clear()
 	poi.clear()
 	for o in objs:
 		if o != null and (o.t == "ruin" or o.t == "cave"):
@@ -1254,6 +1265,7 @@ func reveal(c: Vector2i, r: int) -> void:
 				var x := c.x + dx
 				var y := c.y + dy
 				if x >= 0 and y >= 0 and x < W and y < H:
+					if not revealed[y * W + x]: terrain_revision+=1
 					revealed[y * W + x] = 1
 
 
@@ -1453,7 +1465,7 @@ func _is_wall_cell(c: Vector2i) -> bool:
 	if id == 0:
 		return false
 	var wb = buildings.get(id)
-	return wb != null and wb.type == "wall"
+	return wb != null and wb.type in ["wall","gate"]
 
 
 func wall_mask(c: Vector2i) -> int:
@@ -1701,7 +1713,7 @@ func finish_upgrade(b: Dictionary) -> void:
 
 
 func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) -> Variant:
-	if t == "wall":
+	if t in ["wall","gate"]:
 		rot = 0
 	if not free:
 		if int(G.BUILD[t].get("lvl", 1)) > hall_level():
@@ -1723,6 +1735,7 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) ->
 		bgrid[fc.y * W + fc.x] = b.id
 		if bool(info.solid):
 			_set_blocked(fc, true)
+	if t=="gate" and raid_on: sync_gates()
 	if not free:
 		G.sfx("click")
 	return b
@@ -1755,10 +1768,10 @@ func placement_ok()->bool:
 
 func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 	# перенос бесплатный, прогресс, уровень и урожай сохраняются; жители, связанные со зданием, бросают текущее дело
-	if not buildings.has(b.id) or (stronghold!=null and b.id==int(stronghold.data.gate)):
+	if (b.type=="gate" and raid_on) or not buildings.has(b.id) or (stronghold!=null and b.id==int(stronghold.data.gate)):
 		return false
 	var t := str(b.type)
-	if t == "wall":
+	if t in ["wall","gate"]:
 		rot = 0
 	if not can_move_to(b, c, rot):
 		return false
@@ -1816,6 +1829,7 @@ func refund_fraction(b: Dictionary) -> float:
 
 
 func demolish(b: Dictionary,destroyed:=false) -> void:
+	if b.type=="gate": alarm_gates.erase(b)
 	var frac := 0.0 if destroyed else refund_fraction(b)
 	for k in G.BUILD[b.type].cost:
 		add_stock(str(k), int(floor(float(G.BUILD[b.type].cost[k]) * frac)))
@@ -2078,6 +2092,14 @@ func base_center() -> Vector2:
 		return Vector2(spawn_cell)
 	return s / n
 
+
+func defense_zone(point:Vector2)->bool:
+	var c:=cell_of(point)
+	if stronghold!=null: return stronghold.inside(c,4)
+	if c.distance_squared_to(spawn_cell)<=100: return true
+	for b in buildings.values():
+		if b.done and b.type in ["house","townhall","barracks","tower","gate","storage"] and c.distance_squared_to(Vector2i(b.x,b.y))<=49: return true
+	return false
 
 func settlement_area_contains(c: Vector2i) -> bool:
 	if stronghold!=null: return stronghold.inside(c)
@@ -2438,12 +2460,38 @@ func _purge_chat(delta: float) -> void:
 		chat_unread = mini(chat_unread, chat_log.size())
 
 
+var alarm_gates:=[]
+var gate_alarm:=false
+func sync_gates()->void:
+	gate_alarm=raid_on
+	alarm_gates.clear()
+	for b in buildings.values():
+		if b.type!="gate": continue
+		_set_blocked(Vector2i(b.x,b.y),raid_on)
+		if raid_on: alarm_gates.append(b)
+
+var sim_acc:=0.0
+var blend:=1.0
+var light_acc:=0.0
+const STEP:=1.0/60
 func _process(delta: float) -> void:
 	_purge_chat(delta)
 	anim_t += delta
 	if speed > 0.0 and not frozen:
-		_sim(minf(delta, 0.1) * speed)
+		sim_acc+=minf(delta,0.1)
+		while sim_acc>=STEP:
+			sim_acc-=STEP
+			if Engine.max_fps>60:
+				for v in villagers: v.render_prev=v.pos
+				for a in animals: a.render_prev=a.pos
+			_sim(STEP*speed)
+		blend=sim_acc/STEP if Engine.max_fps>60 else 1.0
+	else:
+		blend=1.0
+		sim_acc=0.0
+	light_acc+=delta
 	_update_visuals(delta)
+	_refresh_ground()
 	queue_redraw()
 
 
@@ -2477,6 +2525,7 @@ func _separate_villagers() -> void:
 
 
 func _sim(dt: float) -> void:
+	if gate_alarm!=raid_on: sync_gates()
 	var in_flight := shots.size()
 	var old_season:=season()
 	time_s += dt
@@ -2503,18 +2552,27 @@ func _sim(dt: float) -> void:
 	for v in villagers.duplicate():
 		v.tick(dt)
 		v.reveal_cd -= dt
-		if v.reveal_cd <= 0.0:
+		if v.reveal_cd <= 0.0 and stronghold==null:
 			v.reveal_cd = 0.5
 			reveal(cell_of(v.pos), 8 if v.prof == "explorer" else 4)
 		if v.hp <= 0.0 and v.alive:
 			_kill_villager(v)
+	var near_view:=Rect2()
+	if camera!=null:
+		var view_size:=get_viewport_rect().size/camera.zoom
+		near_view=Rect2(camera.get_screen_center_position()-view_size*0.5,view_size).grow(160)
 	for a in animals.duplicate():
 		if not a.alive:
 			animals.erase(a)
 			continue
+		var elapsed:float=dt+a.lod_dt
+		if camera!=null and a.kind in ["bird","fish","dolphin"] and elapsed<0.125 and not near_view.has_point(a.pos):
+			a.lod_dt=elapsed
+			continue
+		a.lod_dt=0
 		var previous: Vector2 = a.pos
-		a.tick(dt)
-		a.velocity = (a.pos-previous)/maxf(dt,0.0001)
+		a.tick(elapsed)
+		a.velocity = (a.pos-previous)/maxf(elapsed,0.0001)
 		if not a.alive:
 			animals.erase(a)
 	_advance_arrows(dt,in_flight)
@@ -2547,10 +2605,11 @@ func _sim(dt: float) -> void:
 			if float(b.cd) <= 0.0:
 				var tp := tower_center(b)
 				var tg = nearest_hostile(tp, tower_range_px(int(b.lvl)))
+				if tg==null: b.cd=0.2
 				if tg != null:
 					var manned:bool=stronghold!=null and stronghold.staffed(b)
 					var heavy:bool=stronghold!=null and b.x<spawn_cell.x
-					b.cd = (1.45 if heavy else 0.88) if manned else 1.5
+					b.cd = (1.45 if heavy else 0.88) if manned else (1.05 if stronghold!=null else 1.5)
 					_launch_arrow(tp,tg,tower_damage(int(b.lvl))*(2.1 if heavy and manned else 1.0))
 		elif b.done and b.type == "farm" and int(b.stage) == 1:
 			var gm := 1.0
@@ -2674,7 +2733,7 @@ func settlement_center() -> Vector2:
 	var s := Vector2.ZERO
 	var n := 0
 	for b in buildings.values():
-		if b.done and b.type != "wall" and b.type != "farm":
+		if b.done and b.type not in ["wall","gate","farm"]:
 			s += Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy) * 0.5) * T)
 			n += 1
 	if n == 0:
@@ -2777,6 +2836,7 @@ func _start_raid() -> void:
 	else:
 		n = randi_range(41, 50)
 	n = mini(n, clampi(ceili(villagers.size() * 0.33) + raid_wave - 1, 2, 50))
+	n *= 3
 	var kinds: Array = []
 	var bears := 0
 	for i in n:
@@ -2800,6 +2860,7 @@ func _start_raid() -> void:
 		a.rhome = center_of(pick)
 		a.home = ctr
 	raid_on = true
+	sync_gates()
 	raid_t = 0.0
 	var dv := center_of(pick) - ctr
 	var side := "с юга"
@@ -2815,6 +2876,7 @@ func _start_raid() -> void:
 
 
 func _raid_cleanup(win: bool) -> void:
+	sync_gates()
 	# после конца волны жители сразу возвращаются к своим делам
 	var k := 0
 	for v in villagers:
@@ -2979,7 +3041,9 @@ func _update_visuals(delta: float) -> void:
 	if camera != null:
 		cc2 = camera.get_screen_center_position()
 		vr = (get_viewport_rect().size / camera.zoom).length() * 0.5 + 100.0
-	_apply_light_budget(cc2, vr, delta)
+	if light_acc>=1.0/30:
+		_apply_light_budget(cc2, vr, light_acc)
+		light_acc=0.0
 
 
 func _apply_light_budget(cc2: Vector2, vr: float, delta: float) -> void:
@@ -3060,15 +3124,29 @@ func _shadow(p: Vector2, r: float) -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-func _draw() -> void:
-	if camera == null or tile_tex.is_empty():
-		return
-	var cp := camera.get_screen_center_position()
-	var vs := get_viewport_rect().size / camera.zoom
-	var x0 := maxi(0, int(floor((cp.x - vs.x * 0.5) / T)) - 1)
-	var x1 := mini(W - 1, int(ceil((cp.x + vs.x * 0.5) / T)) + 1)
-	var y0 := maxi(0, int(floor((cp.y - vs.y * 0.5) / T)) - 1)
-	var y1 := mini(H - 1, int(ceil((cp.y + vs.y * 0.5) / T)) + 4)
+func _ground_sprite(tex:Texture2D,src:Rect2,p:Vector2,flip:bool,col:Color)->void:
+	var size:=src.size
+	var at:=p-Vector2(size.x/2,size.y)
+	if flip: size.x=-size.x
+	terrain.draw_texture_rect_region(tex,Rect2(at,size),src,col)
+
+func _refresh_ground()->void:
+	if camera==null or tile_tex.is_empty() or terrain==null: return
+	var cp:=camera.get_screen_center_position()
+	var half:=get_viewport_rect().size/camera.zoom*0.5
+	var view:=Rect2i(Vector2i(((cp-half)/T).floor()),Vector2i((half*2/T).ceil())+Vector2i(2,2)).intersection(Rect2i(0,0,W,H))
+	if not terrain_view.encloses(view): terrain_view=view.grow(4).intersection(Rect2i(0,0,W,H))
+	var key:=[terrain_view,terrain_revision,int(anim_t*(1+int(G.settings.motion)))%4,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*80)]
+	if terrain_key!=key:
+		terrain_key=key
+		terrain.queue_redraw()
+
+func _paint_ground()->void:
+	if camera==null or tile_tex.is_empty(): return
+	var x0:=terrain_view.position.x
+	var x1:=terrain_view.end.x-1
+	var y0:=terrain_view.position.y
+	var y1:=terrain_view.end.y-1
 	var detail := int(G.settings.detail)
 	var hd := G.ultra != null and camera.zoom.x >= 1.4 and hd_tiles.size() == tile_tex.size()
 	var wf := int(anim_t * (1.0 + int(G.settings.motion)))
@@ -3087,22 +3165,33 @@ func _draw() -> void:
 			if t <= 1:
 				v = (v + wf) % 4
 			if hd and hd_tiles[t] != null:
-				draw_texture_rect_region(hd_tiles[t], Rect2(x*T,y*T,T,T),Rect2(v*64,0,64,64))
+				terrain.draw_texture_rect_region(hd_tiles[t], Rect2(x*T,y*T,T,T),Rect2(v*64,0,64,64))
 			else:
-				draw_texture_rect_region(tile_tex[t], Rect2(x*T,y*T,T,T),Rect2(v*32,0,32,32))
+				terrain.draw_texture_rect_region(tile_tex[t], Rect2(x*T,y*T,T,T),Rect2(v*32,0,32,32))
 			if G.ultra != null and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < flowers + 9:
 					var variant := (14 if hh%100 < flowers-8 else 10) + hh%4
-					draw_texture(art.plant(variant,false),Vector2(x*T+(hh>>3)%12-4,y*T+4+(hh>>6)%14))
+					terrain.draw_texture(art.plant(variant,false),Vector2(x*T+(hh>>3)%12-4,y*T+4+(hh>>6)%14))
 			if snow_tex != null and t > G.T_SHALLOW:
 				var hs := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
-				draw_texture_rect_region(snow_tex, Rect2(x * T, y * T, T, T), Rect2((hs % 4) * T, 0, T, T), Color(1, 1, 1, snow_cover))
+				terrain.draw_texture_rect_region(snow_tex, Rect2(x * T, y * T, T, T), Rect2((hs % 4) * T, 0, T, T), Color(1, 1, 1, snow_cover))
 				if bgrid[i] == 0 and objs[i] == null:
 					if drift_tex != null and hs % 100 < 12:
-						_spr(drift_tex, Rect2(0, 0, 32, 16), center_of(Vector2i(x, y)) + Vector2(0, 10), hs % 2 == 0, Color(1, 1, 1, clampf((snow_cover - 0.25) * 2.0, 0.0, 1.0)))
+						_ground_sprite(drift_tex, Rect2(0, 0, 32, 16), center_of(Vector2i(x, y)) + Vector2(0, 10), hs % 2 == 0, Color(1, 1, 1, clampf((snow_cover - 0.25) * 2.0, 0.0, 1.0)))
 					if man_tex != null and hs % 131 == 0 and Vector2(Vector2i(x, y) - spawn_cell).length() < 10.0:
-						_spr(man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
+						_ground_sprite(man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
+
+func _draw() -> void:
+	if camera == null or tile_tex.is_empty():
+		return
+	var cp := camera.get_screen_center_position()
+	var vs := get_viewport_rect().size / camera.zoom
+	var x0 := maxi(0, int(floor((cp.x - vs.x * 0.5) / T)) - 1)
+	var x1 := mini(W - 1, int(ceil((cp.x + vs.x * 0.5) / T)) + 1)
+	var y0 := maxi(0, int(floor((cp.y - vs.y * 0.5) / T)) - 1)
+	var y1 := mini(H - 1, int(ceil((cp.y + vs.y * 0.5) / T)) + 4)
+	# Terrain commands persist on their own canvas between water frames.
 	province.ground(Rect2i(x0,y0,x1-x0+1,y1-y0+1))
 	# При переносе оставляем контур старого места. Карта меняется только после подтверждения.
 	var moving := int(ghost.get("move", -1))
@@ -3186,7 +3275,7 @@ func _draw() -> void:
 		draw_circle(mp + Vector2(0, -age * 1.5), 2.0, Color(1.0, 0.95, 0.8, alpha * 0.7))
 	# --- туман войны
 	var fog := Color(0.015, 0.02, 0.03, 1.0)
-	for y in range(y0, y1 + 1):
+	for y in range(y0, y1 + 1 if stronghold==null else y0):
 		for x in range(x0, x1 + 1):
 			var i2 := y * W + x
 			if revealed[i2] == 0:
@@ -3709,6 +3798,17 @@ func _draw_building(b: Dictionary) -> void:
 	var brot: int = int(b.get("rot", 0))
 	var tex_name: String = str(info.tex)
 	var blv: int = mini(int(b.get("lvl", 1)), 3)
+	if b.type=="gate":
+		if not raid_on: tex_name="b_gate_open"
+		# Short rails bridge the vertical cell seams without drawing a wall under the arch.
+		var mask:=wall_mask(Vector2i(b.x,b.y))
+		for sign_y in [-1,1]:
+			if mask & (1 if sign_y<0 else 4):
+				var at:=Vector2(b.x*T+16,b.y*T+T-4)
+				for dx in [-13,13]:
+					var base:=at+Vector2(dx,0)
+					draw_line(base,base+Vector2(0,sign_y*T/2.0),Color("452c24"),4)
+					draw_line(base,base+Vector2(0,sign_y*T/2.0),Color("ad8253"),1)
 	if b.type == "wall":
 		tex_name = "b_wall_m%d" % wall_mask(Vector2i(int(b.x), int(b.y)))
 		if blv > 1:
@@ -3891,7 +3991,7 @@ func _draw_overlay() -> void:
 				var r := Rect2(Vector2(cell) * T, Vector2.ONE * T)
 				draw_rect(r, Color(edge, 0.45), false, 1.0)
 		draw_rect(Rect2(Vector2(c) * T, Vector2(sx, sy) * T), edge, false, 2.0)
-		if t != "wall":
+		if t not in ["wall","gate"]:
 			var direction: Vector2 = [Vector2.DOWN,Vector2.LEFT,Vector2.UP,Vector2.RIGHT][grot]
 			var mid := (Vector2(c)+Vector2(gs)*0.5+direction*Vector2(gs)*0.5)*T
 			var side := direction.orthogonal()*7
@@ -4090,6 +4190,7 @@ func load_dict(d: Dictionary) -> bool:
 		stronghold=preload("res://scripts/stronghold.gd").new(self)
 		stronghold.restore(d.get("fort",{}))
 	raid_on = raiders_alive() > 0
+	sync_gates()
 	# состояние волн: у старых сохранений этих ключей нет, тогда остаются значения по умолчанию
 	raid_wave = int(d.get("raid_wave", 0))
 	raid_t = float(d.get("raid_t", 0.0))
@@ -4116,6 +4217,8 @@ func load_dict(d: Dictionary) -> bool:
 func _combat_sprite(unit,human:bool)->void:
 	var offset:=2.7*sin(unit.flinch*PI/0.17) if unit.flinch>0 else 0.0
 	var original:Vector2=unit.pos
+	if blend<1 and unit.render_prev.distance_squared_to(original)<1024:
+		unit.pos=unit.render_prev.lerp(original,blend)
 	unit.pos.x+=offset*unit.recoil
 	if human: _draw_villager(unit)
 	else: _draw_animal(unit)

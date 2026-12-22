@@ -30,6 +30,9 @@ const STATS := {
 }
 
 var kind := "deer"
+var lod_dt:=0.0
+var march_delay:=0.0
+var render_prev:=Vector2.ZERO
 var pos := Vector2.ZERO
 var gait_velocity := Vector2.ZERO
 var velocity := Vector2.ZERO
@@ -367,8 +370,8 @@ func _swim_to_shore(spd: float, dt: float) -> bool:
 
 func _raid_walk(dest: Vector2, speed: float, dt: float) -> void:
 	rpath_t -= dt
-	if rpath_t <= 0.0 or rpath_i >= rpath.size():
-		rpath_t = 1.2
+	if rpath_t <= 0.0 or (rpath_i >= rpath.size() and not rpath.is_empty() and pos.distance_to(dest)>32):
+		rpath_t = 1.2 if enemy=="" else 2.5
 		# A diagonal neighbour can still be outside melee range.
 		var target_cell: Vector2i = w.cell_of(dest)
 		var p = w.path_any(pos, [target_cell])
@@ -394,6 +397,25 @@ func _raid_walk(dest: Vector2, speed: float, dt: float) -> void:
 
 
 func _raid_ai(st: Dictionary, spd: float, dt: float) -> void:
+	if not w.alarm_gates.is_empty():
+		var door=null
+		var best:=INF
+		for b in w.alarm_gates:
+			var distance:float=pos.distance_squared_to(w.center_of(Vector2i(b.x,b.y)))
+			if distance<best:
+				best=distance
+				door=b
+		if door!=null:
+			var point:Vector2=w.center_of(Vector2i(door.x,door.y))
+			if pos.distance_to(point)<=44:
+				if atk_cd<=0:
+					atk_cd=st.cd
+					attack_pose=0.18
+					w.province.strike(door,st.dmg)
+				return
+			if pos.distance_to(w.settlement_center())>point.distance_to(w.settlement_center()):
+				_raid_walk(point,spd,dt)
+				return
 	var v = w.nearest_villager(pos, 150.0)
 	if v == null:
 		v = w.nearest_villager(pos, 99999.0)
@@ -515,7 +537,7 @@ func hurt(dmg: float, by) -> void:
 
 
 func to_dict() -> Dictionary:
-	return {"robbery":robbery.duplicate(true),"enemy":enemy,"maxhp":maxhp,"atk":atk_cd,"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y, "rest": rest_t, "dealt": dealt}
+	return {"march_delay":march_delay,"robbery":robbery.duplicate(true),"enemy":enemy,"maxhp":maxhp,"atk":atk_cd,"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y, "rest": rest_t, "dealt": dealt}
 
 
 static func from_dict(d: Dictionary, world) -> Animal:
@@ -524,6 +546,7 @@ static func from_dict(d: Dictionary, world) -> Animal:
 	a.hp = float(d.hp)
 	a.robbery=d.get("robbery",{}).duplicate(true)
 	a.enemy=str(d.get("enemy",""))
+	a.march_delay=float(d.get("march_delay",0))
 	a.maxhp=float(d.get("maxhp",a.maxhp))
 	a.atk_cd=float(d.get("atk",0))
 	a.home = Vector2(float(d.hx), float(d.hy))

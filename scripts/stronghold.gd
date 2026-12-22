@@ -15,6 +15,7 @@ func gate() -> Vector2i:
 	return w.spawn_cell+Vector2i(0,R)
 
 func foundation() -> void:
+	w.revealed.fill(1)
 	for y in range(-R-2,R+3):
 		for x in range(-R-2,R+3):
 			var c: Vector2i=w.spawn_cell+Vector2i(x,y)
@@ -40,13 +41,17 @@ func start() -> void:
 	w.stock={"wood":98,"stone":78,"iron":19,"plank":26,"berries":45,"grain":38,"bread":24,"medicine":6,"coal":9,"mushrooms":12}
 	for i in range(-R,R+1):
 		for sign_x in [-1,1]:
-			var b=ready_build("wall",w.spawn_cell+Vector2i(i,R*sign_x))
+			var b=ready_build("gate" if i==0 and sign_x==1 else "wall",w.spawn_cell+Vector2i(i,R*sign_x))
 			if i==0 and sign_x==1: data.gate=b.id
 			if absi(i)<R: ready_build("wall",w.spawn_cell+Vector2i(R*sign_x,i))
 	for side in [-1,1]: ready_build("tower",gate()+Vector2i(side*3,-1))
+	for side in [Vector2i.UP,Vector2i.LEFT,Vector2i.RIGHT]:
+		for offset in [-6,6]: ready_build("tower",w.spawn_cell+side*(R-1)+Vector2i(-side.y,side.x)*offset)
 	ready_build("campfire",w.spawn_cell)
 	ready_build("well",w.spawn_cell+Vector2i(-2,0))
-	for kind in ["townhall","house","house","house","house","house","house","farm","farm","storage","barracks","sawmill","mine"]:
+	var row:int=w.rng.randi_range(0,5)
+	for i in 6: ready_build("house",plots.pop_at(row*6))
+	for kind in ["townhall","farm","farm","storage","barracks","sawmill","mine"]:
 		var c: Vector2i=plots.pop_at(w.rng.randi_range(0,plots.size()-1))
 		var b=ready_build(kind,c)
 		if kind=="mine":
@@ -70,6 +75,12 @@ func start() -> void:
 
 func restore(saved: Dictionary) -> void:
 	data.merge(saved,true)
+	data.gate=int(data.gate)
+	w.revealed.fill(1)
+	var old=w.buildings.get(int(data.gate))
+	if old!=null and old.type=="wall" and Vector2i(old.x,old.y)==gate(): old.type="gate"
+	for gap in data.get("gaps",[]):
+		if gap[0]=="wall" and Vector2i(gap[1],gap[2])==gate(): gap[0]="gate"
 	if data.has("gaps"): data.gaps=data.gaps.filter(func(slot):return slot[0]!="market")
 
 func total(kind:String) -> int:
@@ -80,10 +91,20 @@ func total(kind:String) -> int:
 
 func worksite(kind:String) -> bool:
 	if not w.can_afford(kind): return false
+	if kind=="tower":
+		for offset in [-7,7,-11,11,0,-4,4]:
+			for normal in SIDES:
+				var along:=Vector2i(-normal.y,normal.x)
+				var cell:Vector2i=w.spawn_cell+normal*(R-1)+along*offset
+				if not w.can_place(kind,cell) or not w.walkable_px(w.center_of(cell-normal)): continue
+				if w.buildings.values().any(func(b):return b.type=="tower" and Vector2i(b.x,b.y).distance_to(cell)<3): continue
+				return w.place_building(kind,cell)!=null
+		return false
 	for attempt in 90:
 		var c: Vector2i=w.spawn_cell+Vector2i(w.rng.randi_range(-13,10),w.rng.randi_range(-12,10))
-		if kind=="tower":
-			c=gate()+Vector2i(w.rng.randi_range(-12,12),-2)
+		if kind=="house":
+			if attempt>=36: break
+			c=w.spawn_cell+Vector2i([-13,-9,-5,3,7,11][attempt%6],[-12,-7,-3,3,7,11][attempt/6])
 		if absi(c.x-w.spawn_cell.x)<3 or not w.can_place(kind,c): continue
 		var clear:=true
 		for y in range(-1,G.BUILD[kind].size[1]+1):
@@ -144,7 +165,7 @@ func economy(seconds:float) -> void:
 		var needed:=1
 		if k=="house": needed=ceili((w.villagers.size()+2)/2.0)
 		if k=="farm": needed=ceili(w.villagers.size()/5.0)
-		if k=="tower": needed=mini(6,3+w.raid_wave/3)
+		if k=="tower": needed=mini(16,9+w.raid_wave/2)
 		if total(k)<needed and worksite(k): return
 
 func roles() -> Dictionary:
@@ -158,36 +179,49 @@ const HEALTH:={"bow":43,"pike":68,"rider":108,"giant":410}
 const SPEED:={"bow":35,"pike":41,"rider":65,"giant":27}
 const DAMAGE:={"bow":6,"pike":10,"rider":18,"giant":38}
 
+const SIDES:=[Vector2i.DOWN,Vector2i.RIGHT,Vector2i.UP,Vector2i.LEFT]
+func flank(origin:Vector2)->Vector2i:
+	var d:Vector2=origin-w.center_of(w.spawn_cell)
+	if absf(d.x)>absf(d.y): return Vector2i(signi(int(d.x)),0)
+	return Vector2i.UP if d.y<0 else Vector2i.DOWN
+
 func launch() -> void:
-	var candidates: Array[Vector2i]=[]
-	for y in range(32,50,3):
-		for x in range(-18,19,3):
-			var c:Vector2i=w.spawn_cell+Vector2i(x,y)
-			if not w._raid_cell_ok(c): continue
-			if w.camera!=null:
-				var view:=Rect2(Vector2.ZERO,w.get_viewport_rect().size).grow(70)
-				if view.has_point(w.get_canvas_transform()*w.center_of(c)): continue
-			candidates.append(c)
-	if candidates.is_empty():
+	var groups:=[]
+	var view:=Rect2(Vector2.ZERO,w.get_viewport_rect().size).grow(70)
+	for side in SIDES:
+		var candidates:=[]
+		var tangent:=Vector2i(-side.y,side.x)
+		for depth in range(32,51,3):
+			for offset in range(-18,19,3):
+				var c:Vector2i=w.spawn_cell+side*depth+tangent*offset
+				if not w._raid_cell_ok(c): continue
+				if w.camera!=null and view.has_point(w.get_canvas_transform()*w.center_of(c)): continue
+				candidates.append(c)
+		if not candidates.is_empty(): groups.append(candidates)
+	if groups.is_empty():
 		w.raid_cd=5
 		return
 	w.raid_wave+=1
 	data.defended=w.buildings.has(int(data.gate)) and w.buildings[int(data.gate)].done
 	if w.rng.randf()<0.18: recruit()
 	w.raid_on=true
+	w.sync_gates()
 	w.raid_t=0.0
 	var wave:int=w.raid_wave
-	var n:=mini(36,5+int(wave*0.8))
+	var n:=3*mini(36,5+int(wave*0.8))
 	for j in n:
+		var candidates:Array=groups[j%groups.size()]
 		var p:Vector2=w.center_of(candidates.pop_at(w.rng.randi_range(0,candidates.size()-1)))
 		var a=w.spawn_animal("wolf",p)
 		a.raider=true
 		a.enemy=["pike","bow","rider","pike","bow"][j%5]
-		if wave%10==0 and j%18==0: a.enemy="giant"
+		if wave%10==0 and j%54==0: a.enemy="giant"
 		a.rhome=p
+		a.march_delay=14.0*floori(3.0*j/n)
 		a.maxhp=HEALTH[a.enemy]*(1.0+0.065*minf(25,wave-1))
 		a.hp=a.maxhp
-		if candidates.is_empty(): break
+		if candidates.is_empty(): groups.erase(candidates)
+		if groups.is_empty(): break
 	w.banner.emit("ВРАГИ НАСТУПАЮТ!   ·   %d"%wave,"danger")
 	w.msg("Начался штурм №%d"%wave)
 
@@ -198,7 +232,7 @@ func waves(dt:float) -> void:
 	if w.raid_on and data.watch<=0:
 		data.watch=0.25
 		for v in w.villagers:
-			if not G.is_warrior(v.prof) or v.post!=0 or v.state!="idle": continue
+			if not G.is_warrior(v.prof) or v.prof=="archer" or v.post!=0 or v.state!="idle": continue
 			var foe=w.nearest_raider(v.pos)
 			if foe!=null and v.pos.distance_to(foe.pos)<(90 if v.prof=="spearman" else 78) and v.atk_cd<=0:
 				v.atk_cd=1
@@ -228,9 +262,16 @@ func waves(dt:float) -> void:
 		w.msg("Противник отступил")
 
 func enemy_tick(a,dt:float) -> void:
+	if a.march_delay>0:
+		a.march_delay=maxf(0,a.march_delay-dt)
+		return
 	a.atk_cd=maxf(0,a.atk_cd-dt)
 	a.state="chase"
-	var b=w.buildings.get(int(data.gate))
+	var normal:=flank(a.rhome)
+	var tangent:=Vector2i(-normal.y,normal.x)
+	var lane:=0 if normal==Vector2i.DOWN else (7 if Vector2(tangent).dot(a.rhome-w.center_of(w.spawn_cell))>0 else -7)
+	var breach:Vector2i=w.spawn_cell+normal*R+tangent*lane
+	var b=w.buildings.get(w.bgrid[breach.y*w.W+breach.x])
 	var target=null
 	var best:=INF
 	var rank:=INF
@@ -245,17 +286,11 @@ func enemy_tick(a,dt:float) -> void:
 			best=d
 			target=v
 			if v.spartan and d<reach: break
-	var entry:Vector2=w.center_of(gate())
-	var outside:bool=a.pos.y>entry.y-12
-	if outside and b!=null and a.enemy in ["giant","rider"] and a.rhome.x<entry.x:
-		var flank:=gate()+Vector2i(-3,-1)
-		var tower=w.buildings.get(w.bgrid[flank.y*w.W+flank.x])
-		if tower!=null and tower.type=="tower":
-			b=tower
-			entry=w.center_of(flank+Vector2i.DOWN)
+	var entry:Vector2=w.center_of(breach)
+	var outside:bool=(a.pos-entry).dot(Vector2(normal))> -14
 	var assault:bool=outside and b!=null and (not ranged or best>reach)
-	var dest:Vector2=entry+Vector2(0,32) if outside else (target.pos if target!=null else entry)
-	if outside and b==null: dest=entry-Vector2(0,32)
+	var dest:Vector2=entry+Vector2(normal)*32 if outside else (target.pos if target!=null else entry)
+	if outside and b==null: dest=entry-Vector2(normal)*32
 	if assault and not ranged and a.pos.distance_to(dest)>13:
 		a._raid_walk(dest,SPEED[a.enemy],dt)
 		return
@@ -306,7 +341,7 @@ func draw_enemy(a) -> void:
 	w.health_strip(p+Vector2(0,4),a.hp,a.maxhp)
 
 func durability(b)->float:
-	return (480.0 if b.id==int(data.gate) else (300.0 if b.type=="tower" else 160.0))*b.lvl
+	return (480.0 if b.type=="gate" else (300.0 if b.type=="tower" else 160.0))*b.lvl
 
 func strike(b,amount:float)->void:
 	b.wounds=float(b.get("wounds",0))+amount
@@ -322,11 +357,13 @@ func mend()->bool:
 	for slot in data.get("gaps",[]):
 		var c:=Vector2i(int(slot[1]),int(slot[2]))
 		if w.bgrid[c.y*w.W+c.x]!=0:
+			var built=w.buildings.get(w.bgrid[c.y*w.W+c.x])
+			if c==gate() and built!=null and built.type=="gate": data.gate=built.id
 			data.gaps.erase(slot)
 			return false
 		var b=w.place_building(slot[0],c)
 		if b!=null:
-			if c==gate(): data.gate=b.id
+			if c==gate() and b.type=="gate": data.gate=b.id
 			data.gaps.erase(slot)
 			return true
 	for b in w.buildings.values():
@@ -334,6 +371,28 @@ func mend()->bool:
 			b.wounds=maxf(0,b.wounds-80)
 			return true
 	return false
+
+func intercept(v)->bool:
+	var closest=null
+	var best:=INF
+	for foe in w.animals:
+		if not foe.alive or not foe.raider or not inside(w.cell_of(foe.pos),4): continue
+		var d:float=v.pos.distance_squared_to(foe.pos)
+		if d<best:
+			best=d
+			closest=foe
+	if closest==null: return false
+	if inside(w.cell_of(closest.pos)): return v._start_hunt(closest)
+	var c:Vector2i=w.cell_of(closest.pos)-w.spawn_cell
+	c=c.clamp(Vector2i.ONE*(1-R),Vector2i.ONE*(R-1))+w.spawn_cell
+	if v.pos.distance_to(closest.pos)<74:
+		v._idle(0.25)
+		v.act="Держит оборону"
+		return true
+	var route=w.path_any(v.pos,w.target_cells(c).filter(func(cell):return inside(cell)))
+	if route==null or route.is_empty(): return false
+	v.act="На помощь страже"
+	return v._go(route,"post",{"tower":0})
 
 func station(v)->bool:
 	v.post=0
@@ -343,7 +402,7 @@ func station(v)->bool:
 		for b in w.buildings.values():
 			if b.type!="tower" or not b.done: continue
 			if w.villagers.any(func(g):return g!=v and (g.post==b.id or (g.goal=="post" and g.gdata.get("tower")==b.id))): continue
-			c=Vector2i(b.x,b.y-1)
+			c=Vector2i(b.x,b.y)-flank(w.center_of(Vector2i(b.x,b.y)))
 			if not w.walkable_px(w.center_of(c)): continue
 			id=b.id
 			break
@@ -360,14 +419,7 @@ func staffed(b)->bool:
 	return w.villagers.any(func(v):return v.alive and v.post==b.id and v.prof=="archer" and v.state=="idle")
 
 func draw_post(b,p:Vector2)->void:
-	if b.id==int(data.gate):
-		for x in [-14,14]:
-			w.draw_rect(Rect2(p.x+x-3,p.y-45,6,45),Color("452b28"))
-			w.draw_circle(p+Vector2(x,-44),3,Color("ffc658"))
-		for i in range(-10,11,5): w.draw_line(p+Vector2(i,-35),p+Vector2(i,-4),Color("35232a"),3)
-		w.draw_rect(Rect2(p.x-16,p.y-39,32,7),Color("ac7447"))
-		w.draw_circle(p+Vector2(0,-36),4,Color("eed187"))
-	elif b.type=="tower":
+	if b.type=="tower":
 		var top:Vector2=w.tower_center(b)
 		w.draw_rect(Rect2(top.x+7,top.y-26,6,16),Color("e29c47" if b.x<w.spawn_cell.x else "53b9ce"))
 		if staffed(b): w.draw_texture_rect_region(G.tex("ch_guard_0"),Rect2(top.x-8,top.y-20,16,24),Rect2(0,0,16,24))
@@ -454,7 +506,7 @@ func reinforce()->bool:
 	if not w.villagers.any(func(v):return v.prof=="builder" and v.alive): return false
 	if w.get_stock("wood")<4: return false
 	for b in w.buildings.values():
-		if b.type!="tower" or not b.done or b.upg>0 or staffed(b): continue
+		if b.type!="tower" or not b.done or b.upg>0 or staffed(b) or b.y!=gate().y-1: continue
 		if Vector2i(b.x,b.y).distance_to(gate())<6: continue
 		for offset in [2,-2,4,-4,5,-5]:
 			var c:=gate()+Vector2i(offset,-1)

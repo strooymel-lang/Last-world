@@ -5,7 +5,7 @@ static func run(root) -> void:
 	root.add_child(w)
 	w.new_world(875,true)
 	var f=w.stronghold
-	root.check("Крепость: 10 жителей и 120 секций",w.villagers.size()==10 and w.buildings.values().filter(func(b): return b.type=="wall").size()==120)
+	root.check("Крепость: 10 жителей и 120 секций",w.villagers.size()==10 and w.buildings.values().filter(func(b): return b.type=="wall").size()==119 and w.buildings[f.data.gate].type=="gate")
 	root.check("Крепость: жильё, вода, шахта, ферма", w.free_beds()>=2 and w.has_station("well") and w.has_station("mine") and w.has_station("farm"))
 	var d=JSON.parse_string(JSON.stringify(w.to_dict()))
 	var other:=World.new()
@@ -187,3 +187,4 @@ static func run(root) -> void:
 	preload("res://tests/winter.gd").run(root)
 	preload("res://tests/paths.gd").run(root)
 	preload("res://tests/barter.gd").run(root)
+	preload("res://tests/frontier.gd").run(root)

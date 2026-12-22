@@ -45,6 +45,9 @@ func setup(world,saved:Dictionary)->void:
 				w._put(c.x,c.y,MONEY[i%3],0)
 				w._set_blocked(c,true)
 				break
+	if not data.has("crows"): data.crows=[]
+	if not data.has("next_flock"): data.next_flock=12.0
+	if not data.has("losses"): data.losses={}
 	if not data.has("fires"): data.fires=[]
 	if not data.has("thunder"): data.thunder=6.0
 	if not data.has("fauna"):
@@ -77,7 +80,7 @@ func routes()->void:
 	var sites:Array=[]
 	var key:=""
 	for b in w.buildings.values():
-		if b.type=="wall":
+		if b.type in ["wall","gate"]:
 			key+="w%d/%d/%d;"%[b.id,b.x,b.y]
 			continue
 		if b.type=="farm":
@@ -344,6 +347,7 @@ func needs_ore()->bool:
 func tick(dt:float)->void:
 	if w==null or w.villagers.is_empty(): return
 	weather_tick(w.real_dt(dt))
+	flock_tick(w.real_dt(dt))
 	barter.tick(w.real_dt(dt))
 	if not w.raid_on: data.danger-=w.real_dt(dt)
 	interval-=dt
@@ -389,17 +393,19 @@ func distribute()->void:
 
 func restock()->void:
 	if w==null: return
-	var targets:={"bird":9,"fish":22,"dolphin":4,"shark":5}
+	var targets:={"bird":16,"fish":22,"dolphin":4,"shark":5}
 	for a in w.animals:
 		if a.alive and targets.has(a.kind): targets[a.kind]-=1
 	for kind in targets:
 		for j in maxi(targets[kind],0):
 			for attempt in 180:
 				var c:=Vector2i(w.rng.randi_range(3,w.W-4),w.rng.randi_range(3,w.H-4))
-				if kind=="bird" and j<3: c=w.spawn_cell+Vector2i(w.rng.randi_range(-6,6),w.rng.randi_range(-6,6))
+				if kind=="bird":
+					if j<3: c=w.spawn_cell+Vector2i(w.rng.randi_range(-10,10),w.rng.randi_range(-10,10))
+					elif c.distance_to(w.spawn_cell)<21: continue
 				var p:Vector2=w.center_of(c)
 				if kind!="bird" and not w.in_deep_px(p): continue
-				if kind=="bird" and w.in_water_px(p): continue
+				if kind=="bird" and (w.in_water_px(p) or not sky_clear(p)): continue
 				w.spawn_animal(kind,p)
 				break
 
@@ -416,6 +422,25 @@ func behave(a,dt:float)->void:
 	if a.timer<=0 or a.pos.distance_to(a.target)<4:
 		a.target=a.home+Vector2.from_angle(w.rng.randf()*TAU)*w.rng.randf_range(48,180)
 		a.timer=w.rng.randf_range(1.6,4.5)
+	if a.kind=="bird":
+		var direction:Vector2=a.pos.direction_to(a.target)
+		if not sky_clear(a.pos):
+			for cell in w.land_cells_near(a.pos,5,50):
+				if sky_clear(w.center_of(cell)):
+					a.pos=w.center_of(cell)
+					a.timer=0
+					return
+			return
+		if not sky_clear(a.pos+direction*20):
+			for angle in [0.78,-0.78,1.57,-1.57,2.36,-2.36,PI]:
+				var turn:=direction.rotated(angle)
+				if sky_clear(a.pos+turn*20) and sky_clear(a.pos+turn*44):
+					a.target=a.pos+turn*90
+					a.timer=2
+					break
+		if not sky_clear(a.pos.move_toward(a.target,44*dt)):
+			a.timer=0
+			return
 	if a.kind=="shark":
 		for v in w.villagers:
 			if not v.alive or v.swim>0 or not w.in_water_px(v.pos): continue
@@ -434,6 +459,91 @@ func behave(a,dt:float)->void:
 	if absf(next.x-a.pos.x)>0.01: a.face=1 if next.x>a.pos.x else -1
 	a.pos=next
 	a.moving=true
+
+# Check the body, wings and the roofs projecting above the footprint.
+func sky_clear(p:Vector2)->bool:
+	if p.x<22 or p.y<36 or p.x>w.W*32-22 or p.y>w.H*32-18: return false
+	for y in range(maxi(0,int((p.y-30)/32)),mini(w.H,int((p.y+88)/32)+1)):
+		for x in range(int((p.x-21)/32),int((p.x+21)/32)+1):
+			var id:int=w.bgrid[y*w.W+x]
+			if not id: continue
+			var b=w.buildings[id]
+			if b.type=="farm": continue
+			var roof:=94 if b.type=="tower" else (52 if b.type in ["wall","gate","campfire"] else 80)
+			if p.y+5>(b.y+b.sy)*32-roof: return false
+	return true
+
+func crows_here()->bool:
+	return not data.get("crows",[]).is_empty() and data.crows[0].phase!="flee"
+
+func scatter()->void:
+	if not crows_here(): return
+	for bird in data.crows:
+		bird.phase="flee"
+		bird.time=0.0
+	data.next_flock=65
+
+func harvest(b)->int:
+	var key:=str(b.id)
+	var total:=8-clampi(int(data.losses.get(key,0)),0,2)
+	data.losses.erase(key)
+	if crows_here() and int(data.crows[0].field)==b.id: scatter()
+	return total
+
+func flock_tick(dt:float)->void:
+	if data.crows.is_empty():
+		data.next_flock-=dt
+		if data.next_flock>0 or w.raid_on: return
+		data.next_flock=2
+		for b in w.buildings.values():
+			if b.type!="farm" or not b.done or b.stage!=2 or data.losses.get(str(b.id),0)>=2: continue
+			var pos:=middle(b)
+			for j in 3:
+				data.crows.append({"field":b.id,"x":pos.x+(j-1)*16,"y":pos.y+(j%2)*13,"time":0.0,"phase":"land"})
+			w.msg("Вороны на поле! Разгони их, пока зерно цело.")
+			break
+		return
+	var lead=data.crows[0]
+	var field=w.buildings.get(int(lead.field))
+	if crows_here() and (field==null or field.stage!=2 or w.raid_on or middle(field).distance_to(Vector2(lead.x+16,lead.y))>8): scatter()
+	if field==null: data.losses.erase(str(int(lead.field)))
+	for bird in data.crows: bird.time+=dt
+	if lead.phase=="flee":
+		if lead.time>=1.5: data.crows.clear()
+		return
+	if lead.phase=="land" and lead.time>=1.5:
+		for bird in data.crows:
+			bird.phase="peck"
+			bird.time=0
+	elif lead.phase=="peck" and lead.time>=8:
+		var key:=str(field.id)
+		data.losses[key]=int(data.losses.get(key,0))+1
+		w.fx_text(middle(field),"−1 зерно",Color.ORANGE)
+		lead.time=0
+		if data.losses[key]>=2: scatter()
+
+func draw_flock()->void:
+	for bird in data.crows:
+		var t:float=bird.time
+		var flying:bool=bird.phase!="peck"
+		var z:=0.0
+		if flying: z=1.0-t/1.5 if bird.phase=="land" else t/1.5
+		var dir:=1 if int(bird.x/16)%2==0 else -1
+		var p:=Vector2(bird.x+dir*z*25,bird.y-z*47)
+		var ink:=Color("161529",clampf((1-z)*4,0,1))
+		var glint:=Color("545579",ink.a)
+		var head:=p+Vector2(5*dir,(-4 if flying else 1+sin(t*10+bird.x)*4))
+		w.draw_line(p,p-Vector2(dir*9,2),ink,3)
+		w.draw_circle(p,4.8,ink)
+		w.draw_circle(head,3.3,ink)
+		w.draw_line(head,head+Vector2(6*dir,2),ink,2)
+		w.draw_circle(head+Vector2(dir,-1),0.9,Color(1,0.83,0.4,ink.a))
+		if flying:
+			for side in [-1,1]:
+				var elbow:=p+Vector2(side*6,-5)
+				w.draw_line(p,elbow,ink,4)
+				w.draw_line(elbow,elbow+Vector2(side*6,7*sin(t*18+bird.x)),ink,3)
+		else: w.draw_line(p-Vector2(dir*6,0),p+Vector2(dir,-2),glint,2)
 
 func threat(p:Vector2):
 	for a in w.animals:
@@ -671,6 +781,7 @@ func weather_tick(dt:float)->void:
 func draw_events()->void:
 	if w==null: return
 	barter.draw()
+	draw_flock()
 	for f in data.fires:
 		var p:Vector2=w.center_of(Vector2i(f.x,f.y))
 		var radius:=32+3*sin(w.anim_t*11)

@@ -82,7 +82,7 @@ const OBJ := {
 	"cave": {"name": "Пещера", "res": "", "time": 8.0, "yield": 0, "solid": true, "amt": 1},
 }
 
-const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "farm", "well", "workshop", "sawmill", "mine", "wall", "tower", "barracks"]
+const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "farm", "well", "workshop", "sawmill", "mine", "wall", "gate", "tower", "barracks"]
 const HALL_UP := {2: {"cost": {"wood": 80, "stone": 50, "plank": 20}, "pop": 6, "time": 45.0}, 3: {"cost": {"wood": 150, "stone": 100, "iron": 15, "plank": 40}, "pop": 10, "time": 70.0}}
 const BUILD := {
 
@@ -96,7 +96,8 @@ const BUILD := {
 	"sawmill": {"name": "Лесопилка", "desc": "Распиливает брёвна на доски.", "cost": {"wood": 30, "stone": 6, "iron": 2}, "time": 35.0, "size": [3, 2], "tex": "b_sawmill", "solid": true},
 	"mine": {"name": "Шахта", "desc": "Камень, железо, уголь без истощения. Только на горной породе.", "cost": {"wood": 30, "stone": 10, "iron": 4}, "time": 45.0, "size": [2, 2], "tex": "b_mine", "solid": true},
 	"barracks": {"name": "Казарма", "desc": "Открывает стражников, мечников, копейщиков и лучников. На 3-м уровне копейщики смогут приручать коней.", "cost": {"wood": 40, "stone": 30, "iron": 6}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "solid": true},
-	"wall": {"name": "Стена", "desc": "Частокол. Преграда для зверей.", "cost": {"wood": 4, "stone": 2}, "time": 4.0, "size": [1, 1], "tex": "b_wall", "solid": true},
+	"gate": {"name":"Ворота","desc":"Соединяются с забором. Закрываются при тревоге.","cost":{"wood":10,"stone":4},"time":8.0,"size":[1,1],"tex":"b_gate","solid":false},
+	"wall": {"name": "Забор", "desc": "Частокол. Преграда для зверей.", "cost": {"wood": 4, "stone": 2}, "time": 4.0, "size": [1, 1], "tex": "b_wall", "solid": true},
 	"tower": {"name": "Смотровая башня", "desc": "Открывает обзор, стреляет по хищникам.", "cost": {"wood": 25, "stone": 15, "iron": 2}, "time": 40.0, "size": [1, 1], "tex": "b_tower", "solid": true},
 }
 
@@ -192,6 +193,10 @@ func _process(delta: float) -> void:
 
 
 func tex(name: String) -> Texture2D:
+	if name in ["b_gate","b_gate_open"]:
+		var gate_key:=name+str(texture_slot())
+		if not _tex.has(gate_key): _tex[gate_key]=preload("res://scripts/gate_art.gd").make(texture_slot(),name=="b_gate_open")
+		return _tex[gate_key]
 	if _tex.has(name):
 		return _tex[name]
 	if name in ["i_gold","i_copper","i_emerald"]:
@@ -256,7 +261,7 @@ func texture_slot() -> int:
 
 func painted(kind:String) -> bool:
 	return texture_slot()==1 and kind in preload("res://scripts/facades.gd").TYPES
-const FPS := [30, 45, 60, 90, 120]
+const FPS := [30, 45, 60, 80, 90, 120]
 var _knob: ImageTexture
 var _active_knob: ImageTexture
 var _settings_dirty := false
@@ -303,12 +308,15 @@ func load_settings() -> void:
 		if settings.quality==2: settings.quality=1
 		if settings.detail==2: settings.detail=1
 		settings.frames = clampi(int(d.get("frames",0 if legacy == 0 else 2)),0,FPS.size()-1)
+		if not d.has("fps_limit") and settings.frames>=3: settings.frames=mini(5,settings.frames+1)
+		elif d.has("fps_limit") and FPS.has(int(d.fps_limit)): settings.frames=FPS.find(int(d.fps_limit))
 
 
 func save_settings() -> void:
 	_settings_dirty = false
 	var f := FileAccess.open(SET_PATH, FileAccess.WRITE)
 	if f != null:
+		settings.fps_limit=Engine.max_fps
 		f.store_string(JSON.stringify(settings))
 
 
@@ -546,7 +554,7 @@ func build_settings_box(parent: Control) -> void:
 	sliders.append(_settings_row(box,"detail","Текстуры",["Низкие","Средние","Ультра"],clear))
 	sliders.append(_settings_row(box,"light","Освещение",["Выкл.","Мягкое","Полное","Ультра"],clear))
 	sliders.append(_settings_row(box,"motion","Анимации",["Минимум","Обычные","Плавные","Ультра"],clear))
-	sliders.append(_settings_row(box,"frames","Частота кадров",["30 FPS","45 FPS","60 FPS","90 FPS","120 FPS"],clear))
+	sliders.append(_settings_row(box,"frames","Частота кадров",["30 FPS","45 FPS","60 FPS","80 FPS","90 FPS","120 FPS"],clear))
 	var tip := Label.new()
 	tip.add_theme_color_override("font_color",Color("d8bd8d"))
 	tip.add_theme_font_size_override("font_size",15)
