@@ -739,14 +739,24 @@ func _show_menu() -> void:
 		_close_panel()
 		return
 	var box := _open_panel("Меню и настройки", "menu")
-	box.add_child(_btn("▶  Продолжить игру", _close_panel, 220, "BtnGo"))
-	box.add_child(_btn("Сохранить сейчас", func(): save_game()))
+	box.add_theme_constant_override("separation",8)
+	var actions:=HBoxContainer.new()
+	box.add_child(actions)
+	for action in [_btn("Продолжить игру",_close_panel,220,"BtnGo"),_btn("Сохранить сейчас",func(): save_game())]:
+		action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		actions.add_child(action)
 	var section := Label.new()
 	section.text = "ГРАФИКА, УПРАВЛЕНИЕ И ЗВУК"
 	section.add_theme_font_size_override("font_size", 15)
 	section.add_theme_color_override("font_color", Color(0.86, 0.72, 0.43))
 	box.add_child(section)
 	G.build_settings_box(box)
+	var help:=Label.new()
+	help.text="Вверх и вниз — прокрутка. Влево и вправо — настройка ползунка."
+	help.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	help.add_theme_font_size_override("font_size",15)
+	help.modulate=Color("cdbb9e")
+	box.add_child(help)
 	box.add_child(HSeparator.new())
 	box.add_child(_btn("В главное меню", _exit_to_menu, 220, "BtnClose"))
 

@@ -50,10 +50,20 @@ static func run(root,gs)->void:
 	gs._show_menu()
 	for i in 4: await root.get_tree().process_frame
 	var slider:HSlider=gs.pscroll.find_child("detail",true,false)
+	var menu:ScrollContainer=gs.pscroll
+	var bar:=menu.get_v_scroll_bar()
+	var max_scroll:=maxi(0,roundi(bar.max_value-bar.page))
+	menu.scroll_vertical=roundi(slider.get_global_rect().get_center().y-menu.get_global_rect().get_center().y)
+	for i in 3: await root.get_tree().process_frame
 	var old:=slider.value
-	gesture(vp,slider.get_global_rect().get_center(),Vector2(3,-60))
+	var start:=menu.scroll_vertical
+	var dy:float=-60 if max_scroll-start>=60 else 60
+	var finger:=slider.get_global_rect().get_center()
+	var visible_slider:=menu.get_global_rect().has_point(finger)
+	gesture(vp,finger,Vector2(3,dy))
 	await root.get_tree().process_frame
-	root.check("Свайп по ползунку прокручивает меню",gs.pscroll.scroll_vertical>0 and slider.value==old)
+	var expected:=clampi(start-roundi(dy),0,max_scroll)
+	root.check("Свайп по ползунку прокручивает меню",visible_slider and start!=expected and menu.scroll_vertical==expected and slider.value==old,str([menu.get_global_rect(),finger,start,expected,menu.scroll_vertical,old,slider.value]))
 	gs._start_build("house")
 	for i in 3: await root.get_tree().process_frame
 	var c:Vector2i=w.ghost.cell
