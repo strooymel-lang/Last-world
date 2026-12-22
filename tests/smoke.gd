@@ -963,7 +963,7 @@ func _ready() -> void:
 	print("PHASE воины")
 	# --- профессии воинов: дальность и урон различаются; звери в тесте не двигаются, ходит только житель
 	check("таблица воинов: три профессии и подписи", g.WARRIOR.size() == 3 and g.PROF_NAME.has("swordsman") and g.PROF_NAME.has("spearman") and g.PROF_NAME.has("archer") and g.PROF_ORDER.has("archer"))
-	check("воины считаются бойцами, фермер нет", g.is_fighter("archer") and g.is_fighter("guard") and g.is_fighter("hunter") and not g.is_fighter("farmer"))
+	check("воины защищают, охотник и фермер мирные", g.is_fighter("archer") and g.is_fighter("guard") and not g.is_fighter("hunter") and not g.is_fighter("farmer"))
 	check("у воинов есть спрайт стражника", ResourceLoader.exists("res://assets/ch_%s_0.png" % g.prof_sprite("archer")))
 	var wv = w.villagers[0]
 	wv.interrupt()

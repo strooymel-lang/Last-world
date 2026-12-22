@@ -137,7 +137,7 @@ func _ready() -> void:
 	ambient.world = world
 	add_child(ambient)
 	for i in 140:
-		particles.append(Vector2(randf(), randf()))
+		particles.append(Vector2(randf(), fposmod(i*0.754877666+randf()*0.006,1.0)))
 	get_tree().set_auto_accept_quit(false)
 
 
@@ -371,7 +371,13 @@ func _banner(text: String, kind: String) -> void:
 	sb.set_corner_radius_all(12)
 	sb.set_content_margin_all(10)
 	banner_panel.add_theme_stylebox_override("panel", sb)
-	banner_lbl.add_theme_font_size_override("font_size",23 if kind=="watch" else 38)
+	var compact:=kind=="watch"
+	var half:=245 if compact else (270 if kind in ["danger","win"] else 385)
+	banner_lbl.custom_minimum_size.x=half*2-32
+	banner_panel.offset_left=-half
+	banner_panel.offset_right=half
+	banner_panel.offset_bottom=banner_panel.offset_top
+	banner_lbl.add_theme_font_size_override("font_size",19 if compact else 31)
 	banner_lbl.text = text
 	banner_lbl.add_theme_color_override("font_color", col)
 	if banner_tw != null and banner_tw.is_valid():
@@ -384,7 +390,7 @@ func _banner(text: String, kind: String) -> void:
 		for i in 3:
 			banner_tw.tween_property(banner_panel, "modulate:a", 0.5, 0.25)
 			banner_tw.tween_property(banner_panel, "modulate:a", 1.0, 0.25)
-	banner_tw.tween_interval(5.0)
+	banner_tw.tween_interval(2.6 if compact else 4.0)
 	banner_tw.tween_property(banner_panel, "modulate:a", 0.0, 0.8)
 	banner_tw.tween_callback(func(): banner_panel.visible = false)
 
@@ -437,6 +443,7 @@ func _build_ui() -> void:
 	if world.stronghold!=null:
 		var dragon:=preload("res://scripts/dragon.gd").new()
 		dragon.world=world
+		dragon.clock=world.dragon_clock
 		world.add_child(dragon)
 	layer.add_child(root)
 
@@ -1350,7 +1357,7 @@ func _order(kind: String) -> void:
 	if kind == "hunt":
 		var a: Animal = s.ref
 		pos = a.pos
-		prefer = "archer" if a.kind=="bird" else ("guard" if a.kind=="bandit" else "hunter")
+		prefer = "archer" if a.kind=="bird" else ("hunter" if a.livestock() else "guard")
 		od = {"type": "hunt", "animal": a}
 	else:
 		var o: Dictionary = s.ref
@@ -1362,7 +1369,7 @@ func _order(kind: String) -> void:
 	for v in world.villagers:
 		if v.state == "sleep" or v.hp < 30.0:
 			continue
-		if prefer=="archer" and v.prof!="archer": continue
+		if prefer in ["hunter","archer"] and v.prof!=prefer: continue
 		if prefer=="guard" and not G.is_fighter(v.prof): continue
 		var sc: float = v.pos.distance_to(pos) - (500.0 if v.prof == prefer else 0.0)
 		if sc < bs:
@@ -1450,18 +1457,8 @@ func _process(delta: float) -> void:
 		flash = 0.28
 	flash = maxf(0.0, flash - delta * 1.5)
 	if world.weather in ["rain", "storm", "snow"] and rain_count > 0:
-		var fall := 1.4 if world.weather == "storm" else (0.35 if world.weather == "snow" else 1.0)
 		weather_visible = true
-		for i in rain_count:
-			var p: Vector2 = particles[i]
-			p.y += delta * fall * (1.2 if world.weather != "snow" else 0.4)
-			p.x += delta * (-0.12 if world.weather != "snow" else sin(p.y * 9.0 + i) * 0.04)
-			if p.y > 1.0:
-				p = Vector2(randf(), -0.05)
-			if p.x<0: p.x+=1
-			if p.x > 1.0:
-				p.x -= 1.0
-			particles[i] = p
+		_advance_weather(delta,world.weather)
 		fx_ctl.queue_redraw()
 	elif flash > 0.0 or weather_visible:
 		weather_visible = flash > 0.0
@@ -1507,6 +1504,22 @@ func _update_hud() -> void:
 		build_label.modulate = Color(1, 1, 1) if ok else Color(1, 0.75, 0.7)
 
 
+func _advance_weather(delta:float,weather:String) -> void:
+	# Keep the overshoot even on a slow frame. Each particle has its own velocity.
+	var snow := weather=="snow"
+	var fall := 0.14 if snow else (1.68 if weather=="storm" else 1.2)
+	for i in rain_count:
+		var p:Vector2=particles[i]
+		var speed := 0.76 + 0.48*fmod(i*0.61803399,1.0)
+		var y := p.y+delta*fall*speed
+		# A wrapped particle keeps its excess travel and re-enters slightly above
+		# the frame, at an individual depth rather than a shared reset line.
+		if y>=1.0: y=fposmod(y,1.0)-0.06*fmod(i*0.41421356,1.0)
+		var wind := sin(y*9.0+i)*0.04 if snow else -0.12*speed
+		p.x = fposmod(p.x+delta*wind+(0.38197 if y<p.y else 0.0),1.0)
+		p.y = y
+		particles[i]=p
+
 func _draw_weather() -> void:
 	var s := fx_ctl.size
 	if world.weather == "rain" or world.weather == "storm":
@@ -1514,9 +1527,9 @@ func _draw_weather() -> void:
 			var p: Vector2 = particles[i]
 			var a := Vector2(p.x * s.x, p.y * s.y)
 			var end:=0.18+0.81*fmod(i*0.618,1.0)
-			var phase:=fposmod(p.y-end,1.0)
+			var phase:=p.y-end
 			var drop:=Color(0.71,0.86,1.0,0.62)
-			if phase<0.135:
+			if phase>=0 and phase<0.135:
 				var u:=phase/0.135
 				a.y=end*s.y
 				drop.a*=1-u

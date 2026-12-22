@@ -4,7 +4,15 @@ const SKIN := preload("res://assets/dragon_flight.webp")
 const FLIGHT := preload("res://scripts/dragon_flight.gdshader")
 const ROAR := preload("res://assets/dragon_roar.ogg")
 const PASS_TIME := 4.6
-const INTERVAL := 178.0
+const INTERVAL := 300.0
+const MOTTO := [
+	"Пока я в небе, вы под защитой.",
+	"С высоты я вижу каждый огонь.",
+	"Храните очаг. Небо оставьте мне.",
+	"Северный ветер принёс вести.",
+	"Мой дозор длиннее зимней ночи.",
+	"Помню эти стены ещё молодыми."
+]
 var menu := false
 var clock := 0.0
 var world
@@ -83,7 +91,7 @@ func begin_pass() -> void:
 		origin = world.camera.get_screen_center_position()
 		call_player.max_distance = extent.x * 1.3
 		if world.stronghold!=null and not world.raid_on:
-			world.banner.emit("СМОТРИТЕЛЬ РУБЕЖЕЙ\nДракон хранит древний обет — дозором облетает стены крепости.", "watch")
+			world.banner.emit("СМОТРИТЕЛЬ РУБЕЖЕЙ\n«%s»"%MOTTO[int(clock/INTERVAL)%MOTTO.size()], "watch")
 	started = true
 	sounded = false
 	visible = true
@@ -94,6 +102,9 @@ func _process(dt:float) -> void:
 		if call_player.stream_paused!=paused: call_player.stream_paused=paused
 		if paused: return
 	clock += dt
+	if not menu:
+		world.dragon_clock=clock
+		if world.stronghold!=null and clock<INTERVAL: return
 	var duration := 8.5 if menu else PASS_TIME
 	var t := fmod(clock,26.0 if menu else INTERVAL)
 	if not started:

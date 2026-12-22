@@ -23,6 +23,8 @@ const STATS := {
 		"dmg": 9.0, "cd": 1.6, "aggr": "Опасен, если напасть", "snd": "grunt", "hurt_snd": "grunt", "death_snd": "grunt", "hurt_pitch": 0.92, "death_pitch": 0.78, "prey": [], "retal": true},
 	"wolf": {"name": "Волк", "hp": 45.0, "speed": 46.0, "hostile": true, "meat": 3, "tex": "a_wolf", "fw": 32, "fh": 22,
 		"dmg": 5.0, "cd": 1.6, "aggro": 95.0, "aggr": "Хищник, стайный", "snd": "growl", "hurt_snd": "growl", "death_snd": "howl", "hurt_pitch": 0.88, "death_pitch": 0.92, "prey": ["deer", "rabbit", "sheep"], "limit": 16.0},
+	"polar": {"name":"Белый медведь","hp":220.0,"speed":43.0,"hostile":true,"meat":14,"tex":"a_polar","fw":40,"fh":30,
+		"dmg":19.0,"cd":1.65,"aggro":320.0,"aggr":"Зимний хищник, атакует людей","snd":"growl","hurt_snd":"growl","death_snd":"growl","hurt_pitch":0.56,"death_pitch":0.52,"prey":[],"limit":95.0},
 	"bear": {"name": "Медведь", "hp": 110.0, "speed": 38.0, "hostile": true, "meat": 10, "tex": "a_bear", "fw": 40, "fh": 30,
 		"dmg": 12.0, "cd": 1.9, "aggro": 80.0, "aggr": "Хищник, одиночка", "snd": "growl", "hurt_snd": "growl", "death_snd": "growl", "hurt_pitch": 0.68, "death_pitch": 0.62, "prey": ["ram", "sheep", "deer"], "limit": 30.0},
 }
@@ -85,6 +87,9 @@ func setup(k: String, p: Vector2, world) -> void:
 	scan_t = randf_range(0.0, 2.0)
 
 
+func livestock() -> bool:
+	return kind in ["sheep","ram"] and not hostile() and enemy==""
+
 func hostile() -> bool:
 	return raider or bool(STATS[kind].hostile)
 
@@ -135,6 +140,41 @@ func tick(dt: float) -> void:
 	moving = gait_velocity.length() > 1.0
 
 
+var winter_path:=PackedVector2Array()
+var winter_step:=0
+
+func _polar_tick(st:Dictionary,spd:float,dt:float)->void:
+	if rest_t>0 or w.raid_on:
+		state="rest"
+		return
+	var victim=w.nearest_villager(pos,st.aggro)
+	var gate=w.get_building(int(w.stronghold.data.gate)) if w.stronghold!=null else null
+	var outside:bool=w.stronghold!=null and not w.stronghold.inside(w.cell_of(pos))
+	if victim!=null and pos.distance_to(victim.pos)<19:
+		_fight(victim,st,spd,dt)
+		return
+	var destination:Vector2=w.settlement_center() if victim==null else victim.pos
+	if outside:
+		destination=w.center_of(w.stronghold.gate()+Vector2i.DOWN) if gate!=null else w.center_of(w.stronghold.gate()+Vector2i.UP)
+		if gate!=null and pos.distance_to(destination)<13:
+			state="chase"
+			if atk_cd<=0:
+				attack_pose=0.18
+				atk_cd=2.2
+				w.stronghold.strike(gate,16.0)
+				w.sfx_at(pos,"growl")
+			return
+	if scan_t<=0:
+		scan_t=0.65
+		var route=w.path_any(pos,[w.cell_of(destination)])
+		winter_path=route if route!=null else PackedVector2Array()
+		winter_step=0
+	while winter_step<winter_path.size() and pos.distance_to(winter_path[winter_step])<6:
+		winter_step+=1
+	var next:=winter_path[winter_step] if winter_step<winter_path.size() else destination
+	state="chase"
+	if pos.distance_to(next)>2: _step(pos.direction_to(next),spd,dt)
+
 func _tick_ai(dt: float) -> void:
 	var st: Dictionary = STATS[kind]
 	atk_cd = maxf(0.0, atk_cd - dt)
@@ -157,6 +197,9 @@ func _tick_ai(dt: float) -> void:
 			return
 	if raider:
 		_raid_ai(st, spd, dt)
+		return
+	if kind=="polar":
+		_polar_tick(st,spd,dt)
 		return
 	if kind=="wolf" and rest_t<=0 and hp>maxhp*0.35:
 		var close=w.nearest_villager(pos,62)
@@ -373,7 +416,7 @@ func _fight(v, st: Dictionary, spd: float, dt: float) -> bool:
 	if dist > 17.0:
 		_step(d / maxf(dist, 0.01), minf(spd * 0.9, (dist - 12.0) * 3.0), dt)
 	elif atk_cd <= 0.0 and (raider or w.wild_attack_cd <= 0.0):
-		atk_cd = float(st.cd) * (1.2 if raider else 1.7)
+		atk_cd = float(st.cd) * (1.0 if kind=="polar" else (1.2 if raider else 1.7))
 		attack_pose = 0.18
 		var dm := float(st.dmg)
 		w.hurt_villager(v, dm, st.name, self)
@@ -381,7 +424,7 @@ func _fight(v, st: Dictionary, spd: float, dt: float) -> bool:
 		dealt += dm
 		if dealt >= float(st.get("limit", 20.0)) and not raider:
 			dealt = 0.0
-			rest_t = 110.0
+			rest_t = 12.0 if kind=="polar" else 110.0
 			foe = null
 			angry_t = 0.0
 			target = home + Vector2(randf_range(-120, 120), randf_range(-120, 120))

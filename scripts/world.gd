@@ -798,9 +798,12 @@ func new_world(sd: int, endless := false) -> void:
 		_start_settlement()
 	_pasture()
 	province.setup(self,{})
+	_restock_flock()
 
 
 func _alloc() -> void:
+	bear_year=-1
+	dragon_clock=0
 	var n := W * H
 	tiles.resize(n)
 	tvar.resize(n)
@@ -2160,7 +2163,8 @@ func find_prey(pos: Vector2) -> Variant:
 	var best = null
 	var bd := 35.0 * T
 	for a in animals:
-		if a.alive and not a.hostile() and not a.kind in province.EXTRA:
+		if a.alive and a.livestock():
+			if villagers.any(func(v): return v.alive and v.state=="hunt" and v.hunt_target==a): continue
 			var c := cell_of(a.pos)
 			# Не выбираем добычу за пределами поселения: иначе охотник снова
 			# начинал погоню за тем же зверем сразу после отказа от неё.
@@ -2250,6 +2254,7 @@ func _advance_arrows(dt: float, count := -1) -> void:
 
 
 func hit_animal(a, dmg: float, by) -> void:
+	if by!=null and by.prof=="hunter" and not a.livestock(): return
 	if a.kind=="bird" and (by==null or by.prof!="archer"): return
 	var was: bool = a.alive
 	a.flinch=0.17
@@ -2466,6 +2471,10 @@ func _sim(dt: float) -> void:
 	if old_season!=3 and season()==3:
 		weather="snow"
 		weather_t=110.0
+		_winter_visitor()
+	elif old_season==3 and season()!=3:
+		for a in animals:
+			if a.kind=="polar": a.alive=false
 	_update_fireworks(real_dt(dt))
 	_update_chat(dt)
 	wild_attack_cd = maxf(0.0, wild_attack_cd - real_dt(dt))
@@ -2864,7 +2873,36 @@ func _events(dt: float) -> void:
 			msg("Урожайный сезон: кусты и грибы снова полны.")
 
 
+var bear_year:=-1
+var dragon_clock:=0.0
+
+func _winter_visitor()->void:
+	var year:=int(time_s/(G.DAY_LEN*12.0))
+	if season()!=3 or bear_year==year: return
+	for i in 60:
+		var c:=spawn_cell+Vector2i(Vector2.RIGHT.rotated(rng.randf()*TAU)*11)
+		if stronghold!=null: c=stronghold.gate()+Vector2i(rng.randi_range(-3,3),rng.randi_range(5,9))
+		if not _cell_free(c.x,c.y) or in_water_px(center_of(c)) or nearest_villager(center_of(c),160)!=null: continue
+		var a:=spawn_animal("polar",center_of(c))
+		a.scan_t=0
+		bear_year=year
+		msg("На снегу огромные следы. К поселению идёт белый медведь!")
+		return
+
+func _restock_flock()->void:
+	var count:=0
+	for a in animals:
+		if a.alive and a.livestock() and settlement_area_contains(cell_of(a.pos)): count+=1
+	if count>=3: return
+	for i in 50:
+		var c:=spawn_cell+Vector2i(Vector2.RIGHT.rotated(rng.randf()*TAU)*10)
+		if not _cell_free(c.x,c.y) or in_water_px(center_of(c)) or _someone_near(center_of(c)): continue
+		spawn_animal("sheep" if count%2==0 else "ram",center_of(c))
+		break
+
 func _respawn_animals() -> void:
+	_winter_visitor()
+	_restock_flock()
 	province.restock()
 	var have := {}
 	for a in animals:
@@ -3292,7 +3330,7 @@ func _draw_ultra_person(v: Villager, sc: Vector2i) -> void:
 	var left := v.dir==2
 	if sc.y==3:
 		action = 2 if v.state=="hunt" else 1
-	if v.state=="hunt" and v.prof=="archer" and v.atk_cd>0.7:
+	if v.state=="hunt" and v.prof in ["archer","hunter"] and v.atk_cd>0.7:
 		action = 2
 		phase = clampi(int((1.3-v.atk_cd)*8),0,3)
 	if v.state=="sleep":
@@ -3957,7 +3995,7 @@ func to_dict() -> Dictionary:
 	var al: Array = []
 	for a in animals:
 		if a.alive: al.append(a.to_dict())
-	return {"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
+	return {"dragon_clock":dragon_clock,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
@@ -3976,6 +4014,8 @@ func load_dict(d: Dictionary) -> bool:
 	if tiles.size() != W * H or tvar.size() != W * H or revealed.size() != W * H:
 		return false
 	time_s = float(d.time)
+	dragon_clock=maxf(0,float(d.get("dragon_clock",0)))
+	bear_year=int(d.get("bear_year",-1))
 	weather = str(d.weather)
 	weather_t = float(d.weather_t)
 	snow_cover = clampf(float(d.get("snow_cover", 0.0)), 0.0, 1.0)
@@ -3992,7 +4032,7 @@ func load_dict(d: Dictionary) -> bool:
 		var t := str(e[2])
 		if G.OBJ.has(t):
 			var i := int(e[1]) * W + int(e[0])
-			objs[i] = {"t": t, "x": int(e[0]), "y": int(e[1]), "amt": int(e[4]), "v": int(e[3]), "rg": float(e[5])}
+			objs[i] = {"t": t, "x": int(e[0]), "y": int(e[1]), "amt": mini(1,int(e[4])) if t=="bush" else int(e[4]), "v": int(e[3]), "rg": float(e[5])}
 			if bool(G.OBJ[t].solid):
 				solid[i] = 1
 	buildings = {}
@@ -4048,6 +4088,7 @@ func load_dict(d: Dictionary) -> bool:
 	province.setup(self,d.get("province",{}))
 	if season() == 3:
 		_update_snow(0)
+		_winter_visitor()
 	return true
 
 func _combat_sprite(unit,human:bool)->void:

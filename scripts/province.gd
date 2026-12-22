@@ -74,38 +74,77 @@ func routes()->void:
 	for b in w.buildings.values():
 		if not b.done or b.type in ["wall","farm"]: continue
 		sites.append(b)
-		key+="%s/%s/%s;"%[b.id,b.x,b.y]
+		key+="%s/%s/%s/%s;"%[b.id,b.x,b.y,b.get("rot",0)]
 	if key==route_key: return
 	roads.clear()
 	route_key=key
 	if sites.size()<2: return
+	var links:={}
 	var connected:Array=[sites.pop_front()]
 	for b in sites:
 		var cells:Array=w.access_cells(b).filter(func(cell):return w.walkable_px(w.center_of(cell)) and not w.in_water_px(w.center_of(cell)))
-		if w.walkable_px(w.center_of(w.entrance(b))): cells.push_front(w.entrance(b))
+		if w.entrance(b) in cells: cells.push_front(w.entrance(b))
 		if cells.is_empty(): continue
 		var c:Vector2i=cells[0]
 		var nearest=connected[0]
 		for other in connected:
 			if c.distance_squared_to(Vector2i(other.x,other.y))<c.distance_squared_to(Vector2i(nearest.x,nearest.y)): nearest=other
-		var path=w.path_any(w.center_of(c),w.access_cells(nearest))
+		var goal:Vector2i=w.entrance(nearest)
+		var path=w.path_any(w.center_of(c),[goal]) if w.in_map(goal) and not w.in_water_px(w.center_of(goal)) else null
+		if path==null: path=w.path_any(w.center_of(c),w.access_cells(nearest))
 		if path==null: continue
 		var a:Vector2=w.center_of(c)
 		for point in path:
-			if not w.in_water_px(point) and not w.in_water_px(a) and a.distance_to(point)>1: roads.append([a,point])
+			if not w.in_water_px(point) and not w.in_water_px(a) and a.distance_to(point)>1:
+				var src:Vector2i=w.cell_of(a)
+				var dst:Vector2i=w.cell_of(point)
+				var pair:=Vector2i(src.y*w.W+src.x,dst.y*w.W+dst.x)
+				if pair.x>pair.y: pair=Vector2i(pair.y,pair.x)
+				if not links.has(pair):
+					links[pair]=true
+					var start:=a+_bend(src)
+					var vector:Vector2=point+_bend(dst)-start
+					roads.append([start,point,vector.angle(),vector.length(),(pair.x+pair.y*7)%6])
 			a=point
 		connected.append(b)
 
+# Adjacent pieces share their offset so a winding lane never opens a seam.
+func _bend(c:Vector2i)->Vector2:
+	return Vector2(sin(c.x*1.41+c.y),cos(c.y*1.52-c.x))*2.6
+
+var trail:Texture2D
+func _trail_atlas()->Texture2D:
+	var image:=Image.create(52,108,false,Image.FORMAT_RGBA8)
+	var gen:=RandomNumberGenerator.new()
+	gen.seed=673
+	for tile in 6:
+		for x in 52:
+			var t:=clampf((x-9.0)/34.0,0,1)
+			var center:=8.5+sin(t*PI)*sin(tile*2.3+t*2.0)*1.9
+			for y in 18:
+				var r:=Vector2(maxf(0,absf(x-25.5)-16.5),y-center).length()
+				var grit:=gen.randf()
+				var fade:=1.0-smoothstep(2.4,6.2,r+grit*1.8)
+				if fade<=0: continue
+				var color:=Color("6e4c34").lerp(Color("c9a675"),0.23+grit*0.41)
+				if r>3.3: color=color.darkened(0.19)
+				if grit<0.045: color=Color("c6b18e")
+				color.a=fade
+				image.set_pixel(x,y+18*tile,color)
+	return ImageTexture.create_from_image(image)
+
 func ground(view:Rect2i)->void:
-	if w==null: return
-	var alpha:float=0.74-w.snow_cover*0.49
+	if w==null or roads.is_empty() or data.progress<1: return
+	if trail==null: trail=_trail_atlas()
+	var tone:=Color.WHITE.lerp(Color("bccadb"),w.snow_cover)
+	tone.a=0.9-w.snow_cover*0.56
 	for i in mini(roads.size(),int(data.progress)):
 		var edge:Array=roads[i]
 		var c:Vector2i=w.cell_of(edge[0])
-		if not view.has_point(c) or w.solid[c.y*w.W+c.x]!=0: continue
-		w.draw_line(edge[0],edge[1],Color(0.26,0.18,0.11,alpha),10)
-		w.draw_line(edge[0],edge[1],Color(0.68,0.53,0.34,alpha),7)
-		w.draw_circle(edge[0],3.6,Color(0.68,0.53,0.34,alpha))
+		if not view.has_point(c) or w.solid[c.y*w.W+c.x]!=0 or not w.walkable_px(edge[1]): continue
+		w.draw_set_transform(edge[0],edge[2])
+		w.draw_texture_rect_region(trail,Rect2(-8,-8,edge[3]+16,16),Rect2(0,18*edge[4],52,18),tone)
+	w.draw_set_transform(Vector2.ZERO)
 
 # Separate, cached sprite sheets with the same frame layout and equipment.
 func skin(v,hd:=false)->Texture2D:

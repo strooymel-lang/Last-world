@@ -32,13 +32,13 @@ const FOOD_VAL := {"bread": 38.0, "meat": 30.0, "fish": 24.0, "grain": 14.0, "be
 const FOOD_ORDER := ["bread", "meat", "fish", "grain", "berries", "mushrooms"]
 
 const PROF_ORDER := ["builder", "hunter", "farmer", "miner", "fisher", "explorer", "gatherer", "guard", "swordsman", "spearman", "archer", "none"]
-const WANT_TOOLS_ALL := {"miner": ["axe", "pickaxe"], "hunter": ["spear"], "guard": ["spear"]}
+const WANT_TOOLS_ALL := {"miner": ["axe", "pickaxe"], "guard": ["spear"]}
 const PROF_NAME := {
 	"builder": "Строитель", "hunter": "Охотник", "farmer": "Фермер", "miner": "Добытчик", "fisher": "Рыбак",
 	"explorer": "Исследователь", "gatherer": "Собиратель", "guard": "Стражник", "swordsman": "Мечник", "spearman": "Копейщик", "archer": "Лучник", "none": "Без работы",
 }
 const PROF_DESC := {
-	"builder": "Возводит здания", "hunter": "Охотится на зверей", "farmer": "Сеет и собирает урожай",
+	"builder": "Возводит здания", "hunter": "Стреляет из лука только по овцам и баранам", "farmer": "Сеет и собирает урожай",
 	"miner": "Рубит лес, добывает камень и руду", "fisher": "Ловит рыбу", "explorer": "Открывает новые земли, ищет руины и пещеры",
 	"gatherer": "Собирает ягоды и грибы", "guard": "Охраняет посёлок (нужна казарма)", "none": "Отдыхает",
 	"swordsman": "Ближний бой, большой урон (нужна казарма)", "spearman": "Бьёт с расстояния копья (нужна казарма)",
@@ -57,7 +57,7 @@ func is_warrior(p: String) -> bool:
 
 
 func is_fighter(p: String) -> bool:
-	return p == "hunter" or p == "guard" or WARRIOR.has(p)
+	return p == "guard" or WARRIOR.has(p)
 
 
 func prof_sprite(p: String) -> String:
@@ -75,7 +75,7 @@ const OBJ := {
 	"iron": {"name": "Железная руда", "res": "iron", "time": 7.0, "yield": 1, "solid": true, "amt": 6},
 	"coal": {"name": "Уголь", "res": "coal", "time": 6.0, "yield": 1, "solid": true, "amt": 6},
 	"crystal": {"name": "Кристалл", "res": "crystal", "time": 9.0, "yield": 1, "solid": true, "amt": 3},
-	"bush": {"name": "Ягодный куст", "res": "berries", "time": 2.5, "yield": 2, "solid": false, "amt": 5},
+	"bush": {"name": "Ягодный куст", "res": "berries", "time": 2.5, "yield": 1, "solid": false, "amt": 1},
 	"mush": {"name": "Грибы", "res": "mushrooms", "time": 2.0, "yield": 1, "solid": false, "amt": 3},
 	"ruin": {"name": "Развалины дома", "res": "", "time": 6.0, "yield": 0, "solid": true, "amt": 1},
 	"ruinwall": {"name": "Руины стены", "res": "", "time": 0.0, "yield": 0, "solid": true, "amt": 0},
@@ -201,6 +201,18 @@ func tex(name: String) -> Texture2D:
 		icon.region=Rect2((i%4)*313,(i/4)*313,313,313)
 		_tex[name]=icon
 		return icon
+	if name=="a_polar":
+		# Shared animation sheet, remap the fur once and keep eyes, nose and outline.
+		var img:=tex("a_bear").get_image()
+		if img.is_compressed(): img.decompress()
+		img.convert(Image.FORMAT_RGBA8)
+		var fur:={28:Color("647b91"),56:Color("adcadb"),88:Color("e5eff0"),122:Color("fffbea"),138:Color("c8cbd2")}
+		for y in img.get_height():
+			for x in img.get_width():
+				var pixel:=img.get_pixel(x,y)
+				if pixel.a>0 and fur.has(pixel.r8): img.set_pixel(x,y,fur[pixel.r8])
+		_tex[name]=ImageTexture.create_from_image(img)
+		return _tex[name]
 	if name=="i_sword": return tex("i_spear")
 	var t = load("res://assets/%s.png" % name)
 	_tex[name] = t

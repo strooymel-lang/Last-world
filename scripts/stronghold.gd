@@ -149,7 +149,7 @@ func economy(seconds:float) -> void:
 func roles() -> Dictionary:
 	var n:int=w.villagers.size()
 	var armed:bool=w.has_station("barracks")
-	return {"builder":maxi(2,n/5),"farmer":maxi(1,n/5),"miner":maxi(1,n/6),"gatherer":maxi(1,n/6),
+	return {"hunter":1 if n>=11 else 0,"builder":maxi(2,n/5),"farmer":maxi(1,n/5),"miner":maxi(1,n/6),"gatherer":maxi(1,n/6),
 		"archer":maxi(2,n/5) if armed else 0,"spearman":maxi(1,n/6) if armed else 0,"swordsman":maxi(1,n/7) if armed else 0}
 
 const NAMES:={"bow":"Вражеский лучник","pike":"Вражеский копейщик","rider":"Чёрный всадник","giant":"Гном-разрушитель"}

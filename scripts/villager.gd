@@ -3,7 +3,7 @@ extends RefCounted
 # Житель посёлка: потребности, профессия и собственный ИИ (конечный автомат).
 
 const SPEED := 54.0
-const WANT_TOOLS := {"swordsman":["sword"],"spearman":["spear"],"miner": ["axe", "pickaxe"], "hunter": ["spear"], "guard": ["spear"]}
+const WANT_TOOLS := {"swordsman":["sword"],"spearman":["spear"],"miner": ["axe", "pickaxe"], "guard": ["spear"]}
 
 var id := 0
 var vname := ""
@@ -283,7 +283,7 @@ func tick(dt: float) -> void:
 
 func _needs(dt: float) -> void:
 	var sl := state == "sleep"
-	hunger = maxf(0.0, hunger - dt * (0.15 if sl else 0.30))
+	hunger = maxf(0.0, hunger - dt * (0.075 if sl else 0.15))
 	thirst = maxf(0.0, thirst - dt * (0.2 if sl else 0.42))
 	if not sl:
 		energy = maxf(0.0, energy - dt * (0.2 if (state == "work" or state == "hunt") else 0.12))
@@ -520,7 +520,7 @@ func think() -> void:
 		if fighter and hp > 60.0:
 			if _start_hunt(thr):
 				return
-		elif _can_defend(thr):
+		elif prof!="hunter" and _can_defend(thr):
 			if _start_hunt(thr):
 				bubble("Держитесь, я помогу!", 2.0)
 				return
@@ -548,7 +548,7 @@ func think() -> void:
 			break
 		if _do_order():
 			return
-	if carry_total() >= 6 and _deliver():
+	if (carry_total() >= 6 or (prof=="hunter" and carry_total()>0)) and _deliver():
 		return
 	if not G.is_fighter(prof) and _job_fire():
 		return
@@ -1134,8 +1134,8 @@ func _finish_work() -> void:
 			_idle(0.2)
 		"farm_harvest":
 			var hb = w.get_building(int(gdata.bid))
-			if hb != null:
-				var n3: int = 8 + int(sk(prof) * 0.4) + (2 if w.weather == "rain" else 0)
+			if hb != null and hb.done and hb.type=="farm" and int(hb.stage)==2:
+				var n3 := 8
 				carry["grain"] = int(carry.get("grain", 0)) + n3
 				hb.stage = 0
 				w.fx_text(pos, "+%d Зерно" % n3, Color(0.95, 0.85, 0.4))
@@ -1167,8 +1167,9 @@ func _finish_gather() -> void:
 		y += 1
 	if (res == "stone" or res == "iron" or res == "coal" or res == "crystal" or res in w.province.MONEY) and tools.has("pickaxe"):
 		y += 1
-	if randf() < sk(prof) * 0.03:
+	if res!="berries" and randf() < sk(prof) * 0.03:
 		y += 1
+	if res=="berries": o.amt=mini(1,int(o.amt))
 	y = mini(y, int(o.amt))
 	o.amt = int(o.amt) - y
 	if bool(gdata.get("eat", false)):
@@ -1244,6 +1245,7 @@ func _sleep(dt: float) -> void:
 
 # ------------------------------------------------------------------ охота и бой
 func _can_hunt(a) -> bool:
+	if prof=="hunter" and (a==null or not a.livestock() or w.raid_on): return false
 	if a!=null and (a.kind in ["fish","shark","dolphin"] or (a.kind=="bird" and prof!="archer")): return false
 	if a == null or not a.alive or not w.settlement_area_contains(w.cell_of(a.pos)):
 		return false
@@ -1315,7 +1317,7 @@ func _steer(dv: Vector2, dt: float) -> bool:
 
 func _hunt(dt: float) -> void:
 	var a = hunt_target
-	if a == null or not a.alive:
+	if a == null or not a.alive or (prof=="hunter" and not a.livestock()):
 		hunt_target = null
 		_idle(0.3)
 		return
@@ -1330,13 +1332,14 @@ func _hunt(dt: float) -> void:
 	var d: Vector2 = a.pos - pos
 	var dist := d.length()
 	var reach: float = float(G.WARRIOR[prof].reach) if G.is_warrior(prof) else 24.0
+	if prof=="hunter": reach=150.0
 	if dist > reach:
 		chase_left -= dt
 		chase_stall += dt
 		if dist < best_distance - 5.0:
 			best_distance = dist
 			chase_stall = 0.0
-		if chase_left <= 0.0 or chase_stall > 3.0 or (not G.is_fighter(prof) and dist > 40.0):
+		if chase_left <= 0.0 or chase_stall > 3.0 or (prof!="hunter" and not G.is_fighter(prof) and dist > 40.0):
 			_lose_prey()
 			return
 		var previous := pos
@@ -1393,7 +1396,10 @@ func _hunt(dt: float) -> void:
 			if G.is_warrior(prof):
 				atk_cd = float(G.WARRIOR[prof].cd)
 				dmg = float(G.WARRIOR[prof].dmg) + (3 if tools.has("sword") else (2 if tools.has("spear") else 0)) + sk(prof) * 0.4 + (6.0 if mounted else 0.0)
-			if prof == "archer":
+			if prof=="hunter":
+				atk_cd=1.35
+				dmg=10.0+sk(prof)*0.25
+			if prof in ["archer","hunter"]:
 				w.fire_arrow(self, a, dmg)
 			else:
 				w.hit_animal(a, 33 if spartan else dmg, self)
