@@ -105,12 +105,17 @@ func _ready() -> void:
 	world.camera = cam
 	cam.zoom = Vector2(2.0, 2.0)
 	var ok := false
-	if G.want_continue and G.has_save():
+	if G.want_continue:
 		ok = _load_game()
+		if not ok:
+			over = true
+			get_tree().call_deferred("change_scene_to_file","res://scenes/menu.tscn")
+			return
 	if not ok:
-		world.new_world(randi())
+		world.new_world(randi(),G.endless)
 		cam.position = world.center_of(world.spawn_cell)
 	cam.make_current()
+	if not G.want_continue and get_tree().current_scene == self: save_game(true)
 	world.message.connect(_toast)
 	world.banner.connect(_banner)
 	world.hint_posted.connect(func(_t): glove_t = 20.0)
@@ -138,26 +143,21 @@ func _ready() -> void:
 func save_game(quiet: bool = false) -> void:
 	if over or world.villagers.is_empty():
 		return
-	var f := FileAccess.open(G.SAVE_PATH, FileAccess.WRITE)
-	if f == null:
+	var d := world.to_dict()
+	d["title"]=G.world_title
+	d["cam"] = [cam.position.x, cam.position.y, cam.zoom.x]
+	if not G.write_slot(G.active_slot,JSON.stringify(d)):
 		_toast("Не удалось сохранить игру")
 		return
-	var d := world.to_dict()
-	d["cam"] = [cam.position.x, cam.position.y, cam.zoom.x]
-	f.store_string(JSON.stringify(d))
-	f.close()
 	if not quiet:
 		_toast("Игра сохранена")
 
 
 func _load_game() -> bool:
-	var f := FileAccess.open(G.SAVE_PATH, FileAccess.READ)
-	if f == null:
-		return false
-	var d = JSON.parse_string(f.get_as_text())
-	f.close()
-	if not (d is Dictionary):
-		return false
+	var d := G.read_slot(G.active_slot)
+	if d.is_empty(): return false
+	G.world_title=str(d.get("title","Прежний мир"))
+	G.endless=bool(d.get("endless",false))
 	if not world.load_dict(d):
 		return false
 	if d.has("cam"):
@@ -404,7 +404,7 @@ func _banner(text: String, kind: String) -> void:
 		edge = Color(1.0, 0.82, 0.25)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
-	sb.border_color = edge
+	sb.border_color = Color("e6b763") if world.stronghold!=null else edge
 	sb.set_border_width_all(4)
 	sb.set_corner_radius_all(12)
 	sb.set_content_margin_all(10)
@@ -461,6 +461,8 @@ func _build_overlay() -> void:
 
 
 # =================================================================== построение интерфейса
+var golden:Button
+var fortbar:HBoxContainer
 func _build_ui() -> void:
 	layer = CanvasLayer.new()
 	layer.layer = 10
@@ -469,6 +471,10 @@ func _build_ui() -> void:
 	root.theme = G.make_theme()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if world.stronghold!=null:
+		var dragon:=preload("res://scripts/dragon.gd").new()
+		dragon.world=world
+		layer.add_child(dragon)
 	layer.add_child(root)
 
 	touch = Control.new()
@@ -483,6 +489,23 @@ func _build_ui() -> void:
 	fx_ctl.draw.connect(_draw_weather)
 	root.add_child(fx_ctl)
 
+	if world.stronghold!=null:
+		fortbar=HBoxContainer.new()
+		root.add_child(fortbar)
+		fortbar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		fortbar.grow_horizontal=Control.GROW_DIRECTION_BEGIN
+		fortbar.offset_right=-32
+		fortbar.offset_top=82
+		golden=_btn("Залп",func():world.stronghold.volley(),150)
+		golden.add_theme_color_override("font_color",Color("ffd264"))
+		golden.draw.connect(func():
+			for i in 3:
+				var pt:=Vector2(10+7*i,31)
+				golden.draw_line(pt,pt+Vector2(5,-17),Color.GOLD,2)
+				golden.draw_line(pt,pt+Vector2(-2,-6),Color.GOLD,2)
+			golden.draw_rect(Rect2(2,42,(golden.size.x-4)*world.stronghold.data.get("charge",0)/100,3),Color.GOLD))
+		fortbar.add_child(golden)
+		fortbar.add_child(_btn("Летопись",chronicle))
 	# верхняя панель
 	var top := PanelContainer.new()
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -1050,7 +1073,7 @@ func _refresh_detail() -> void:
 	(detail_refs["act"] as Label).text = "Сейчас: " + v.status_text() + " · Усталость %d%%" % int(v.fatigue)
 	for k in ["hp", "hunger", "thirst", "energy", "warmth"]:
 		var pb: ProgressBar = detail_refs[k]
-		var val: float = v.get(k) if k != "hp" else v.hp / Villager.MAXHP * 100.0
+		var val: float = v.get(k) if k != "hp" else v.hp / v.hp_limit() * 100.0
 		pb.value = val
 		var sb := StyleBoxFlat.new()
 		sb.set_corner_radius_all(4)
@@ -1217,6 +1240,10 @@ func _show_card() -> void:
 			title.text = str(st.name)
 			body.text = "Здоровье %d/%d · Скорость %d · Урон %d\nНрав: %s\nСостояние: %s · Мясо: %d" % [int(a.hp), int(a.maxhp),
 				int(st.speed), int(st.dmg), str(st.aggr), a.state_text(), int(st.meat)]
+			if a.enemy!="":
+				title.text=world.stronghold.NAMES[a.enemy]
+				body.text="Осада · Здоровье %d / %d"%[ceili(a.hp),int(a.maxhp)]
+				return
 			card_box.add_child(_btn("Отправить на охоту", _order.bind("hunt")))
 		"building":
 			var b: Dictionary = s.ref
@@ -1224,6 +1251,15 @@ func _show_card() -> void:
 			card_level = int(b.lvl) if b.done else 0
 			title.text = str(info.name) + (" · Ур. %d" % card_level if b.done else "")
 			var txt: String = str(info.desc)
+			var fort=world.stronghold
+			var is_gate:bool=fort!=null and b.id==int(fort.data.gate)
+			if is_gate: title.text="Главные ворота · Ур. %d"%card_level
+			if fort!=null and b.type in ["wall","tower"]:
+				var full:float=fort.durability(b)
+				txt+="\nПрочность %d / %d"%[maxi(0,ceili(full-b.get("wounds",0))),int(full)]
+				if b.type=="tower":
+					title.text=("Тяжёлая" if b.x<world.spawn_cell.x else "Скорострельная")+" вышка · Ур. %d"%card_level
+					txt+=" · "+("Лучник на посту" if fort.staffed(b) else "Нет лучника")
 			if b.done and b.type == "farm":
 				txt += "\n" + ["Поле пустое — нужен фермер", "Растёт: %d%%" % int(float(b.grow) / 60.0 * 100.0), "Урожай созрел!"][int(b.stage)]
 			elif b.done and b.type == "house":
@@ -1235,7 +1271,7 @@ func _show_card() -> void:
 			if b.type == "tower" and b.done:
 				var tl: int = int(b.lvl)
 				txt += "\nДальность: %d клеток (красный круг на карте)\nУрон: %d · Скорость: %.1f выстрела/с\nЦели: хищники и враги" % [int(world.tower_range_px(tl) / T),
-					int(world.tower_damage(tl)), 1.0 / 1.5]
+					int(world.tower_damage(tl)*(2.1 if fort!=null and fort.staffed(b) and b.x<world.spawn_cell.x else 1.0)), 1.0 / ((1.45 if b.x<world.spawn_cell.x else 0.88) if fort!=null and fort.staffed(b) else 1.5)]
 			if b.type == "townhall" and b.done:
 				txt += "\nНе атакует. Даёт уровни развития и открывает новые здания."
 				var nl: int = int(b.lvl) + 1
@@ -1264,6 +1300,7 @@ func _show_card() -> void:
 				crew_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				crew_label.text = world.site_caption(b)
 				card_box.add_child(crew_label)
+			if is_gate: return
 			card_box.add_child(_btn("Перенести", _start_move.bind(b)))
 			if b.done:
 				card_box.add_child(_btn("Снести (вернёт половину)", _demolish.bind(b)))
@@ -1271,9 +1308,9 @@ func _show_card() -> void:
 				card_box.add_child(_btn("Отменить стройку (вернёт %d%%)" % int(round(world.refund_fraction(b) * 100.0)), _demolish.bind(b)))
 		"remains":
 			var item: Dictionary = s.ref
-			title.text = {"bush":"Собранный куст","mush":"Грибница"}.get(item.get("t",""),"Пень")
+			title.text = {"bush":"Собранный куст","mush":"Грибница","ruin":"Развалины","ruinwall":"Каменная кладка","cave":"Обысканная пещера"}.get(item.get("t",""),"Пень")
 			body.text = "Освободить место для постройки. Здесь больше ничего не вырастет."
-			card_box.add_child(_btn("Убрать · +1 дерево", _clear_remains.bind(item)))
+			card_box.add_child(_btn("Убрать · +1 дерево" if world.salvage(item)=="wood" else "Убрать · +1 камень", _clear_remains.bind(item)))
 		"obj":
 			var o: Dictionary = s.ref
 			var oi: Dictionary = G.OBJ[o.t]
@@ -1415,6 +1452,12 @@ func _process(delta: float) -> void:
 
 
 func _update_hud() -> void:
+	G._start_track(G.score(world))
+	if golden!=null:
+		var charge:=int(world.stronghold.data.get("charge",0))
+		golden.text="     Залп %d%%"%charge
+		golden.disabled=charge<100 or world.raiders_alive()==0
+		golden.queue_redraw()
 	for k in top_labels:
 		var n := 0
 		if k == "food":
@@ -1433,7 +1476,11 @@ func _update_hud() -> void:
 	lbl_time.text = "День %d · %02d:%02d %s · %s · %d°C · %s" % [world.day_num(), int(h), int((h - int(h)) * 60.0), phase,
 		World.SEASON_NAME[world.season()], int(round(world.ambient_temp())), World.WEATHER_NAME[world.weather]]
 	lbl_pop.text = "Жителей: %d" % world.villagers.size()
-	if world.raid_on:
+	if world.stronghold!=null:
+		var seconds:=ceili(world.raid_cd)
+		lbl_pop.text+="   ·   Волна %d   ·   "%(world.raid_wave if world.raid_on else world.raid_wave+1)
+		lbl_pop.text+=("Врагов %d"%world.raiders_alive() if world.raid_on else "%02d:%02d"%[seconds/60,seconds%60])
+	elif world.raid_on:
 		lbl_pop.text += "   ·   ВОЛНА ЗВЕРЕЙ: %d" % world.raiders_alive()
 	btn_hints.text = "Советы (%d)" % mini(world.hint_unread, 99) if world.hint_unread > 0 else "Советы"
 	btn_chat.text = "Чат (%d)" % mini(world.chat_unread, 99) if world.chat_unread > 0 else "Чат"
@@ -1455,3 +1502,23 @@ func _draw_weather() -> void:
 			fx_ctl.draw_rect(Rect2(p.x * s.x, p.y * s.y, 3, 3), Color(1, 1, 1, 0.8))
 	if flash > 0.0:
 		fx_ctl.draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 1, flash * 0.5))
+
+func chronicle()->void:
+	var f=world.stronghold
+	var d:Dictionary=f.data
+	var page:=_open_panel("Летопись крепости","chronicle")
+	page.add_child(_rich("Волна %d    Отбито %d    Врагов побеждено %d    Гномов %d\nЖителей %d    Погибло %d    Ворота удержаны %d раз"%[world.raid_wave,d.get("wins",0),d.get("kills",0),d.get("giants",0),world.villagers.size(),world.dead_count,d.get("held",0)]))
+	page.add_child(_rich("[color=#89daed]Алмазы  %d[/color]    Улучшения действуют на весь гарнизон и жителей"%d.get("gems",0)))
+	var labels:={"health":"+10 к здоровью","armor":"−5% урона от ударов","potion":"Зелье всем  +65 HP","quiver":"Залп на 10 с быстрее"}
+	for key in labels:
+		var price:int=f.PRICES[key]
+		var cap:bool=key!="potion" and d.get(key,0)>=3
+		var btn:=_btn("%s   ·   %d алм.   %s"%[labels[key],price,"" if key=="potion" else "%d/3"%d.get(key,0)],buy_upgrade.bind(key))
+		btn.disabled=cap or d.get("gems",0)<price or (key=="potion" and not world.villagers.any(func(v):return v.hp<v.hp_limit()))
+		page.add_child(btn)
+	for i in f.TITLES.size():
+		var prefix: String="[color=#ffcf75]Получено[/color]" if f.TITLES[i] in d.get("earned",[]) else "+1 алмаз"
+		page.add_child(_rich("%s  •  %s  —  %s"%( [prefix,f.TITLES[i],f.TERMS[i]] )))
+
+func buy_upgrade(key:String)->void:
+	if world.stronghold.buy(key): chronicle()

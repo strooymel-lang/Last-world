@@ -13,6 +13,10 @@ var vpitch := 1.0
 var age := 25
 const MAXHP := 170.0
 var hp := 170.0
+var spartan:=false
+func hp_limit()->float:
+	return (250.0 if spartan else MAXHP) + (10*int(w.stronghold.data.get("health",0)) if w!=null and w.stronghold!=null else 0)
+
 var hunger := 90.0
 var thirst := 90.0
 var energy := 90.0
@@ -275,10 +279,10 @@ func _needs(dt: float) -> void:
 	if dmg > 0.0:
 		hp -= dmg * dt * 0.5
 	elif hunger > 50.0 and thirst > 50.0 and warmth > 40.0:
-		hp = minf(MAXHP, hp + dt * (0.9 if sl else 0.3))
+		hp = minf(hp_limit(), hp + dt * (0.9 if sl else 0.3))
 	if hp < 80.0 and hp > 0.0 and w.get_stock("medicine") > 0:
 		w.take_stock("medicine", 1)
-		hp = minf(MAXHP, hp + 60.0)
+		hp = minf(hp_limit(), hp + 60.0)
 		bubble("Принял лекарство")
 
 
@@ -351,6 +355,11 @@ func _blocked() -> void:
 func _go(p, g: String, data: Dictionary) -> bool:
 	if p == null:
 		return false
+	if w.stronghold!=null:
+		for point in p:
+			if not w.stronghold.inside(w.cell_of(point)):
+				w.release_claim(self)
+				return false
 	path = p
 	path_i = 0
 	goal = g
@@ -397,7 +406,9 @@ func _face(c: Vector2i) -> void:
 
 
 # ------------------------------------------------------------------ принятие решений
+var post:=0
 func _raid_threat():
+	if w.stronghold!=null and G.is_warrior(prof): return null
 	var thr = w.nearest_raider(pos)
 	if thr == null:
 		return null
@@ -446,8 +457,13 @@ func _take_cover() -> void:
 func think() -> void:
 	if thirst < 18.0 and _seek_water():
 		return
+	post=0
 	if hunger < 18.0 and _seek_food():
 		return
+	if w.stronghold!=null and G.is_warrior(prof) and order.is_empty() and order_q.is_empty() and thirst>16 and energy>12 and (w.raid_on or not _can_tame()):
+		var intruder=w.nearest_raider(pos)
+		if intruder==null or not w.stronghold.inside(w.cell_of(intruder.pos)):
+			if w.stronghold.station(self): return
 	if w.raid_on and _raid_think():
 		return
 	if goal == "raid":
@@ -495,6 +511,7 @@ func think() -> void:
 		return
 	if carry_total() > 0 and _deliver():
 		return
+	if w.stronghold!=null and not G.is_fighter(prof) and _job_gather(w.rank_needs(["wood","stone","berries","mushrooms"])): return
 	act = "Ждёт работы"
 	timer = randf_range(1.5, 2.5)
 
@@ -847,6 +864,7 @@ func _job_explore() -> bool:
 # ------------------------------------------------------------------ прибытие
 func _arrive() -> void:
 	match goal:
+		"post": _idle(0.01)
 		"tame":
 			if _can_tame() and pos.distance_to(w.horse_pos) < 24:
 				_begin_work("tame", 4.0, "Приручает коня")
@@ -1158,7 +1176,7 @@ func _do_eat() -> void:
 func _sleep(dt: float) -> void:
 	energy = minf(100.0, energy + dt * (2.4 if inside else 1.3))
 	if inside:
-		hp = minf(MAXHP, hp + dt * 0.8)
+		hp = minf(hp_limit(), hp + dt * 0.8)
 	var night: bool = w.is_night()
 	var danger: bool = (not inside) and w.nearest_hostile(pos, 110.0) != null
 	if thirst < 12.0 or hunger < 12.0 or energy >= 99.0 or (energy >= 85.0 and not night) or danger:
@@ -1310,6 +1328,8 @@ func _hunt(dt: float) -> void:
 		else:
 			dir = 0 if d.y > 0.0 else 1
 		if atk_cd <= 0.0:
+			swing=0.28
+			aim=pos.direction_to(a.pos)
 			atk_cd = 0.9
 			var base_dmg := 6.0 if prof == "hunter" else 3.5
 			var dmg := base_dmg + (4.0 if tools.has("spear") else (1.5 if tools.has("axe") else 0.0)) + sk(prof) * 0.25
@@ -1319,7 +1339,7 @@ func _hunt(dt: float) -> void:
 			if prof == "archer":
 				w.fire_arrow(self, a, dmg)
 			else:
-				w.hit_animal(a, dmg, self)
+				w.hit_animal(a, 33 if spartan else dmg, self)
 			add_skill(prof, 0.03)
 
 
@@ -1343,13 +1363,14 @@ func sprite_cell() -> Vector2i:
 
 
 func to_dict() -> Dictionary:
-	return {"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
+	return {"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
 		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools, "home": home, "fem": female, "vo": voice, "vp": vpitch}
 
 
 static func from_dict(d: Dictionary, world) -> Villager:
 	var v := Villager.new()
 	v.w = world
+	v.spartan=d.get("spartan",false)
 	v.id = int(d.id)
 	v.vname = str(d.n)
 	v.age = int(d.age)
@@ -1375,3 +1396,9 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	v.voice = int(d.get("vo", 1))
 	v.vpitch = float(d.get("vp", 1.0))
 	return v
+
+var flinch:=0.0
+var recoil:=1.0
+
+var swing:=0.0
+var aim:=Vector2.RIGHT

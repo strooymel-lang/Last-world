@@ -1,0 +1,468 @@
+extends RefCounted
+const R := 15
+var w
+var data := {"gate":0,"age":0.0}
+var plots: Array[Vector2i] = []
+
+func _init(world) -> void:
+	w=world
+
+func inside(c: Vector2i, margin:=0) -> bool:
+	var d: Vector2i = c-w.spawn_cell
+	return maxi(absi(d.x),absi(d.y))<R+margin
+
+func gate() -> Vector2i:
+	return w.spawn_cell+Vector2i(0,R)
+
+func foundation() -> void:
+	for y in range(-R-2,R+3):
+		for x in range(-R-2,R+3):
+			var c: Vector2i=w.spawn_cell+Vector2i(x,y)
+			var i: int=c.y*w.W+c.x
+			w.objs[i]=null
+			w.solid[i]=0
+			w.tiles[i]=G.T_DIRT if abs(x)<=1 or abs(y)<=1 else G.T_GRASS
+			if maxi(abs(x),abs(y))<=R+1: w.revealed[i]=1
+	for y in [-12,-7,-3,3,7,11]:
+		for x in [-13,-9,-5,3,7,11]:
+			plots.append(w.spawn_cell+Vector2i(x,y))
+
+func ready_build(kind: String,c: Vector2i):
+	var b = w.place_building(kind,c,true)
+	b.done=true
+	b.prog=1.0
+	w._make_light(b)
+	return b
+
+func start() -> void:
+	w.raid_cd=180.0
+	w.time_s=G.DAY_LEN/3.0
+	w.stock={"wood":98,"stone":78,"iron":19,"plank":26,"berries":45,"grain":38,"bread":24,"medicine":6,"coal":9,"mushrooms":12}
+	for i in range(-R,R+1):
+		for sign_x in [-1,1]:
+			var b=ready_build("wall",w.spawn_cell+Vector2i(i,R*sign_x))
+			if i==0 and sign_x==1: data.gate=b.id
+			if absi(i)<R: ready_build("wall",w.spawn_cell+Vector2i(R*sign_x,i))
+	for side in [-1,1]: ready_build("tower",gate()+Vector2i(side*3,-1))
+	ready_build("campfire",w.spawn_cell)
+	ready_build("well",w.spawn_cell+Vector2i(-2,0))
+	for kind in ["townhall","house","house","house","house","house","house","farm","farm","storage","barracks","sawmill","mine"]:
+		var c: Vector2i=plots.pop_at(w.rng.randi_range(0,plots.size()-1))
+		var b=ready_build(kind,c)
+		if kind=="mine":
+			for fc in w.footprint_cells(b): w.tiles[fc.y*w.W+fc.x]=G.T_STONE
+	for item in {"tree":40,"bush":14,"rock":12,"iron":6,"coal":5,"mush":8,"crystal":3}.keys():
+		var amount: int={"tree":40,"bush":14,"rock":12,"iron":6,"coal":5,"mush":8,"crystal":3}[item]
+		for i in amount:
+			for attempt in 80:
+				var c: Vector2i=w.spawn_cell+Vector2i(w.rng.randi_range(-13,13),w.rng.randi_range(-13,13))
+				if absi(c.x-w.spawn_cell.x)<2 or absi(c.y-w.spawn_cell.y)<2 or not w._cell_free(c.x,c.y): continue
+				if G.OBJ[item].solid and (c.x%2!=0 or c.y%2!=0): continue
+				w._put(c.x,c.y,item)
+				if G.OBJ[item].solid: w._set_blocked(c,true)
+				break
+	var jobs := ["builder","miner","farmer","gatherer","builder","farmer","archer","archer","spearman","swordsman"]
+	for i in jobs.size():
+		var v=w.add_villager(w.spawn_cell+Vector2i(i-5,1),jobs[i])
+		v.job_wait=180
+	w.assign_homes()
+	w.msg("Гарнизон готов. До первого штурма три минуты.")
+
+func restore(saved: Dictionary) -> void:
+	data.merge(saved,true)
+
+func total(kind:String) -> int:
+	var n:=0
+	for b in w.buildings.values():
+		if b.type==kind: n+=1
+	return n
+
+func worksite(kind:String) -> bool:
+	if not w.can_afford(kind): return false
+	for attempt in 90:
+		var c: Vector2i=w.spawn_cell+Vector2i(w.rng.randi_range(-13,10),w.rng.randi_range(-12,10))
+		if kind=="tower":
+			c=gate()+Vector2i(w.rng.randi_range(-12,12),-2)
+		if absi(c.x-w.spawn_cell.x)<3 or not w.can_place(kind,c): continue
+		var clear:=true
+		for y in range(-1,G.BUILD[kind].size[1]+1):
+			for x in range(-1,G.BUILD[kind].size[0]+1):
+				if w.bgrid[(c.y+y)*w.W+c.x+x]!=0: clear=false
+		if clear:
+			var site=w.place_building(kind,c)
+			if site!=null:
+				w.msg("Совет начал стройку — "+G.BUILD[kind].name)
+				return true
+	return false
+
+func economy(seconds:float) -> void:
+	data.age+=seconds
+	data.celebrate=maxf(0,data.get("celebrate",0)-seconds)
+	data.audit=float(data.get("audit",0))-seconds
+	if data.audit<=0:
+		data.audit=1
+		medals()
+	for k in ["plan","birth","trade"]: data[k]=float(data.get(k,{"plan":12,"birth":125,"trade":80}[k]))-seconds
+	if w.raid_on: return
+	if data.birth<=0 and w.free_beds()>0 and w.villagers.size()>=2 and w.villagers.size()<40 and w.food_total()>3*w.villagers.size():
+		var beds=w.nearest_building_of(w.center_of(w.spawn_cell),["house"])
+		if beds!=null:
+			var road=w.path_any(w.center_of(w.spawn_cell),w.access_cells(beds))
+			if road!=null and road.size()>0:
+				var family:Array=w.villagers.filter(func(v):return v.home!=0 and v.age>=18 and v.alive)
+				if family.size()<2: data.birth=10
+				for food in (G.FOOD_ORDER if family.size()>=2 else []):
+					if w.take_stock(food,4):
+						var child=w.add_villager(w.cell_of(road[-1]),"none")
+						w.assign_homes()
+						child.age=18
+						if not data.has("families"): data.families={}
+						var parent=family.pop_at(w.rng.randi_range(0,family.size()-1))
+						data.families[str(child.id)]=[parent.id,family[0].id]
+						w.msg("В семье "+parent.vname+" вырос новый житель — "+child.vname)
+						data.birth=155
+						break
+	if data.trade<=0:
+		data.trade=95
+		var surplus: String="stone" if w.get_stock("stone")>w.get_stock("wood") else "wood"
+		var want: String="bread" if w.food_total()<40 else "iron"
+		if w.get_stock(surplus)>60 and w.get_stock(want)<w.stock_cap()-4:
+			w.take_stock(surplus,10)
+			w.add_stock(want,4)
+			w.msg("Обменяли 10 ед. "+G.RES_NAME[surplus]+" на 4 ед. "+G.RES_NAME[want])
+	if data.plan>0: return
+	if mend() or reinforce():
+		data.plan=4
+		return
+	data.plan=15
+	if w.craft_queue.size()<3:
+		if w.get_stock("grain")>=8: w.start_craft("bread")
+		if w.get_stock("wood")>30 and w.get_stock("plank")<45: w.start_craft("plank")
+	if w.buildings.values().any(func(b):return not b.done): return
+	for k in ["well","campfire","storage","barracks","sawmill","workshop","farm","house","tower"]:
+		var needed:=1
+		if k=="house": needed=ceili((w.villagers.size()+2)/2.0)
+		if k=="farm": needed=ceili(w.villagers.size()/5.0)
+		if k=="tower": needed=mini(6,3+w.raid_wave/3)
+		if total(k)<needed and worksite(k): return
+
+func roles() -> Dictionary:
+	var n:int=w.villagers.size()
+	var armed:bool=w.has_station("barracks")
+	return {"builder":maxi(2,n/5),"farmer":maxi(1,n/5),"miner":maxi(1,n/6),"gatherer":maxi(1,n/6),
+		"archer":maxi(2,n/5) if armed else 0,"spearman":maxi(1,n/6) if armed else 0,"swordsman":maxi(1,n/7) if armed else 0}
+
+const NAMES:={"bow":"Вражеский лучник","pike":"Вражеский копейщик","rider":"Чёрный всадник","giant":"Гном-разрушитель"}
+const HEALTH:={"bow":43,"pike":68,"rider":108,"giant":410}
+const SPEED:={"bow":35,"pike":41,"rider":65,"giant":27}
+const DAMAGE:={"bow":6,"pike":10,"rider":18,"giant":38}
+
+func launch() -> void:
+	var candidates: Array[Vector2i]=[]
+	for y in range(32,50,3):
+		for x in range(-18,19,3):
+			var c:Vector2i=w.spawn_cell+Vector2i(x,y)
+			if not w._raid_cell_ok(c): continue
+			if w.camera!=null:
+				var view:=Rect2(Vector2.ZERO,w.get_viewport_rect().size).grow(70)
+				if view.has_point(w.get_canvas_transform()*w.center_of(c)): continue
+			candidates.append(c)
+	if candidates.is_empty():
+		w.raid_cd=5
+		return
+	w.raid_wave+=1
+	data.defended=w.buildings.has(int(data.gate)) and w.buildings[int(data.gate)].done
+	if w.rng.randf()<0.18: recruit()
+	w.raid_on=true
+	w.raid_t=0.0
+	var wave:int=w.raid_wave
+	var n:=mini(36,5+int(wave*0.8))
+	for j in n:
+		var p:Vector2=w.center_of(candidates.pop_at(w.rng.randi_range(0,candidates.size()-1)))
+		var a=w.spawn_animal("wolf",p)
+		a.raider=true
+		a.enemy=["pike","bow","rider","pike","bow"][j%5]
+		if wave%10==0 and j%18==0: a.enemy="giant"
+		a.rhome=p
+		a.maxhp=HEALTH[a.enemy]*(1.0+0.065*minf(25,wave-1))
+		a.hp=a.maxhp
+		if candidates.is_empty(): break
+	w.banner.emit("ВРАГИ НАСТУПАЮТ!   ·   %d"%wave,"danger")
+	w.msg("Начался штурм №%d"%wave)
+
+func waves(dt:float) -> void:
+	data.charge=minf(100,float(data.get("charge",0))+dt*100/(120-10*int(data.get("quiver",0))))
+	arrows(dt)
+	data.watch=float(data.get("watch",0))-dt
+	if w.raid_on and data.watch<=0:
+		data.watch=0.25
+		for v in w.villagers:
+			if not G.is_warrior(v.prof) or v.post!=0 or v.state!="idle": continue
+			var foe=w.nearest_raider(v.pos)
+			if foe!=null and v.pos.distance_to(foe.pos)<(90 if v.prof=="spearman" else 78) and v.atk_cd<=0:
+				v.atk_cd=1
+				v.swing=0.28
+				v.aim=v.pos.direction_to(foe.pos)
+				w.hit_animal(foe,33 if v.spartan else G.WARRIOR[v.prof].dmg,v)
+	if not w.raid_on:
+		w.raid_cd-=dt
+		if w.raid_cd<=0 and not w.villagers.is_empty(): launch()
+		return
+	w.raid_t+=dt
+	if w.raiders_alive()==0:
+		if data.get("defended",false) and w.buildings.has(int(data.gate)): data.held=int(data.get("held",0))+1
+		data.wins=int(data.get("wins",0))+1
+		w.raid_on=false
+		w.raid_cd=maxf(90,165-w.raid_wave*3)
+		data.celebrate=19.0
+		w.banner.emit("ВРАГИ ПОБЕЖДЕНЫ!","win")
+		w._raid_cleanup(true)
+		w.msg("Отбит штурм №%d"%w.raid_wave)
+	elif w.raid_t>235:
+		for a in w.animals:
+			if a.raider: a.alive=false
+		w.raid_on=false
+		w.raid_cd=125
+		w._raid_cleanup(false)
+		w.msg("Противник отступил")
+
+func enemy_tick(a,dt:float) -> void:
+	a.atk_cd=maxf(0,a.atk_cd-dt)
+	a.state="chase"
+	var b=w.buildings.get(int(data.gate))
+	var target=null
+	var best:=INF
+	var rank:=INF
+	var ranged:bool=a.enemy=="bow"
+	var reach:=160.0 if ranged else 33.0
+	for v in w.villagers:
+		if not v.alive or v.inside or v.post!=0: continue
+		var d:float=a.pos.distance_to(v.pos)
+		var priority:=d*(0.55 if v.spartan and d<210 else 1.0)
+		if priority<rank or (v.spartan and d<reach):
+			rank=priority
+			best=d
+			target=v
+			if v.spartan and d<reach: break
+	var entry:Vector2=w.center_of(gate())
+	var outside:bool=a.pos.y>entry.y-12
+	if outside and b!=null and a.enemy in ["giant","rider"] and a.rhome.x<entry.x:
+		var flank:=gate()+Vector2i(-3,-1)
+		var tower=w.buildings.get(w.bgrid[flank.y*w.W+flank.x])
+		if tower!=null and tower.type=="tower":
+			b=tower
+			entry=w.center_of(flank+Vector2i.DOWN)
+	var assault:bool=outside and b!=null and (not ranged or best>reach)
+	var dest:Vector2=entry+Vector2(0,32) if outside else (target.pos if target!=null else entry)
+	if outside and b==null: dest=entry-Vector2(0,32)
+	if assault and not ranged and a.pos.distance_to(dest)>13:
+		a._raid_walk(dest,SPEED[a.enemy],dt)
+		return
+	if assault and ranged and a.pos.distance_to(entry)>reach:
+		a._raid_walk(dest,SPEED[a.enemy],dt)
+		return
+	if not assault and (target==null or best>reach or (outside and not ranged)):
+		a._raid_walk(dest,SPEED[a.enemy],dt)
+		return
+	if a.atk_cd>0: return
+	a.attack_pose=0.2
+	a.atk_cd=1.6 if ranged else 1.25
+	var harm:float=DAMAGE[a.enemy]*(1+minf(w.raid_wave-1,30)*0.023)
+	if ranged:
+		var end:Vector2=entry if assault else target.pos
+		w.shots.append({"a":a.pos-Vector2(0,14),"b":end,"duration":0.31,"elapsed":0.0,"hostile":true,"target":null if assault else target,"building":b if assault else null,"damage":harm})
+	elif assault: strike(b,harm)
+	else: w.hurt_villager(target,harm,NAMES[a.enemy],a)
+
+func draw_enemy(a) -> void:
+	var p:Vector2=a.pos
+	var step:=int(a.frame/2.0)%4 if a.moving else 0
+	var bow:bool=a.enemy=="bow"
+	var color:=Color("ee817a")
+	var body:Texture2D=G.tex("ch_guard_0")
+	w._shadow(p,11.0)
+	if a.enemy=="giant":
+		w.draw_set_transform(p,0,Vector2(-a.face,1)*1.95)
+		w.draw_texture_rect_region(body,Rect2(-10,-24,20,24),Rect2(step*16,48,16,24),Color("ba8171"))
+		w.draw_colored_polygon(PackedVector2Array([Vector2(-10,-15),Vector2(2,-15),Vector2(-6,-5)]),Color("cd5f23"))
+		var head:=Vector2(-14,-26+96*a.attack_pose)
+		w.draw_line(Vector2(-3,-6),head,Color("975230"),3)
+		w.draw_rect(Rect2(head-Vector2(6,4),Vector2(12,8)),Color("91949f"))
+		w.draw_set_transform(Vector2.ZERO)
+	elif a.enemy=="rider":
+		w.art.horse(w,p,a.face,a.frame*TAU/8 if a.moving else 0.0,true,a.attack_pose*5,0,body,Rect2(0,48,16,17),Rect2(-8,-34,16,17),color,true)
+	else:
+		w.draw_set_transform(p,0,Vector2(-a.face,1)*1.22)
+		w.draw_texture_rect_region(body,Rect2(-8,-24,16,24),Rect2(step*16,48,16,24),color)
+		if bow:
+			w.draw_arc(Vector2(-5,-13),8,PI*0.55,PI*1.45,12,Color("dc9c52"),2)
+			w.draw_line(Vector2(-6,-21),Vector2(-6,-5),Color.WHITE)
+		else:
+			var tip:=Vector2(-12-40*a.attack_pose,-30+85*a.attack_pose)
+			w.draw_line(Vector2(-3,-5),tip,Color("da9353"),2)
+			w.draw_circle(tip,2,Color("d7e0f1"))
+		w.draw_set_transform(Vector2.ZERO)
+	w.draw_rect(Rect2(p.x-11,p.y+3,22,2),Color("250f18"))
+	w.draw_rect(Rect2(p.x-11,p.y+3,22*a.hp/a.maxhp,2),Color("e85447"))
+
+func durability(b)->float:
+	return (480.0 if b.id==int(data.gate) else (300.0 if b.type=="tower" else 160.0))*b.lvl
+
+func strike(b,amount:float)->void:
+	b.wounds=float(b.get("wounds",0))+amount
+	if b.wounds<durability(b): return
+	if b.id==int(data.gate): data.exposed=true
+	if not data.has("gaps"): data.gaps=[]
+	data.gaps.append([b.type,b.x,b.y])
+	for v in w.villagers:
+		if v.post==b.id: v.post=0
+	w.demolish(b,true)
+
+func mend()->bool:
+	for slot in data.get("gaps",[]):
+		var c:=Vector2i(int(slot[1]),int(slot[2]))
+		if w.bgrid[c.y*w.W+c.x]!=0:
+			data.gaps.erase(slot)
+			return false
+		var b=w.place_building(slot[0],c)
+		if b!=null:
+			if c==gate(): data.gate=b.id
+			data.gaps.erase(slot)
+			return true
+	for b in w.buildings.values():
+		if b.get("wounds",0)>0 and w.take_stock("wood",1):
+			b.wounds=maxf(0,b.wounds-80)
+			return true
+	return false
+
+func station(v)->bool:
+	v.post=0
+	var c:=gate()+Vector2i(-1 if v.prof=="spearman" else 1,-1)
+	var id:=0
+	if v.prof=="archer":
+		for b in w.buildings.values():
+			if b.type!="tower" or not b.done: continue
+			if w.villagers.any(func(g):return g!=v and (g.post==b.id or (g.goal=="post" and g.gdata.get("tower")==b.id))): continue
+			c=Vector2i(b.x,b.y-1)
+			if not w.walkable_px(w.center_of(c)): continue
+			id=b.id
+			break
+		if id==0: c=gate()+Vector2i(0,-2)
+	if w.cell_of(v.pos)==c:
+		v.post=id
+		v.act="На вышке" if id else "Охраняет ворота"
+		v._idle(0.6)
+		return true
+	v.act="Идёт на пост"
+	return v._go(w.path_any(v.pos,[c]),"post",{"tower":id})
+
+func staffed(b)->bool:
+	return w.villagers.any(func(v):return v.alive and v.post==b.id and v.prof=="archer" and v.state=="idle")
+
+func draw_post(b,p:Vector2)->void:
+	if b.id==int(data.gate):
+		for x in [-14,14]:
+			w.draw_rect(Rect2(p.x+x-3,p.y-45,6,45),Color("452b28"))
+			w.draw_circle(p+Vector2(x,-44),3,Color("ffc658"))
+		for i in range(-10,11,5): w.draw_line(p+Vector2(i,-35),p+Vector2(i,-4),Color("35232a"),3)
+		w.draw_rect(Rect2(p.x-16,p.y-39,32,7),Color("ac7447"))
+		w.draw_circle(p+Vector2(0,-36),4,Color("eed187"))
+	elif b.type=="tower":
+		var top:Vector2=w.tower_center(b)
+		w.draw_rect(Rect2(top.x+7,top.y-26,6,16),Color("e29c47" if b.x<w.spawn_cell.x else "53b9ce"))
+		if staffed(b): w.draw_texture_rect_region(G.tex("ch_guard_0"),Rect2(top.x-8,top.y-20,16,24),Rect2(0,0,16,24))
+	if b.get("wounds",0)>0:
+		w.draw_rect(Rect2(p.x-15,p.y,30,3),Color("53241c"))
+		w.draw_rect(Rect2(p.x-15,p.y,30*(1-b.wounds/durability(b)),3),Color("87d67b"))
+
+func recruit()->bool:
+	if w.villagers.any(func(v):return v.spartan) or w.free_beds()<1: return false
+	var barracks=w.nearest_building_of(w.center_of(gate()),["barracks"])
+	if barracks==null: return false
+	var cells:Array=w.access_cells(barracks)
+	if cells.is_empty(): return false
+	var v=w.add_villager(cells[0],"swordsman")
+	v.spartan=true
+	v.job_locked=true
+	v.vname="Спартанец"
+	v.hp=250
+	w.assign_homes()
+	w.msg("Из казармы вышел Спартанец!")
+	return true
+
+var rain:=[]
+func volley()->bool:
+	if data.get("charge",0)<100 or w.raiders_alive()==0: return false
+	for a in w.animals:
+		if a.raider and a.alive:
+			rain.append({"unit":a,"life":0.68})
+			w.hit_animal(a,a.hp*0.2,null)
+	w.sfx_at(w.center_of(gate()),"bow")
+	data.charge=0.0
+	return true
+
+func arrows(dt:float)->void:
+	for drop in rain:
+		drop.life-=dt
+	while not rain.is_empty() and rain.front().life<=0: rain.pop_front()
+
+func draw_rain()->void:
+	for drop in rain:
+		var p:Vector2=drop.unit.pos-Vector2(0,9)
+		var travel:=maxf(0,drop.life-0.28)
+		var gold:=Color("ffda56")
+		if travel>0:
+			var end:=p+Vector2(115,-365)*travel
+			w.draw_line(end,end+Vector2(9,-28),gold,2)
+			w.draw_colored_polygon(PackedVector2Array([end,end+Vector2(-2,-9),end+Vector2(7,-6)]),Color("fff7cf"))
+		else:
+			gold.a=drop.life/0.28
+			w.draw_arc(p,18-16*gold.a,0,TAU,16,gold,2)
+
+const TITLES:=["Первая сотня","Пять штурмов","Гроза великанов","Застройщик","Шумный город","Несломанные ворота"]
+const TERMS:=["Победить 100 врагов","Отразить 5 волн","Победить разрушителя","Завершить 4 стройки","Вырастить до 16 жителей","Удержать ворота в 3 боях"]
+func medals()->void:
+	if not data.has("earned"): data.earned=[]
+	var flags:=[data.get("kills",0)>=100,data.get("wins",0)>=5,data.get("giants",0)>0,data.get("built",0)>=4,w.villagers.size()>=16,data.get("held",0)>=3]
+	for i in flags.size():
+		if not flags[i] or TITLES[i] in data.earned: continue
+		data.earned.append(TITLES[i])
+		data.gems=int(data.get("gems",0))+1
+		if i==0:
+			data.reward=20
+			data.rock_reward=20
+		w.msg(TITLES[i]+"  ·  +1 алмаз"+("  +20 камня и дерева" if i==0 else ""))
+	if data.get("reward",0)>0: data.reward-=w.add_stock("wood",int(data.reward))
+	if data.get("rock_reward",0)>0: data.rock_reward-=w.add_stock("stone",int(data.rock_reward))
+
+const PRICES:={"health":2,"armor":2,"potion":1,"quiver":1}
+func buy(k:String)->bool:
+	if not PRICES.has(k) or data.get("gems",0)<PRICES[k]: return false
+	if k=="potion":
+		if not w.villagers.any(func(v):return v.hp<v.hp_limit()): return false
+		for v in w.villagers: v.hp=minf(v.hp_limit(),v.hp+65)
+	else:
+		if data.get(k,0)>=3: return false
+		data[k]=int(data.get(k,0))+1
+		if k=="health":
+			for v in w.villagers: v.hp+=10
+	data.gems-=PRICES[k]
+	return true
+
+# After a breach, move a distant reserve tower into the entrance line.
+func reinforce()->bool:
+	if not data.get("exposed",false) or not w.has_station("barracks"): return false
+	if not w.villagers.any(func(v):return v.prof=="builder" and v.alive): return false
+	if w.get_stock("wood")<4: return false
+	for b in w.buildings.values():
+		if b.type!="tower" or not b.done or b.upg>0 or staffed(b): continue
+		if Vector2i(b.x,b.y).distance_to(gate())<6: continue
+		for offset in [2,-2,4,-4,5,-5]:
+			var c:=gate()+Vector2i(offset,-1)
+			if not w.can_place("tower",c) or not w.walkable_px(w.center_of(c+Vector2i.UP)): continue
+			if w.move_building(b,c):
+				w.take_stock("wood",4)
+				data.exposed=false
+				w.msg("После прорыва строители перенесли резервную вышку к воротам.")
+				return true
+	return false

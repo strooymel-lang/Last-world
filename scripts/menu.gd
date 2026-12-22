@@ -6,7 +6,7 @@ var film = preload("res://scripts/menu_film.gd").new()
 var render_in := 0.0
 var box: VBoxContainer
 var settings_panel: PanelContainer
-var new_armed := false
+var archives = preload("res://scripts/archives.gd").new()
 var btn_new: Button
 
 
@@ -71,6 +71,11 @@ func _ornament(button: Button, main: bool) -> void:
 
 
 func _ready() -> void:
+	G._start_track(0)
+	var dragon:=preload("res://scripts/dragon.gd").new()
+	dragon.menu=true
+	dragon.clock=3.0
+	add_child(dragon)
 	theme = G.make_theme()
 	get_tree().set_auto_accept_quit(true)
 	box = VBoxContainer.new()
@@ -106,13 +111,12 @@ func _ready() -> void:
 		sp.draw_colored_polygon(PackedVector2Array([mid+Vector2(0,-9),mid+Vector2(5,0),mid+Vector2(0,9),mid-Vector2(5,0)]),Color("ffcb76")))
 	box.add_child(sp)
 	var b1 := Button.new()
-	b1.text = "Продолжить игру"
-	b1.disabled = not G.has_save()
+	b1.text = "Мои миры · Продолжить"
+	b1.disabled = false
 	b1.custom_minimum_size = Vector2(0, 54)
 	b1.pressed.connect(func():
 		G.sfx("click")
-		G.want_continue = true
-		get_tree().change_scene_to_file("res://scenes/game.tscn"))
+		_on_new())
 	box.add_child(b1)
 	btn_new = Button.new()
 	btn_new.text = "Новая игра"
@@ -156,16 +160,15 @@ func _ready() -> void:
 	sv.add_child(back)
 
 
+	archives.hide()
+	add_child(archives)
+	archives.hidden.connect(func(): box.visible=true)
+
+
 func _on_new() -> void:
 	G.sfx("click")
-	if G.has_save() and not new_armed:
-		new_armed = true
-		btn_new.add_theme_font_size_override("font_size",22)
-		btn_new.text = "Стереть сохранение и начать заново?"
-		return
-	G.delete_save()
-	G.want_continue = false
-	get_tree().change_scene_to_file("res://scenes/game.tscn")
+	box.hide()
+	archives.show()
 
 
 func _process(delta: float) -> void:

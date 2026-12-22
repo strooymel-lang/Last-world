@@ -169,10 +169,10 @@ func horse_cell(phase: float,rest: float) -> Vector2i:
 	return Vector2i(2+int(rest*2.5)%2,1)
 
 # body/body_src/body_dest - верх фигуры самого жителя, он и сидит в седле
-func horse(c: CanvasItem,p: Vector2,side: float,phase: float,rider: bool,attack: float,rest: float = 0.0,body: Texture2D = null,body_src := Rect2(),body_dest := Rect2(),body_tint := Color.WHITE) -> void:
+func horse(c: CanvasItem,p: Vector2,side: float,phase: float,rider: bool,attack: float,rest: float = 0.0,body: Texture2D = null,body_src := Rect2(),body_dest := Rect2(),body_tint := Color.WHITE,dark := false) -> void:
 	var cell := horse_cell(phase,rest)
 	c.draw_set_transform(p.round(),0,Vector2(side,1))
-	c.draw_texture_rect_region(G.tex("a_horse"),Rect2(-18,-28,36,30),Rect2(cell.x*36,cell.y*30,36,30))
+	c.draw_texture_rect_region(G.tex("a_horse"),Rect2(-18,-28,36,30),Rect2(cell.x*36,cell.y*30,36,30),Color("4a394c") if dark else Color.WHITE)
 	if rider:
 		var bob := Vector2(0,1 if cell.y == 0 and cell.x%2 == 1 else 0)
 		var ink := Color("1a1418")

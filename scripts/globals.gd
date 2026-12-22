@@ -111,13 +111,12 @@ const NAMES_F := ["Алиса", "Вера", "Дарина", "Ева", "Злат�
 var settings := {"music": 0.6, "sfx": 0.8, "amb": 0.7, "low_gfx": false, "pan": 0.5, "quality": 1, "detail": 1, "motion": 1, "light": 1, "frames": 2}
 var want_continue := false
 var _tex := {}
-const TRACKS := ["m_t1", "m_t2", "m_t3", "m_t4", "m_t5"]
+const TRACKS := ["hearth","valley","watch","frost","iron","siege","vigil","march","breach","rampart","embers","triumph","giants","market","moonwall","crown"]
 const SFX_VARIANTS := {"chop": 3, "mine": 3, "sword": 2}
 var _mus: Array = []
 var _mus_cur := -1
 var _mus_track := -1
 var _mus_t := 0.0
-var _mus_switch := 200.0
 var _mus_fade := 1.0
 var _mus_cache := {}
 var _sfx_players: Array = []
@@ -141,23 +140,33 @@ func _ready() -> void:
 	_start_track()
 
 
-func _get_track(idx: int) -> AudioStreamWAV:
-	if _mus_cache.has(idx):
-		return _mus_cache[idx]
-	var m = load("res://assets/%s.wav" % TRACKS[idx])
-	if m is AudioStreamWAV:
-		m.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		m.loop_begin = 0
-		m.loop_end = int(m.data.size() / 2)
-		_mus_cache[idx] = m
-		return m
-	return null
+func _get_track(idx:int)->AudioStreamOggVorbis:
+	if not _mus_cache.has(idx):
+		var track=load("res://assets/score_%s.ogg"%TRACKS[idx])
+		if track==null: return null
+		track.loop=true
+		_mus_cache[idx]=track
+	return _mus_cache[idx]
 
+func score(w)->int:
+	if w==null: return 0
+	if w.stronghold==null:
+		if w.raid_on: return 4+w.raid_wave%2
+		if w.season()==3: return 3
+		if w.is_night(): return 2
+		return w.day_num()%2
+	if w.raid_on:
+		if w.raid_wave%10==0: return 12
+		if w.raid_wave%5==0: return 15
+		return 8+w.raid_wave%2
+	if w.stronghold.data.get("celebrate",0)>0: return 11
+	if w.raid_cd<24: return 7
+	if w.raid_cd<58: return 6
+	if w.is_night(): return 14
+	return 13 if w.raid_wave%2==0 else 10
 
-func _start_track() -> void:
-	var idx := randi() % TRACKS.size()
-	while idx == _mus_track:
-		idx = randi() % TRACKS.size()
+func _start_track(idx:=0)->void:
+	if idx==_mus_track: return
 	var st := _get_track(idx)
 	if st == null:
 		return
@@ -169,7 +178,6 @@ func _start_track() -> void:
 	p.play()
 	_mus_fade = 0.0
 	_mus_t = 0.0
-	_mus_switch = randf_range(150.0, 260.0)
 
 
 func _process(delta: float) -> void:
@@ -179,9 +187,7 @@ func _process(delta: float) -> void:
 		return
 	_mus_t += delta
 	if _mus_fade < 1.0:
-		_mus_fade = minf(1.0, _mus_fade + delta / 6.0)
-	elif _mus_t >= _mus_switch:
-		_start_track()
+		_mus_fade = minf(1.0, _mus_fade + delta / 2.2)
 	var base := float(settings.music) * 0.95
 	for i in 2:
 		var p: AudioStreamPlayer = _mus[i]
@@ -287,13 +293,72 @@ func save_settings() -> void:
 		f.store_string(JSON.stringify(settings))
 
 
-func has_save() -> bool:
-	return FileAccess.file_exists(SAVE_PATH)
+var active_slot := 0
+var endless := false
+var world_title := "Прежний мир"
 
+func slot_path(i: int) -> String:
+	return SAVE_PATH if i==0 else "user://world_%02d.json"%(i+1)
+
+func free_slot() -> int:
+	for i in 15:
+		if not FileAccess.file_exists(slot_path(i)): return i
+	return -1
+
+func valid_world(d) -> bool:
+	if not d is Dictionary: return false
+	for key in ["seed","time","spawn","tiles","tvar","rev","weather","weather_t","next_bid","next_vid","event_t","dead","stock","b","v","a","objs","craft"]:
+		if not d.has(key): return false
+	for k in ["tiles","tvar","rev"]:
+		if not d[k] is String or Marshalls.base64_to_raw(d[k]).size()!=W*H: return false
+	for k in ["spawn","b","v","a","objs","craft"]:
+		if not d[k] is Array: return false
+	if d.spawn.size()!=2 or d.v.is_empty() or not d.stock is Dictionary: return false
+	if d.get("endless",false):
+		if not d.get("fort") is Dictionary or not d.fort.has("gate"): return false
+		for axis in d.spawn:
+			if not (axis is float or axis is int) or axis<18 or axis>=W-18: return false
+	for unit in d.v:
+		if not unit is Dictionary or not PROF_NAME.has(unit.get("pr","")): return false
+		for k in ["x","y","hp","id","n","hu","th","en","wa","age","sk","carry","home","hair","tools"]:
+			if not unit.has(k): return false
+	for beast in d.a:
+		if not beast is Dictionary or not Animal.STATS.has(beast.get("k","")): return false
+		for k in ["hp","x","y","hx","hy"]:
+			if not beast.has(k): return false
+		if beast.get("enemy","")!="":
+			if not d.get("endless",false) or beast.enemy not in ["bow","pike","rider","giant"]: return false
+	for b in d.b:
+		if not b is Dictionary or not BUILD.has(b.get("type","")): return false
+		if b.get("x",-1)<0 or b.get("y",-1)<0 or b.x+b.get("sx",W+1)>W or b.y+b.get("sy",H+1)>H: return false
+	for o in d.objs:
+		if not o is Array or o.size()<6 or o[0]<0 or o[0]>=W or o[1]<0 or o[1]>=H: return false
+	return true
+
+func read_slot(i: int) -> Dictionary:
+	if not FileAccess.file_exists(slot_path(i)): return {}
+	var d = JSON.parse_string(FileAccess.get_file_as_string(slot_path(i)))
+	return d if valid_world(d) else {}
+
+func write_slot(i: int, raw: String) -> bool:
+	if i<0 or i>=15: return false
+	var path := ProjectSettings.globalize_path(slot_path(i))
+	var f := FileAccess.open(path+".tmp",FileAccess.WRITE)
+	if f==null: return false
+	f.store_string(raw)
+	f.flush()
+	var ok := f.get_error()==OK
+	f.close()
+	return ok and DirAccess.rename_absolute(path+".tmp",path)==OK
+
+func has_save() -> bool:
+	for i in 15:
+		if FileAccess.file_exists(slot_path(i)): return true
+	return false
 
 func delete_save() -> void:
-	if has_save():
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	if FileAccess.file_exists(slot_path(active_slot)):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(slot_path(active_slot)))
 
 
 # Блок настроек звука и графики (используется в меню и в игре)

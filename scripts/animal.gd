@@ -54,6 +54,7 @@ var threat_t := 0.0
 var threat = null
 var panic_t := 0.0
 var panic_source = null
+var enemy := ""
 var raider := false
 var rhome := Vector2.ZERO
 var rpath := PackedVector2Array()
@@ -113,7 +114,10 @@ func tick(dt: float) -> void:
 	var motion_dt := dt / maxf(1.0, w.speed / 1.5)
 	step_requested = false
 	attack_pose = maxf(0.0, attack_pose - motion_dt)
-	_tick_ai(motion_dt)
+	if enemy!="" and w.stronghold!=null:
+		w.stronghold.enemy_tick(self,motion_dt)
+	else:
+		_tick_ai(motion_dt)
 	if not step_requested and alive:
 		_move_towards(Vector2.ZERO, motion_dt)
 	moving = gait_velocity.length() > 1.0
@@ -452,16 +456,22 @@ func hurt(dmg: float, by) -> void:
 
 
 func to_dict() -> Dictionary:
-	return {"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y, "rest": rest_t, "dealt": dealt}
+	return {"enemy":enemy,"maxhp":maxhp,"atk":atk_cd,"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y, "rest": rest_t, "dealt": dealt}
 
 
 static func from_dict(d: Dictionary, world) -> Animal:
 	var a := Animal.new()
 	a.setup(str(d.k), Vector2(float(d.x), float(d.y)), world)
 	a.hp = float(d.hp)
+	a.enemy=str(d.get("enemy",""))
+	a.maxhp=float(d.get("maxhp",a.maxhp))
+	a.atk_cd=float(d.get("atk",0))
 	a.home = Vector2(float(d.hx), float(d.hy))
 	a.raider = bool(d.get("rd", false))
 	a.rest_t = maxf(0.0, float(d.get("rest", 0.0)))
 	a.dealt = maxf(0.0, float(d.get("dealt", 0.0)))
 	a.rhome = Vector2(float(d.get("rx", d.hx)), float(d.get("ry", d.hy)))
 	return a
+
+var flinch:=0.0
+var recoil:=1.0

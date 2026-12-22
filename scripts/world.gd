@@ -36,6 +36,7 @@ const DAY_KEYS := [[0.0, Color(0.27, 0.32, 0.52)], [4.5, Color(0.28, 0.33, 0.53)
 	[18.0, Color(1.0, 0.9, 0.78)], [19.5, Color(0.98, 0.62, 0.42)], [20.5, Color(0.75, 0.48, 0.55)],
 	[22.0, Color(0.40, 0.38, 0.58)], [24.0, Color(0.27, 0.32, 0.52)]]
 
+var stronghold = null
 var seed_val := 0
 var tiles := PackedByteArray()
 var tvar := PackedByteArray()
@@ -119,7 +120,7 @@ func release_mount(v: Villager) -> void:
 
 
 func _horse_clear(c: Vector2i) -> bool:
-	if not in_map(c):
+	if not in_map(c) or (stronghold!=null and not stronghold.inside(c)):
 		return false
 	var i := c.y*W+c.x
 	return revealed[i] != 0 and solid[i] == 0 and bgrid[i] == 0 and tiles[i] > G.T_SHALLOW and objs[i] == null
@@ -761,15 +762,23 @@ func _quantile(arr: PackedFloat32Array, q: float) -> float:
 	return c[int(q * (c.size() - 1))]
 
 
-func new_world(sd: int) -> void:
+func new_world(sd: int, endless := false) -> void:
+	stronghold=null
 	seed_val = sd
 	rng.seed = sd
 	_alloc()
 	_gen_terrain()
 	_gen_objects()
+	if endless:
+		stronghold=preload("res://scripts/stronghold.gd").new(self)
+		stronghold.foundation()
 	_finish_setup()
 	_gen_animals()
-	_start_settlement()
+	if endless:
+		animals=animals.filter(func(a): return not stronghold.inside(cell_of(a.pos),3))
+		stronghold.start()
+	else:
+		_start_settlement()
 	_pasture()
 
 
@@ -1091,6 +1100,7 @@ func _gen_animals() -> void:
 			var t := int(tiles[c.y * W + c.x])
 			if solid[c.y * W + c.x] == 1 or t <= G.T_SHALLOW:
 				continue
+			if stronghold!=null and stronghold.inside(c,3): continue
 			if not _biome_ok(kind, t, d):
 				continue
 			spawn_animal(kind, center_of(c))
@@ -1244,11 +1254,15 @@ func remains_at(c: Vector2i) -> Variant:
 		return null
 	var obj = objs[i]
 	if obj != null:
-		return obj if obj.t in ["bush","mush"] and int(obj.amt)==0 else null
+		return obj if obj.t in ["bush","mush","ruin","ruinwall","cave"] and int(obj.amt)==0 else null
 	for st in stumps:
 		if st.x==c.x and st.y==c.y:
 			return st
 	return null
+
+
+func salvage(item: Dictionary) -> String:
+	return "wood" if not item.has("amt") or item.t=="bush" else "stone"
 
 
 func clear_remains(item: Dictionary) -> bool:
@@ -1260,8 +1274,10 @@ func clear_remains(item: Dictionary) -> bool:
 	else:
 		stumps.erase(item)
 	# The single salvage reward must not be lost at the storage limit.
-	stock.wood = get_stock("wood")+1
-	fx_text(center_of(c),"+1 Дерево",Color("ffdb89"))
+	# Stumps store growth time in t, not the object type.
+	var resource := salvage(item)
+	stock[resource] = get_stock(resource)+1
+	fx_text(center_of(c),"+1 "+G.RES_NAME[resource],Color("ffdb89"))
 	return true
 
 
@@ -1320,6 +1336,7 @@ func find_resource(res: String, pos: Vector2, vid: int, maxd: int = 45) -> Varia
 			var o = objs[i]
 			if o == null or revealed[i] == 0 or int(o.amt) <= 0:
 				continue
+			if stronghold!=null and not stronghold.inside(Vector2i(x,y)): continue
 			if G.OBJ[o.t].res != res:
 				continue
 			if claimed.has(i) and claimed[i] != vid:
@@ -1439,6 +1456,7 @@ func rot_size(t: String, rot: int) -> Vector2i:
 
 func can_place(t: String, c: Vector2i, rot: int = 0) -> bool:
 	var rs := rot_size(t, rot)
+	if stronghold!=null and (not stronghold.inside(c,1) or not stronghold.inside(c+rs-Vector2i.ONE,1)): return false
 	var sx: int = rs.x
 	var sy: int = rs.y
 	var stone := 0
@@ -1706,7 +1724,7 @@ func can_move_to(b: Dictionary, c: Vector2i, rot: int) -> bool:
 
 func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 	# перенос бесплатный, прогресс, уровень и урожай сохраняются; жители, связанные со зданием, бросают текущее дело
-	if not buildings.has(b.id):
+	if not buildings.has(b.id) or (stronghold!=null and b.id==int(stronghold.data.gate)):
 		return false
 	var t := str(b.type)
 	if t == "wall":
@@ -1714,6 +1732,7 @@ func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 	if not can_move_to(b, c, rot):
 		return false
 	for v in villagers:
+		if v.post==b.id: v.post=0
 		if int(v.claim_b) == int(b.id) or int(v.gdata.get("bid", 0)) == int(b.id):
 			v.interrupt()
 			v.claim_b = 0
@@ -1745,6 +1764,7 @@ func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 
 func finish_building(b: Dictionary) -> void:
 	b.done = true
+	if stronghold!=null: stronghold.data.built=int(stronghold.data.get("built",0))+1
 	b.prog = 1.0
 	var r := 5
 	if b.type == "tower":
@@ -1764,8 +1784,8 @@ func refund_fraction(b: Dictionary) -> float:
 	return maxf(0.5, 1.0 - float(b.prog))
 
 
-func demolish(b: Dictionary) -> void:
-	var frac := refund_fraction(b)
+func demolish(b: Dictionary,destroyed:=false) -> void:
+	var frac := 0.0 if destroyed else refund_fraction(b)
 	for k in G.BUILD[b.type].cost:
 		add_stock(str(k), int(floor(float(G.BUILD[b.type].cost[k]) * frac)))
 	for fc in footprint_cells(b):
@@ -1777,6 +1797,7 @@ func demolish(b: Dictionary) -> void:
 		lights.erase(b.id)
 	buildings.erase(b.id)
 	for v in villagers:
+		if v.post==b.id: v.post=0
 		if v.home == b.id:
 			v.home = 0
 	assign_homes()
@@ -1976,6 +1997,7 @@ func water_spots(pos: Vector2) -> Array:
 	var pc := cell_of(pos)
 	var picks: Array = []
 	for c in bank_cells:
+		if stronghold!=null and not stronghold.inside(c): continue
 		if revealed[c.y * W + c.x] == 0:
 			continue
 		var d: int = (c.x - pc.x) * (c.x - pc.x) + (c.y - pc.y) * (c.y - pc.y)
@@ -1992,6 +2014,7 @@ func find_bank(pos: Vector2) -> Variant:
 	var pc := cell_of(pos)
 	var picks: Array = []
 	for c in bank_cells:
+		if stronghold!=null and not stronghold.inside(c): continue
 		if revealed[c.y * W + c.x] == 0:
 			continue
 		var d: int = (c.x - pc.x) * (c.x - pc.x) + (c.y - pc.y) * (c.y - pc.y)
@@ -2026,6 +2049,7 @@ func base_center() -> Vector2:
 
 
 func settlement_area_contains(c: Vector2i) -> bool:
+	if stronghold!=null: return stronghold.inside(c)
 	# Стартовая зона всегда остаётся доступной; каждое здание расширяет
 	# поселение вокруг себя. Зоны объединяются, поэтому поселение растёт
 	# вслед за новыми домами и постройками.
@@ -2097,6 +2121,7 @@ func nearest_villager(pos: Vector2, r: float) -> Variant:
 	for v in villagers:
 		if v.alive and not v.inside:
 			var d: float = v.pos.distance_to(pos)
+			if v.spartan and d<r: d*=0.45
 			if d < bd:
 				bd = d
 				best = v
@@ -2132,6 +2157,9 @@ func can_wild_attack(a: Animal) -> bool:
 func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 	if not v.alive or v.hp <= 0.0:
 		return
+	if stronghold!=null: dmg*=1.0-0.05*int(stronghold.data.get("armor",0))
+	v.flinch=0.17
+	v.recoil=-1.0 if att!=null and att.pos.x>v.pos.x else 1.0
 	v.hp -= dmg
 	if att != null and not att.raider:
 		wild_attack_cd = 2.5
@@ -2177,6 +2205,12 @@ func _advance_arrows(dt: float, count := -1) -> void:
 			continue
 		shots.remove_at(i)
 		var target = s.target
+		if s.get("hostile",false):
+			if target!=null and target.alive and target.pos.distance_to(s.b)<26:
+				hurt_villager(target,s.damage,"Лучник")
+			elif s.building!=null and buildings.has(s.building.id):
+				stronghold.strike(s.building,s.damage)
+			continue
 		if not target.alive:
 			continue
 		# На длинном кадре проверяем положение в момент прилёта.
@@ -2189,8 +2223,17 @@ func _advance_arrows(dt: float, count := -1) -> void:
 
 func hit_animal(a, dmg: float, by) -> void:
 	var was: bool = a.alive
+	a.flinch=0.17
+	a.recoil=-1.0 if by!=null and by.pos.x>a.pos.x else 1.0
 	a.hurt(dmg, by)
 	fx_text(a.pos, str(int(dmg)), Color(1, 0.85, 0.4))
+	if a.enemy!="":
+		if was and not a.alive and stronghold!=null:
+			var stats:Dictionary=stronghold.data
+			stats.kills=int(stats.get("kills",0))+1
+			if a.enemy=="giant": stats.giants=int(stats.get("giants",0))+1
+		sfx_at(a.pos,"hit")
+		return
 	var animal_sound: Dictionary = Animal.STATS[a.kind]
 	sfx_at(a.pos, "hit")
 	if was and not a.alive:
@@ -2267,6 +2310,7 @@ func _auto_assign_jobs() -> void:
 		desired["gatherer"] = mini(6, int(desired["gatherer"]) + 1)
 	if has_barracks and population >= 4:
 		desired["spearman"] = maxi(1, population / 5)
+	if stronghold!=null: desired=stronghold.roles()
 	var counts := {}
 	for role in desired:
 		counts[role] = 0
@@ -2312,6 +2356,7 @@ func _auto_assign_jobs() -> void:
 			if score > best_score:
 				best_score = score
 				best_role = str(role)
+		if stronghold!=null and v.prof=="none" and best_role=="": best_role="gatherer"
 		if best_role != "" and v.prof != best_role:
 			if counts.has(v.prof):
 				counts[v.prof] = maxi(0, int(counts[v.prof]) - 1)
@@ -2442,8 +2487,10 @@ func _sim(dt: float) -> void:
 				var tp := tower_center(b)
 				var tg = nearest_hostile(tp, tower_range_px(int(b.lvl)))
 				if tg != null:
-					b.cd = 1.5
-					_launch_arrow(tp,tg,tower_damage(int(b.lvl)))
+					var manned:bool=stronghold!=null and stronghold.staffed(b)
+					var heavy:bool=stronghold!=null and b.x<spawn_cell.x
+					b.cd = (1.45 if heavy else 0.88) if manned else 1.5
+					_launch_arrow(tp,tg,tower_damage(int(b.lvl))*(2.1 if heavy and manned else 1.0))
 		elif b.done and b.type == "farm" and int(b.stage) == 1:
 			var gm := 1.0
 			if weather == "rain":
@@ -2477,7 +2524,10 @@ func _sim(dt: float) -> void:
 		assign_homes()
 		_pasture()
 		_auto_assign_jobs()
-	_events(dt)
+	if stronghold!=null:
+		stronghold.economy(real_dt(dt))
+	else:
+		_events(dt)
 	_raid_tick(dt)
 	_hint_scan(dt)
 	respawn_t -= dt
@@ -2594,6 +2644,9 @@ func nearest_raider(p: Vector2) -> Variant:
 
 
 func _raid_tick(dt: float) -> void:
+	if stronghold!=null:
+		stronghold.waves(real_dt(dt))
+		return
 	if raid_on:
 		raid_t += real_dt(dt)
 		if raiders_alive() == 0:
@@ -2794,6 +2847,10 @@ func _respawn_animals() -> void:
 
 
 func _update_visuals(delta: float) -> void:
+	for v in villagers:
+		v.flinch=maxf(0,v.flinch-delta)
+		v.swing=maxf(0,v.swing-delta)
+	for a in animals: a.flinch=maxf(0,a.flinch-delta)
 	for m in memorials:
 		m.t = float(m.t) - delta
 	memorials = memorials.filter(func(m): return float(m.t) > 0.0)
@@ -2984,7 +3041,7 @@ func _draw() -> void:
 			buckets[hc.y-y0].append([horse_pos.y,4,null])
 	for a in animals:
 		var c := cell_of(a.pos)
-		if c.x >= x0 and c.x <= x1 and c.y >= y0 and c.y <= y1 and revealed[c.y * W + c.x] == 1:
+		if c.x >= x0 and c.x <= x1 and c.y >= y0 and c.y <= y1 and (revealed[c.y * W + c.x] == 1 or (a.enemy!="" and stronghold.inside(c,8))):
 			buckets[c.y - y0].append([a.pos.y, 1, a])
 	for b in buildings.values():
 		if b.id == moving or b.type == "farm":
@@ -3007,9 +3064,9 @@ func _draw() -> void:
 			for it in bk:
 				match int(it[1]):
 					0:
-						_draw_villager(it[2])
+						_combat_sprite(it[2],true)
 					1:
-						_draw_animal(it[2])
+						_combat_sprite(it[2],false)
 					2:
 						_draw_building(it[2])
 					3:
@@ -3018,6 +3075,7 @@ func _draw() -> void:
 						_shadow(horse_pos,14)
 						art.horse(self,horse_pos,horse_side,horse_phase if horse_moving else 0.0,false,0.0,0.0 if horse_moving else horse_wait)
 	_draw_falls()
+	if stronghold!=null: stronghold.draw_rain()
 	# A quiet, purely symbolic memorial; no extra PointLight2D slots.
 	for m in memorials:
 		var mp: Vector2 = m.p
@@ -3243,11 +3301,21 @@ func _rider_art(v: Villager) -> Array:
 
 
 func _draw_villager(v: Villager) -> void:
+	if v.post!=0 and v.state=="idle" and buildings.has(v.post): return
 	_shadow(v.pos + Vector2(0, 2), 14.0 if v.mounted else 7.0)
 	var sc := v.sprite_cell()
 	if G.settings.motion == 0:
 		sc.x = sc.x & 2
-	if v.state=="work" and v.work_kind=="gather" and v._at_resource():
+	if v.spartan:
+		draw_set_transform(v.pos,0,Vector2(1.55,1.55))
+		draw_rect(Rect2(-9,-17,13,15),Color("911931"))
+		draw_texture_rect_region(G.tex("ch_guard_0"),Rect2(-8,-24,16,24),Rect2(sc.x*16,mini(2,sc.y)*24,16,24),Color("ffd16c"))
+		draw_arc(Vector2(0,-19),7,PI,TAU,12,Color("e33d36"),3)
+		draw_circle(Vector2(5,-9),6,Color("e9ad44"))
+		draw_circle(Vector2(5,-9),4,Color("972326"))
+		draw_line(Vector2(-7,-5),Vector2(-9-v.atk_cd*10,-30+v.atk_cd*20),Color("ffe09e"),2)
+		draw_set_transform(Vector2.ZERO)
+	elif v.state=="work" and v.work_kind=="gather" and v._at_resource():
 		_draw_harvest(v,obj_at(v.gdata.cell))
 	elif v.mounted and v.state != "sleep" and not in_water_px(v.pos):
 		var thrust := sin(clampf((1.0-v.atk_cd)*3.0,0,1)*PI) if v.state=="hunt" else 0.0
@@ -3327,7 +3395,7 @@ func _draw_villager(v: Villager) -> void:
 			draw_string(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.96, 0.84, fade))
 	if v.hp < Villager.MAXHP * 0.6:
 		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16, 2)), Color(0, 0, 0, 0.7))
-		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16.0 * v.hp / Villager.MAXHP, 2)), Color(0.85, 0.2, 0.2))
+		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16.0 * v.hp / v.hp_limit(), 2)), Color(0.85, 0.2, 0.2))
 
 
 func _wrap_speech(raw: String, max_width: float, font_size: int) -> PackedStringArray:
@@ -3417,6 +3485,9 @@ func _swim_ripples(pos: Vector2, meter: float, sid: int, bar_y: float) -> void:
 
 
 func _draw_animal(a: Animal) -> void:
+	if a.enemy!="" and stronghold!=null:
+		stronghold.draw_enemy(a)
+		return
 	var st: Dictionary = Animal.STATS[a.kind]
 	var fw: int = int(st.fw)
 	var fh: int = int(st.fh)
@@ -3618,6 +3689,8 @@ func _draw_building(b: Dictionary) -> void:
 		draw_rect(Rect2(int(b.x) * T, int(b.y) * T, int(b.sx) * T, int(b.sy) * T), Color(1, 0.9, 0.3), false, 2.0)
 
 
+	if stronghold!=null and b.done: stronghold.draw_post(b,Vector2(bx,by))
+
 func _draw_overlay() -> void:
 	for s in shots:
 		Flight.draw(self,s.a,s.b,s.elapsed,s.duration)
@@ -3777,8 +3850,8 @@ func to_dict() -> Dictionary:
 		vl.append(v.to_dict())
 	var al: Array = []
 	for a in animals:
-		al.append(a.to_dict())
-	return {"ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
+		if a.alive: al.append(a.to_dict())
+	return {"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
@@ -3818,7 +3891,7 @@ func load_dict(d: Dictionary) -> bool:
 				solid[i] = 1
 	buildings = {}
 	for bd in d.b:
-		var b := {"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
+		var b := {"wounds":float(bd.get("wounds",0)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
 			"tender": 0, "users": 0, "cd": 0.0, "rot": int(bd.get("rot", 0)), "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false, "fuel": float(bd.get("fuel", 100.0))}
 		# Старые сохранения уже оплатили перестройку.
@@ -3844,6 +3917,10 @@ func load_dict(d: Dictionary) -> bool:
 	animals = []
 	for ad in d.a:
 		animals.append(Animal.from_dict(ad, self))
+	stronghold=null
+	if d.get("endless",false):
+		stronghold=preload("res://scripts/stronghold.gd").new(self)
+		stronghold.restore(d.get("fort",{}))
 	raid_on = raiders_alive() > 0
 	# состояние волн: у старых сохранений этих ключей нет, тогда остаются значения по умолчанию
 	raid_wave = int(d.get("raid_wave", 0))
@@ -3863,3 +3940,33 @@ func load_dict(d: Dictionary) -> bool:
 	if season() == 3:
 		_update_snow(0)
 	return true
+
+func _combat_sprite(unit,human:bool)->void:
+	var offset:=2.7*sin(unit.flinch*PI/0.17) if unit.flinch>0 else 0.0
+	var original:Vector2=unit.pos
+	unit.pos.x+=offset*unit.recoil
+	if human: _draw_villager(unit)
+	else: _draw_animal(unit)
+	unit.pos=original
+	var p:=original+Vector2(0,-11)
+	if offset>0.01:
+		var flash:=Color(1,0.84,0.55,offset*0.31)
+		draw_circle(p,7,Color(flash,flash.a*0.33))
+		for i in 4:
+			var ray:=Vector2.RIGHT.rotated(i*PI/2+0.6)
+			draw_line(p+ray*4,p+ray*(5+offset*2),flash,1.6)
+	if human and unit.swing>0 and not unit.mounted and not unit.spartan:
+		var phase:float=1.0-unit.swing/0.28
+		var dir:Vector2=unit.aim
+		var hand:=p+dir*5
+		if unit.prof=="archer" or unit.prof=="hunter":
+			draw_arc(hand,8,dir.angle()-1.2,dir.angle()+1.2,10,Color("d2a057"),1.5)
+			for side in [-1,1]: draw_line(hand+8*dir.rotated(1.2*side),hand-dir*(1-phase)*4,Color.WHITE)
+		elif unit.prof=="spearman" or unit.tools.has("spear"):
+			var tip:=hand+dir*(16+12*sin(PI*phase))
+			draw_line(hand-dir*6,tip,Color("9c6736"),2)
+			draw_line(tip,tip+dir*5,Color("e1ecf1"),2)
+		else:
+			var blade:=dir.rotated((phase-0.5)*2.5)
+			draw_line(hand,hand+blade*14,Color("c8dfe8"),2)
+			draw_line(hand+blade*3-blade.orthogonal()*3,hand+blade*3+blade.orthogonal()*3,Color("deaa54"),2)
