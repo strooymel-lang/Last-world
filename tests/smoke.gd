@@ -1381,7 +1381,7 @@ func _ready() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		check("сцена меню %d" % (shot + 1), menu.film.shot == shot)
-	check("Бесконечный мир над Настройками",menu.btn_endless.text=="Бесконечный мир" and menu.box.get_child(menu.btn_endless.get_index()+1).text=="Настройки" and menu.btn_endless.pressed.has_connections())
+	check("Бесконечный мир над Настройками",menu.btn_endless.text=="Бесконечный мир" and menu.box.get_child(menu.btn_endless.get_index()+1).text=="Настройки" and not menu.btn_endless.pressed.get_connections().is_empty())
 	var display: Font = menu.btn_new.get_theme_font("font")
 	check("кириллица в шрифте меню",display.has_char("Я".unicode_at(0)) and display.has_char("ё".unicode_at(0)))
 	check("меню помещается",menu.box.position.y+menu.box.size.y<=menu.size.y and menu.box.size.x<=600)
