@@ -963,6 +963,41 @@ func _ready() -> void:
 	add_child(gs)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	var initial_size: Vector2 = gs.root.size
+	var frozen_before: bool = gs.world.frozen
+	gs.world.frozen = true
+	gs.set_process(false)
+	gs.world.raid_on = true
+	gs.world.chat_unread = 99
+	gs.world.hint_unread = 99
+	gs._update_hud()
+	gs.btn_speed.text = "Пауза"
+	for label in gs.top_labels.values():
+		label.text = "999999"
+	for width in [1280, 1536, 1024]:
+		gs.root.size.x = width
+		for frame in 4:
+			await get_tree().process_frame
+		var menu_rect: Rect2 = gs.btn_menu.get_global_rect()
+		var speed_rect: Rect2 = gs.btn_speed.get_global_rect()
+		print("HUD ",width," menu=",menu_rect," speed=",speed_rect," time=",gs.lbl_time.size)
+		check("меню и скорость в границах панели %d" % width, menu_rect.end.x <= width - 20 and menu_rect.size.x >= 48 and menu_rect.size.y >= 42 and speed_rect.end.x <= menu_rect.position.x)
+		if width >= 1280:
+			for label in [gs.lbl_time,gs.lbl_pop]:
+				var pixels = label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x
+				check("текст статуса помещается %d" % width, pixels <= label.size.x + 1)
+	gs.root.size = initial_size
+	gs.btn_menu.pressed.emit()
+	check("три точки открывают меню",gs.panel_kind == "menu" and gs.holder.visible)
+	gs._close_panel()
+	gs.world.raid_on = false
+	gs.world.chat_unread = 0
+	gs.world.hint_unread = 0
+	gs.btn_speed.text = "x1"
+	gs.world.frozen = frozen_before
+	gs.set_process(true)
+	gs._update_hud()
+	await get_tree().process_frame
 	check_rotation_ui(gs)
 	var fire = gs.world.nearest_building_of(gs.world.center_of(gs.world.spawn_cell), ["campfire"])
 	gs.world.selected = {"kind": "building", "ref": fire}

@@ -487,7 +487,16 @@ func _build_ui() -> void:
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	root.add_child(top)
 	var hb := HBoxContainer.new()
-	top.add_child(hb)
+	var inset := MarginContainer.new()
+	inset.add_theme_constant_override("margin_right", 20)
+	top.add_child(inset)
+	inset.add_child(hb)
+	var resources := GridContainer.new()
+	resources.columns = 3
+	resources.add_theme_constant_override("v_separation", 1)
+	resources.add_theme_constant_override("h_separation", 8)
+	resources.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(resources)
 	for k in ["wood", "plank", "stone", "iron", "coal", "food"]:
 		var item := HBoxContainer.new()
 		item.add_theme_constant_override("separation", 3)
@@ -495,20 +504,25 @@ func _build_ui() -> void:
 		var l := Label.new()
 		l.text = "0"
 		l.add_theme_font_size_override("font_size", 17)
-		l.custom_minimum_size.x = 38
+		l.custom_minimum_size.x = 72
+		l.clip_text = true
 		item.add_child(l)
-		hb.add_child(item)
+		resources.add_child(item)
 		top_labels[k] = l
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hb.add_child(sp)
+	# Only the status column flexes. Long counters cannot push controls off screen.
+	var status := VBoxContainer.new()
+	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	status.add_theme_constant_override("separation", 1)
+	hb.add_child(status)
 	lbl_time = Label.new()
-	lbl_time.add_theme_font_size_override("font_size", 16)
-	hb.add_child(lbl_time)
 	lbl_pop = Label.new()
-	lbl_pop.add_theme_font_size_override("font_size", 16)
-	hb.add_child(lbl_pop)
+	for label in [lbl_time, lbl_pop]:
+		label.add_theme_font_size_override("font_size", 16)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.clip_text = true
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		status.add_child(label)
 	btn_chat = _btn("Чат", _show_chat, 84, "BtnChat", "u_chat")
 	btn_chat.custom_minimum_size.y = 34
 	hb.add_child(btn_chat)
@@ -520,7 +534,7 @@ func _build_ui() -> void:
 	btn_speed.custom_minimum_size.y = 34
 	hb.add_child(btn_speed)
 	btn_menu = _btn("⋮", _show_menu, 48, "BtnMenu")
-	btn_menu.custom_minimum_size = Vector2(48, 42)
+	btn_menu.custom_minimum_size = Vector2(56, 48)
 	btn_menu.add_theme_font_size_override("font_size", 30)
 	btn_menu.tooltip_text = "Меню и настройки"
 	hb.add_child(btn_menu)
@@ -1367,13 +1381,13 @@ func _update_hud() -> void:
 		phase = "День"
 	elif h >= 17.0 and h < 22.0:
 		phase = "Вечер"
-	lbl_time.text = "День %d · %02d:%02d %s · %s · %d°C · %s   " % [world.day_num(), int(h), int((h - int(h)) * 60.0), phase,
+	lbl_time.text = "День %d · %02d:%02d %s · %s · %d°C · %s" % [world.day_num(), int(h), int((h - int(h)) * 60.0), phase,
 		World.SEASON_NAME[world.season()], int(round(world.ambient_temp())), World.WEATHER_NAME[world.weather]]
+	lbl_pop.text = "Жителей: %d" % world.villagers.size()
 	if world.raid_on:
-		lbl_time.text += "ВОЛНА ЗВЕРЕЙ: %d  " % world.raiders_alive()
+		lbl_pop.text += "   ·   ВОЛНА ЗВЕРЕЙ: %d" % world.raiders_alive()
 	btn_hints.text = "Советы (%d)" % mini(world.hint_unread, 99) if world.hint_unread > 0 else "Советы"
 	btn_chat.text = "Чат (%d)" % mini(world.chat_unread, 99) if world.chat_unread > 0 else "Чат"
-	lbl_pop.text = "Жителей: %d  " % world.villagers.size()
 	if build_type != "" and not world.ghost.is_empty():
 		var ok: bool = bool(world.ghost.get("ok", false))
 		build_label.modulate = Color(1, 1, 1) if ok else Color(1, 0.75, 0.7)
