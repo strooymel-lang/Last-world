@@ -79,6 +79,9 @@ func _ready() -> void:
 	edit_name.text_changed.connect(func(value): save_name.disabled=value.strip_edges().is_empty())
 	edit_name.text_submitted.connect(func(_value): apply_name())
 	var scroll := ScrollContainer.new()
+	scroll.follow_focus=false
+	visibility_changed.connect(func():
+		if visible: scroll.scroll_vertical=0)
 	scroll.size_flags_vertical=SIZE_EXPAND_FILL
 	local.add_child(scroll)
 	list.size_flags_horizontal=SIZE_EXPAND_FILL

@@ -4,6 +4,11 @@ extends RefCounted
 # (но устают), опасные звери нападают редко, с отдыхом и с учётом численности стаи.
 
 const STATS := {
+	"bird":{"name":"Ястреб","hp":8.0,"speed":44.0,"dmg":0.0,"aggr":"Добыча лучника","meat":2,"hostile":false,"fw":28,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
+	"fish":{"name":"Форель","hp":6.0,"speed":28.0,"dmg":0.0,"aggr":"Речная рыба","meat":0,"hostile":false,"fw":21,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
+	"dolphin":{"name":"Дельфин","hp":65.0,"speed":52.0,"dmg":0.0,"aggr":"Мирный","meat":0,"hostile":false,"fw":43,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
+	"shark":{"name":"Акула","hp":90.0,"speed":58.0,"dmg":14.0,"aggr":"Опасна для пловцов без воздуха","meat":0,"hostile":false,"fw":56,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
+	"bandit":{"name":"Разбойник","hp":58.0,"speed":45.0,"dmg":8.0,"aggr":"Грабит склады","meat":0,"hostile":true,"fw":24,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
 	"deer": {"name": "Олень", "hp": 30.0, "speed": 40.0, "hostile": false, "meat": 6, "tex": "a_deer", "fw": 32, "fh": 28,
 		"dmg": 0.0, "aggr": "Пугливый", "snd": "yelp", "hurt_snd": "yelp", "death_snd": "yelp", "hurt_pitch": 0.82, "death_pitch": 0.72, "prey": []},
 	"rabbit": {"name": "Заяц", "hp": 8.0, "speed": 34.0, "hostile": false, "meat": 2, "tex": "a_rabbit", "fw": 16, "fh": 12,
@@ -54,6 +59,7 @@ var threat_t := 0.0
 var threat = null
 var panic_t := 0.0
 var panic_source = null
+var robbery:Dictionary={}
 var enemy := ""
 var raider := false
 var rhome := Vector2.ZERO
@@ -84,6 +90,9 @@ func hostile() -> bool:
 
 
 func state_text() -> String:
+	if kind=="bandit": return "Уходит с добычей" if robbery.get("leave",false) else "Налёт"
+	if kind=="bird": return "Парит"
+	if kind in ["fish","dolphin","shark"]: return "Плывёт"
 	match state:
 		"chase":
 			return "Нападает (волна)" if raider else "Нападает"
@@ -114,6 +123,9 @@ func tick(dt: float) -> void:
 	var motion_dt := dt / maxf(1.0, w.speed / 1.5)
 	step_requested = false
 	attack_pose = maxf(0.0, attack_pose - motion_dt)
+	if kind in w.province.EXTRA:
+		w.province.behave(self,motion_dt)
+		return
 	if enemy!="" and w.stronghold!=null:
 		w.stronghold.enemy_tick(self,motion_dt)
 	else:
@@ -146,6 +158,10 @@ func _tick_ai(dt: float) -> void:
 	if raider:
 		_raid_ai(st, spd, dt)
 		return
+	if kind=="wolf" and rest_t<=0 and hp>maxhp*0.35:
+		var close=w.nearest_villager(pos,62)
+		if close!=null and _fight(close,st,spd,dt):
+			return
 	# --- опасные хищники против жителей (редко и с отдыхом)
 	if hostile() and rest_t <= 0.0 and hp > maxhp * 0.35 and w.can_wild_attack(self):
 		var night_mul: float = 1.25 if w.night_f > 0.5 else 1.0
@@ -456,13 +472,14 @@ func hurt(dmg: float, by) -> void:
 
 
 func to_dict() -> Dictionary:
-	return {"enemy":enemy,"maxhp":maxhp,"atk":atk_cd,"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y, "rest": rest_t, "dealt": dealt}
+	return {"robbery":robbery.duplicate(true),"enemy":enemy,"maxhp":maxhp,"atk":atk_cd,"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y, "rest": rest_t, "dealt": dealt}
 
 
 static func from_dict(d: Dictionary, world) -> Animal:
 	var a := Animal.new()
 	a.setup(str(d.k), Vector2(float(d.x), float(d.y)), world)
 	a.hp = float(d.hp)
+	a.robbery=d.get("robbery",{}).duplicate(true)
 	a.enemy=str(d.get("enemy",""))
 	a.maxhp=float(d.get("maxhp",a.maxhp))
 	a.atk_cd=float(d.get("atk",0))

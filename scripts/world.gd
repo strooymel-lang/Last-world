@@ -81,6 +81,7 @@ const FIRST_RAID_DELAY := 720.0
 const RAID_DELAY_MIN := 600.0
 const RAID_DELAY_MAX := 900.0
 var raid_cd := FIRST_RAID_DELAY
+var province=preload("res://scripts/province.gd").new()
 var snow_cover := 0.0
 var horse_pos := Vector2.ZERO
 var horse_goal := Vector2.ZERO
@@ -780,6 +781,7 @@ func new_world(sd: int, endless := false) -> void:
 	else:
 		_start_settlement()
 	_pasture()
+	province.setup(self,{})
 
 
 func _alloc() -> void:
@@ -2132,7 +2134,7 @@ func find_prey(pos: Vector2) -> Variant:
 	var best = null
 	var bd := 35.0 * T
 	for a in animals:
-		if a.alive and not a.hostile():
+		if a.alive and not a.hostile() and not a.kind in province.EXTRA:
 			var c := cell_of(a.pos)
 			# Не выбираем добычу за пределами поселения: иначе охотник снова
 			# начинал погоню за тем же зверем сразу после отказа от неё.
@@ -2174,7 +2176,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 	v.death_cause = "нападения (%s)" % src
 	fx_text(v.pos, "-%d" % int(dmg), Color(1, 0.4, 0.35))
 	sfx_at(v.pos, ("hurt_f" if v.female else "hurt_m") + str(rng.randi_range(1, 3)), float(v.vpitch))
-	if v.state != "hunt":
+	if v.state != "hunt" and v.goal!="shore":
 		v.interrupt()
 
 
@@ -2222,6 +2224,7 @@ func _advance_arrows(dt: float, count := -1) -> void:
 
 
 func hit_animal(a, dmg: float, by) -> void:
+	if a.kind=="bird" and (by==null or by.prof!="archer"): return
 	var was: bool = a.alive
 	a.flinch=0.17
 	a.recoil=-1.0 if by!=null and by.pos.x>a.pos.x else 1.0
@@ -2242,6 +2245,10 @@ func hit_animal(a, dmg: float, by) -> void:
 	else:
 		sfx_at(a.pos, str(animal_sound.get("hurt_snd", animal_sound.snd)), float(animal_sound.get("hurt_pitch", 0.0)))
 	if was and not a.alive and by != null:
+		if a.kind=="bandit":
+			province.recover(a)
+			by.add_skill(by.prof,0.3)
+			return
 		var meat: int = int(Animal.STATS[a.kind].meat)
 		by.carry["meat"] = int(by.carry.get("meat", 0)) + meat
 		by.add_skill(by.prof, 0.2)
@@ -2426,7 +2433,11 @@ func _separate_villagers() -> void:
 
 func _sim(dt: float) -> void:
 	var in_flight := shots.size()
+	var old_season:=season()
 	time_s += dt
+	if old_season!=3 and season()==3:
+		weather="snow"
+		weather_t=110.0
 	_update_fireworks(real_dt(dt))
 	_update_chat(dt)
 	wild_attack_cd = maxf(0.0, wild_attack_cd - real_dt(dt))
@@ -2458,6 +2469,7 @@ func _sim(dt: float) -> void:
 		if not a.alive:
 			animals.erase(a)
 	_advance_arrows(dt,in_flight)
+	province.tick(dt)
 	_separate_villagers()
 	# ратуша развивается автоматически, когда поселение доросло и накопило ресурсы.
 	# Это открывает следующие уровни для домов и остальных построек.
@@ -2566,7 +2578,7 @@ func _kill_villager(v) -> void:
 	if v.mounted:
 		release_mount(v)
 	villagers.erase(v)
-	memorials.append({"p": v.pos, "t": 10.0, "sprite": "ch_%s_%d" % [G.prof_sprite(v.prof), v.hair]})
+	memorials.append({"p": v.pos, "t": 10.0, "texture":province.skin(v)})
 	sfx_at(v.pos, "memorial")
 	dead_count += 1
 	msg("%s погиб от %s." % [v.vname, v.death_cause])
@@ -2575,11 +2587,9 @@ func _kill_villager(v) -> void:
 
 
 func _update_snow(dt: float) -> void:
-	if season() == 3:
-		snow_cover = move_toward(maxf(0.72, snow_cover), 1.0, dt / 45.0)
-	elif weather == "snow":
+	if weather == "snow":
 		snow_cover = move_toward(snow_cover, 1.0, dt / 95.0)
-	elif ambient_temp() > 1.0:
+	elif season()!=3 and ambient_temp() > 1.0:
 		snow_cover = move_toward(snow_cover, 0.0, dt / 180.0)
 
 
@@ -2827,6 +2837,7 @@ func _events(dt: float) -> void:
 
 
 func _respawn_animals() -> void:
+	province.restock()
 	var have := {}
 	for a in animals:
 		if a.alive:
@@ -3014,6 +3025,7 @@ func _draw() -> void:
 						_spr(drift_tex, Rect2(0, 0, 32, 16), center_of(Vector2i(x, y)) + Vector2(0, 10), hs % 2 == 0, Color(1, 1, 1, clampf((snow_cover - 0.25) * 2.0, 0.0, 1.0)))
 					if man_tex != null and hs % 131 == 0 and Vector2(Vector2i(x, y) - spawn_cell).length() < 10.0:
 						_spr(man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
+	province.ground(Rect2i(x0,y0,x1-x0+1,y1-y0+1))
 	# При переносе оставляем контур старого места. Карта меняется только после подтверждения.
 	var moving := int(ghost.get("move", -1))
 	if buildings.has(moving):
@@ -3081,9 +3093,9 @@ func _draw() -> void:
 		var mp: Vector2 = m.p
 		var alpha := clampf(float(m.t) / 3.0, 0.0, 1.0)
 		var age := 10.0 - float(m.t)
-		if m.has("sprite"):
+		if m.has("texture"):
 			draw_set_transform(mp, PI * 0.5, Vector2.ONE)
-			draw_texture_rect_region(G.tex(str(m.sprite)), Rect2(-8,-12,16,24), Rect2(0,0,16,24), Color(0.86,0.9,1,alpha))
+			draw_texture_rect_region(m.texture, Rect2(-8,-12,16,24), Rect2(0,0,16,24), Color(0.86,0.9,1,alpha))
 			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 		for j in 5:
 			var haze := Vector2(sin(age + j * 3.1) * 9, -age * 0.7 + j - 2)
@@ -3213,6 +3225,16 @@ func _obj_art(o: Dictionary) -> Dictionary:
 func _draw_obj(o: Dictionary) -> void:
 	var t: String = o.t
 	var bc := Vector2(int(o.x) * T + T * 0.5, int(o.y) * T + 30)
+	if t in province.ORES:
+		province.sprite(province.ORES.find(t),bc,Vector2(36,31))
+		if selected.get("kind","")=="obj" and selected.ref==o: draw_arc(bc+Vector2(0,-12),16,0,TAU,20,Color.GOLD,2)
+		return
+	var base:=bc
+	var sway:bool=t in ["tree","bush"] and G.settings.motion>0
+	if sway:
+		var wind:=sin(anim_t*1.56+bc.x*0.012)+0.42*sin(anim_t*2.7+bc.y*0.025)
+		draw_set_transform(bc,wind*(0.059 if weather=="storm" else 0.026),Vector2.ONE)
+		bc=Vector2.ZERO
 	var look := _obj_art(o)
 	var src := Rect2(int(look.fr) * int(look.fw), 0, int(look.fw), int(look.fh))
 	var mod := Color.WHITE
@@ -3226,6 +3248,9 @@ func _draw_obj(o: Dictionary) -> void:
 		_spr(look.tex, src, bc, false, mod)
 		if white > 0.0:
 			_spr(look.snow, src, bc, false, Color(mod.r, mod.g, mod.b, white))
+	if sway:
+		draw_set_transform(Vector2.ZERO)
+		bc=base
 	if selected.get("kind", "") in ["obj","remains"] and selected.ref == o:
 		draw_arc(bc + Vector2(0, -12), 15.0, 0.0, TAU, 20, Color(1, 0.9, 0.3), 2.0)
 
@@ -3241,17 +3266,17 @@ func _draw_ultra_person(v: Villager, sc: Vector2i) -> void:
 		phase = clampi(int((1.3-v.atk_cd)*8),0,3)
 	if v.state=="sleep":
 		draw_set_transform(v.pos,PI/2,Vector2.ONE)
-		G.ultra.person(self,v.prof,Vector2(0,13),3,0,false)
+		G.ultra.person(self,v.prof,Vector2(0,13),3,0,false,false,province.skin(v,true))
 		draw_set_transform(Vector2.ZERO)
 		draw_string(font,v.pos+Vector2(5,-14),"z",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("c6eaff"))
 	elif v.state=="talk":
 		var angle := anim_t*(11 if v.say_t>0 else 4)+v.id
 		draw_set_transform(v.pos+Vector2(0,2),0.05*sin(angle),Vector2(1,1-0.046*absf(sin(angle))))
-		G.ultra.person(self,v.prof,Vector2.ZERO,action,0,left)
+		G.ultra.person(self,v.prof,Vector2.ZERO,action,0,left,false,province.skin(v,true))
 		draw_set_transform(Vector2.ZERO)
 	else:
 		var wet := in_water_px(v.pos)
-		G.ultra.person(self,v.prof,v.pos+Vector2(0,2),action,phase,left,wet)
+		G.ultra.person(self,v.prof,v.pos+Vector2(0,2),action,phase,left,wet,province.skin(v,true))
 		if wet:
 			_swim_ripples(v.pos,v.swim,v.id,-34.0)
 
@@ -3266,9 +3291,9 @@ func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 	var tilt := hit*(0.39 if gather else 0.18)
 	draw_set_transform(v.pos,side*tilt,Vector2.ONE)
 	if G.ultra != null:
-		G.ultra.person(self,v.prof,Vector2(0,2),0,0,side<0)
+		G.ultra.person(self,v.prof,Vector2(0,2),0,0,side<0,false,province.skin(v,true))
 	else:
-		var body := G.tex("ch_%s_%d" % [G.prof_sprite(v.prof),v.hair])
+		var body := province.skin(v)
 		draw_texture_rect_region(body,Rect2(-8,-21,-16 if side>0 else 16,24),Rect2(0,48,16,24))
 	draw_set_transform(Vector2.ZERO)
 	var shoulder := v.pos+Vector2(side*(2+tilt*12),-13)
@@ -3294,10 +3319,10 @@ func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 func _rider_art(v: Villager) -> Array:
 	if G.ultra != null:
 		var row := int(G.Ultra.ROLES.get(v.prof, 5)) * 5
-		return [G.ultra.people, Rect2(0, row * 64, 80, 44), Rect2(-19, -36, 35, 19.25), Color.WHITE]
+		return [province.skin(v,true), Rect2(0, row * 64, 80, 44), Rect2(-19, -36, 35, 19.25), Color.WHITE]
 	var tint: Color = G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE
 	# боковой кадр смотрит влево; отрицательная ширина отражает его вправо, к голове коня
-	return [G.tex("ch_%s_%d" % [G.prof_sprite(v.prof), v.hair]), Rect2(0, 48, 16, 17), Rect2(-13, -32, -16, 17), tint]
+	return [province.skin(v), Rect2(0, 48, 16, 17), Rect2(-13, -32, -16, 17), tint]
 
 
 func _draw_villager(v: Villager) -> void:
@@ -3325,15 +3350,15 @@ func _draw_villager(v: Villager) -> void:
 	elif v.travelling and v.state in ["walk","hunt"] and not in_water_px(v.pos):
 		if G.ultra != null:
 			var row := int(G.Ultra.ROLES.get(v.prof,5))*5 + (3 if v.dir==0 else (4 if v.dir==1 else 0))
-			art.walker(self,v,G.ultra.people,Rect2(0,row*64,80,64),false,Color.WHITE,true)
+			art.walker(self,v,province.skin(v,true),Rect2(0,row*64,80,64),false,Color.WHITE,true)
 		else:
-			var body := G.tex("ch_%s_%d" % [G.prof_sprite(v.prof),v.hair])
+			var body := province.skin(v)
 			var tint: Color = G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE
 			art.walker(self,v,body,Rect2(0,mini(sc.y,2)*24,16,24),v.dir>=2,tint,false)
 	elif G.ultra != null:
 		_draw_ultra_person(v,sc)
 	else:
-		var tex: Texture2D = G.tex("ch_%s_%d" % [G.prof_sprite(v.prof), v.hair])
+		var tex: Texture2D = province.skin(v)
 		var tint: Color = G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE
 		if v.state == "sleep":
 			draw_set_transform(v.pos + Vector2(0, 2), PI * 0.5, Vector2.ONE)
@@ -3464,11 +3489,9 @@ func _draw_emote(v: Villager) -> void:
 
 
 func _draw_swimmer(tex: Texture2D, src: Rect2, pos: Vector2, flip: bool, tint: Color, meter: float, sid: int, bar_y: float) -> void:
-	# в воде видна только верхняя часть тела, вокруг расходятся круги; над головой шкала дыхания
+	# пловец остаётся виден целиком, вокруг расходятся круги; над головой шкала дыхания
 	var bob := sin(anim_t * 5.0 + float(sid)) * 1.2
-	var keep := src.size.y * 0.78
-	var csrc := Rect2(src.position, Vector2(src.size.x, keep))
-	_spr(tex, csrc, pos + Vector2(0, 3.0 - (src.size.y - keep) + bob), flip, tint * Color(0.82, 0.92, 1.0))
+	_spr(tex, src, pos + Vector2(0, bob), flip, tint * Color(0.82, 0.92, 1.0))
 	_swim_ripples(pos,meter,sid,bar_y)
 
 
@@ -3485,6 +3508,9 @@ func _swim_ripples(pos: Vector2, meter: float, sid: int, bar_y: float) -> void:
 
 
 func _draw_animal(a: Animal) -> void:
+	if a.kind in province.EXTRA:
+		province.draw_creature(a)
+		return
 	if a.enemy!="" and stronghold!=null:
 		stronghold.draw_enemy(a)
 		return
@@ -3599,7 +3625,11 @@ func _draw_building(b: Dictionary) -> void:
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		if G.ultra != null and G.Ultra.ART.has(b.type) and cf_lit:
+		if b.type not in ["campfire","wall","farm"]:
+			province.foundation(Vector2(bx,by),int(b.sx)*T)
+		if b.type=="market":
+			province.sprite(14,Vector2(bx,by),Vector2(67,59))
+		elif G.ultra != null and G.Ultra.ART.has(b.type) and cf_lit:
 			var index: int = blv-1 if b.type=="house" else G.Ultra.ART[b.type]
 			var dims := Vector2(int(b.sx)*T,fh)
 			if b.type=="house":
@@ -3851,7 +3881,7 @@ func to_dict() -> Dictionary:
 	var al: Array = []
 	for a in animals:
 		if a.alive: al.append(a.to_dict())
-	return {"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
+	return {"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
@@ -3937,6 +3967,7 @@ func load_dict(d: Dictionary) -> bool:
 	horse_wait = 0.0
 	horse_pos = Vector2(mount_point[0],mount_point[1])
 	_pasture()
+	province.setup(self,d.get("province",{}))
 	if season() == 3:
 		_update_snow(0)
 	return true
@@ -3944,11 +3975,12 @@ func load_dict(d: Dictionary) -> bool:
 func _combat_sprite(unit,human:bool)->void:
 	var offset:=2.7*sin(unit.flinch*PI/0.17) if unit.flinch>0 else 0.0
 	var original:Vector2=unit.pos
+	unit.pos.y-=province.height_at(original)
 	unit.pos.x+=offset*unit.recoil
 	if human: _draw_villager(unit)
 	else: _draw_animal(unit)
 	unit.pos=original
-	var p:=original+Vector2(0,-11)
+	var p:=original+Vector2(0,-11-province.height_at(original))
 	if offset>0.01:
 		var flash:=Color(1,0.84,0.55,offset*0.31)
 		draw_circle(p,7,Color(flash,flash.a*0.33))

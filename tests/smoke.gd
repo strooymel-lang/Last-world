@@ -420,7 +420,12 @@ func check_frontier() -> void:
 	w.weather = "clear"
 	w.snow_cover = 0
 	w._update_snow(0.1)
-	check("даже в ясный зимний день лежит снег",w.snow_cover>=0.72)
+	check("зима без мгновенного снега",w.snow_cover==0)
+	w.weather="snow"
+	w._update_snow(19)
+	w.weather="clear"
+	w._update_snow(10)
+	check("зимний покров сохраняется",is_equal_approx(w.snow_cover,0.2))
 	var variants := {}
 	for k in 6:
 		var tree := w._tree_tex(k)
@@ -443,7 +448,7 @@ func check_raid_progress() -> void:
 	v._go(PackedVector2Array([start+Vector2(32,0)]), "patrol", {})
 	for i in 10:
 		v.tick(0.05)
-	check("далёкая волна не прерывает путь рабочего", v.goal == "patrol" and v.pos.x > start.x + 20)
+	check("рабочий укрывается уже при дальней волне", v.goal == "raid")
 	var c = find_free(w,"house",0,[])
 	if c != null:
 		var house = w.place_building("house",c,true)
@@ -467,7 +472,11 @@ func check_raid_progress() -> void:
 		check("у дома нет повторных маршрутов и криков",stable)
 		wolf.pos = v.pos + Vector2(420,0)
 		v.tick(1.1)
-		check("после ухода угрозы житель не прячется",v.goal != "raid" and v.act != "Укрывается")
+		check("остаётся у дома до отбоя",v.goal=="raid")
+		w.raid_on=false
+		v.tick(0.1)
+		w.raid_on=true
+		check("после отбоя житель не прячется",v.goal != "raid" and v.act != "Укрывается")
 	else:
 		check("место для дома",false)
 	wolf.pos = start
@@ -1316,6 +1325,7 @@ func _ready() -> void:
 	else:
 		var ctr: Vector2 = sc.get_global_rect().get_center()
 		var before_v: int = sc.scroll_vertical
+		check("Чат открыт с первой строки",before_v==0 and gs.chat_rich.text.find("строка 0 ")<gs.chat_rich.text.find("строка 39 "))
 		var dn := InputEventMouseButton.new()
 		dn.button_index = MOUSE_BUTTON_LEFT
 		dn.pressed = true
@@ -1323,7 +1333,7 @@ func _ready() -> void:
 		gs._input(dn)
 		var mv := InputEventMouseMotion.new()
 		mv.position = ctr + Vector2(0, -16)
-		mv.relative = Vector2(0, -16)
+		mv.relative = Vector2(0, -320) # Android может вернуть суммарное смещение старого жеста
 		mv.button_mask = MOUSE_BUTTON_MASK_LEFT
 		gs._input(mv)
 		var after_v: int = sc.scroll_vertical

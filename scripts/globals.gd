@@ -21,12 +21,13 @@ const TILE_COL := [Color(0.07, 0.16, 0.24), Color(0.14, 0.35, 0.42), Color(0.55,
 	Color(0.12, 0.21, 0.13), Color(0.30, 0.23, 0.15), Color(0.27, 0.28, 0.32), Color(0.29, 0.28, 0.31)]
 
 const RES_NAME := {
+	"copper":"Медь","gold":"Золото","emerald":"Изумруд","sword":"Меч",
 	"wood": "Дерево", "stone": "Камень", "iron": "Железо", "coal": "Уголь", "plank": "Доски",
 	"berries": "Ягоды", "mushrooms": "Грибы", "meat": "Мясо", "fish": "Рыба", "grain": "Зерно", "bread": "Хлеб",
 	"axe": "Топор", "pickaxe": "Кирка", "spear": "Копьё", "crystal": "Кристалл", "medicine": "Лекарство",
 }
 const RES_ORDER := ["wood", "plank", "stone", "iron", "coal", "crystal", "berries", "mushrooms", "meat", "fish", "grain", "bread",
-	"axe", "pickaxe", "spear", "medicine"]
+	"axe", "pickaxe", "spear", "medicine","sword","copper","gold","emerald"]
 const FOOD_VAL := {"bread": 38.0, "meat": 30.0, "fish": 24.0, "grain": 14.0, "berries": 12.0, "mushrooms": 10.0}
 const FOOD_ORDER := ["bread", "meat", "fish", "grain", "berries", "mushrooms"]
 
@@ -65,6 +66,9 @@ func prof_sprite(p: String) -> String:
 
 # Объекты мира. amt — запас ресурса, time — секунд на один цикл добычи
 const OBJ := {
+	"gold":{"name":"Золотая руда","res":"gold","time":8.0,"yield":1,"solid":true,"amt":6},
+	"copper":{"name":"Медная руда","res":"copper","time":5.0,"yield":2,"solid":true,"amt":10},
+	"emerald":{"name":"Изумруды","res":"emerald","time":10.0,"yield":1,"solid":true,"amt":4},
 	"tree": {"name": "Дерево", "res": "wood", "time": 4.5, "yield": 2, "solid": false, "amt": 6},
 	"dead": {"name": "Сухое дерево", "res": "wood", "time": 3.0, "yield": 2, "solid": false, "amt": 3},
 	"rock": {"name": "Камень", "res": "stone", "time": 5.5, "yield": 2, "solid": true, "amt": 8},
@@ -81,6 +85,7 @@ const OBJ := {
 const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "farm", "well", "workshop", "sawmill", "mine", "wall", "tower", "barracks"]
 const HALL_UP := {2: {"cost": {"wood": 80, "stone": 50, "plank": 20}, "pop": 6, "time": 45.0}, 3: {"cost": {"wood": 150, "stone": 100, "iron": 15, "plank": 40}, "pop": 10, "time": 70.0}}
 const BUILD := {
+	"market":{"name":"Рынок","desc":"Жители обменивают личные запасы на медь, золото и изумруды.","cost":{"wood":24,"stone":8},"time":25.0,"size":[2,2],"tex":"b_house","solid":true},
 	"townhall": {"name": "Ратуша", "desc": "Центр посёлка: уровни развития, новые здания. Одна на посёлок.", "cost": {"wood": 60, "stone": 40, "iron": 4}, "time": 70.0, "size": [3, 3], "tex": "b_townhall", "solid": true},
 	"campfire": {"name": "Костёр", "desc": "Тепло, свет, готовка. Хранит до 60 каждого ресурса.", "cost": {"wood": 5, "stone": 3}, "time": 3.0, "size": [1, 1], "tex": "b_campfire", "solid": false},
 	"house": {"name": "Дом", "desc": "Тёплый сон для 2 жителей.", "cost": {"wood": 20, "stone": 6}, "time": 18.0, "size": [2, 2], "tex": "b_house", "solid": true},
@@ -96,6 +101,7 @@ const BUILD := {
 }
 
 const RECIPES := [
+	{"id":"sword","name":"Меч","in":{"iron":3,"wood":1},"out":{"sword":1},"t":14.0,"st":"workshop"},
 	{"id": "plank", "name": "Доски", "in": {"wood": 2}, "out": {"plank": 1}, "t": 6.0, "st": "sawmill"},
 	{"id": "axe", "name": "Топор", "in": {"wood": 2, "iron": 1}, "out": {"axe": 1}, "t": 10.0, "st": "workshop"},
 	{"id": "pickaxe", "name": "Кирка", "in": {"wood": 2, "iron": 2}, "out": {"pickaxe": 1}, "t": 12.0, "st": "workshop"},
@@ -206,6 +212,14 @@ func _process(delta: float) -> void:
 func tex(name: String) -> Texture2D:
 	if _tex.has(name):
 		return _tex[name]
+	if name in ["i_gold","i_copper","i_emerald"]:
+		var icon:=AtlasTexture.new()
+		icon.atlas=preload("res://assets/kingdom.webp")
+		var i:=3+["i_gold","i_copper","i_emerald"].find(name)
+		icon.region=Rect2((i%4)*313,(i/4)*313,313,313)
+		_tex[name]=icon
+		return icon
+	if name=="i_sword": return tex("i_spear")
 	var t = load("res://assets/%s.png" % name)
 	_tex[name] = t
 	return t
@@ -240,7 +254,7 @@ func sfx(name: String, vol: float = 1.0, pitch: float = 0.0, ambient: bool = fal
 
 signal graphics_changed
 const PRESETS := ["Эконом", "Баланс", "Высокое", "Ультра"]
-const FPS := [30, 45, 60]
+const FPS := [30, 45, 60, 90, 120]
 var _knob: ImageTexture
 var _active_knob: ImageTexture
 var _settings_dirty := false
@@ -258,6 +272,8 @@ func apply_settings() -> void:
 		ultra = null
 	settings.low_gfx = int(settings.light) == 0
 	Engine.max_fps = FPS[int(settings.frames)]
+	if DisplayServer.get_name()!="headless":
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED if Engine.max_fps>60 else DisplayServer.VSYNC_ENABLED)
 	graphics_changed.emit()
 
 
@@ -282,7 +298,7 @@ func load_settings() -> void:
 			settings[k] = clampf(float(d.get(k,settings[k])),0,1)
 		for k in ["quality","detail","motion","light"]:
 			settings[k] = clampi(int(d.get(k,legacy)),0,3)
-		settings.frames = clampi(int(d.get("frames",0 if legacy == 0 else 2)),0,2)
+		settings.frames = clampi(int(d.get("frames",0 if legacy == 0 else 2)),0,FPS.size()-1)
 
 
 func save_settings() -> void:
@@ -487,7 +503,7 @@ func build_settings_box(parent: Control) -> void:
 	sliders.append(_settings_row(box,"detail","Текстуры",["Простые","Обычные","Детальные","Ультра"],clear))
 	sliders.append(_settings_row(box,"light","Освещение",["Выкл.","Мягкое","Полное","Ультра"],clear))
 	sliders.append(_settings_row(box,"motion","Анимации",["Минимум","Обычные","Плавные","Ультра"],clear))
-	sliders.append(_settings_row(box,"frames","Частота кадров",["30 FPS","45 FPS","60 FPS"],clear))
+	sliders.append(_settings_row(box,"frames","Частота кадров",["30 FPS","45 FPS","60 FPS","90 FPS","120 FPS"],clear))
 	var tip := Label.new()
 	tip.add_theme_color_override("font_color",Color("d8bd8d"))
 	tip.add_theme_font_size_override("font_size",15)

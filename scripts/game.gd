@@ -25,6 +25,7 @@ var hint_ver_shown := -1
 var pscroll: ScrollContainer
 var p_active := false
 var p_drag := false
+var scroll_origin:=0
 var p_start := Vector2.ZERO
 var p_off: Array = []
 var chat_ver_shown := -1
@@ -290,6 +291,7 @@ func _input(ev: InputEvent) -> void:
 						break
 			p_drag = false
 			p_start = ev.position
+			scroll_origin=pscroll.scroll_vertical
 		else:
 			if p_drag:
 				_unfreeze_buttons()
@@ -300,7 +302,7 @@ func _input(ev: InputEvent) -> void:
 			p_drag = true
 			_freeze_buttons()
 		if p_drag:
-			pscroll.scroll_vertical -= int(ev.relative.y)
+			pscroll.scroll_vertical=scroll_origin+roundi(p_start.y-ev.position.y)
 
 
 func _tap(sp: Vector2) -> void:
@@ -636,6 +638,8 @@ func _cycle_speed() -> void:
 # =================================================================== панели
 func _close_panel() -> void:
 	holder.visible = false
+	p_active=false
+	p_drag=false
 	pscroll = null
 	panel_kind = ""
 	detail_v = null
@@ -664,6 +668,8 @@ func _open_panel(title: String, kind: String = "") -> VBoxContainer:
 	hb.add_child(_btn("X", _close_panel, 56))
 	# Разделы переключаются нижней постоянной панелью.
 	var sc := ScrollContainer.new()
+	sc.follow_focus=false
+	sc.scroll_vertical=0
 	sc.scroll_deadzone = 100000
 	pscroll = sc
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -713,6 +719,7 @@ func _build_chat() -> void:
 	chat_rich.bbcode_enabled = true
 	chat_rich.fit_content = true
 	chat_rich.scroll_active = false
+	chat_rich.scroll_following=false
 	chat_rich.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	chat_rich.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chat_rich.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -758,10 +765,7 @@ func _build_hints() -> void:
 		var e := Label.new()
 		e.text = "Советов пока нет."
 		box.add_child(e)
-	var i := world.hint_log.size() - 1
-	while i >= 0:
-		var m: Dictionary = world.hint_log[i]
-		i -= 1
+	for m in world.hint_log:
 		var h: float = float(m.h)
 		var stamp := "День %d, %02d:%02d" % [int(m.d), int(h), int((h - int(h)) * 60.0)]
 		box.add_child(_rich("[color=#8a8f9a]%s[/color]  [color=#ffd98a]%s[/color]" % [stamp, _bb(str(m.t))], 19))
@@ -1025,6 +1029,11 @@ func _show_villager(v: Villager) -> void:
 		ip.append(str(G.RES_NAME[k]))
 	inv.text = "Несёт: " + (", ".join(ip) if not ip.is_empty() else "ничего")
 	box.add_child(inv)
+	var private_items:=PackedStringArray()
+	for key in v.pocket:
+		if v.pocket[key]>0: private_items.append("%s ×%d"%[G.RES_NAME.get(key,key),v.pocket[key]])
+	if not private_items.is_empty():
+		box.add_child(_rich("Личный запас · "+", ".join(private_items)))
 	var pl := Label.new()
 	if world.has_station("barracks") and not v.mounted:
 		var mount_tip := Label.new()
@@ -1244,7 +1253,8 @@ func _show_card() -> void:
 				title.text=world.stronghold.NAMES[a.enemy]
 				body.text="Осада · Здоровье %d / %d"%[ceili(a.hp),int(a.maxhp)]
 				return
-			card_box.add_child(_btn("Отправить на охоту", _order.bind("hunt")))
+			if not a.kind in ["fish","dolphin","shark"]:
+				card_box.add_child(_btn("Отправить лучника" if a.kind=="bird" else ("Перехватить" if a.kind=="bandit" else "Отправить на охоту"), _order.bind("hunt")))
 		"building":
 			var b: Dictionary = s.ref
 			var info: Dictionary = G.BUILD[b.type]
@@ -1253,6 +1263,9 @@ func _show_card() -> void:
 			var txt: String = str(info.desc)
 			var fort=world.stronghold
 			var is_gate:bool=fort!=null and b.id==int(fort.data.gate)
+			if b.type=="market": txt+="\nСделок · %d"%int(world.province.data.trades)
+			if b.get("wounds",0)>0 and b.type not in ["wall","tower"]:
+				txt+="\nПовреждения · %d"%ceili(b.wounds)
 			if is_gate: title.text="Главные ворота · Ур. %d"%card_level
 			if fort!=null and b.type in ["wall","tower"]:
 				var full:float=fort.durability(b)
@@ -1350,7 +1363,7 @@ func _order(kind: String) -> void:
 	if kind == "hunt":
 		var a: Animal = s.ref
 		pos = a.pos
-		prefer = "hunter"
+		prefer = "archer" if a.kind=="bird" else ("guard" if a.kind=="bandit" else "hunter")
 		od = {"type": "hunt", "animal": a}
 	else:
 		var o: Dictionary = s.ref
@@ -1362,6 +1375,8 @@ func _order(kind: String) -> void:
 	for v in world.villagers:
 		if v.state == "sleep" or v.hp < 30.0:
 			continue
+		if prefer=="archer" and v.prof!="archer": continue
+		if prefer=="guard" and not G.is_fighter(v.prof): continue
 		var sc: float = v.pos.distance_to(pos) - (500.0 if v.prof == prefer else 0.0)
 		if sc < bs:
 			bs = sc
@@ -1390,14 +1405,19 @@ func _process(delta: float) -> void:
 		_refresh_detail()
 		if card.visible and world.selected.get("kind") == "building":
 			var site: Dictionary = world.selected.ref
-			if (not site.done or float(site.upg)>0) != (crew_label != null):
+			if not world.buildings.has(site.id):
+				world.selected={}
+				card.visible=false
+			elif (not site.done or float(site.upg)>0) != (crew_label != null):
 				_show_card()
 			elif crew_label != null:
 				crew_label.text = world.site_caption(site)
 	if panel_kind == "chat" and chat_ver_shown != world.chat_ver:
 		_refresh_chat()
-	if panel_kind == "hints" and hint_ver_shown != world.hint_ver:
+	if panel_kind == "hints" and hint_ver_shown != world.hint_ver and not p_active:
+		var offset:=pscroll.scroll_vertical
 		_build_hints()
+		pscroll.set_deferred("scroll_vertical",offset)
 	glove_t = maxf(0.0, glove_t - delta)
 	if glove != null:
 		var show_g: bool = world.hint_unread > 0 and glove_t > 0.0 and panel_kind != "hints"
@@ -1439,9 +1459,10 @@ func _process(delta: float) -> void:
 		for i in rain_count:
 			var p: Vector2 = particles[i]
 			p.y += delta * fall * (1.2 if world.weather != "snow" else 0.4)
-			p.x += delta * (0.12 if world.weather != "snow" else sin(p.y * 9.0 + i) * 0.04)
+			p.x += delta * (-0.12 if world.weather != "snow" else sin(p.y * 9.0 + i) * 0.04)
 			if p.y > 1.0:
 				p = Vector2(randf(), -0.05)
+			if p.x<0: p.x+=1
 			if p.x > 1.0:
 				p.x -= 1.0
 			particles[i] = p
@@ -1475,6 +1496,7 @@ func _update_hud() -> void:
 		phase = "Вечер"
 	lbl_time.text = "День %d · %02d:%02d %s · %s · %d°C · %s" % [world.day_num(), int(h), int((h - int(h)) * 60.0), phase,
 		World.SEASON_NAME[world.season()], int(round(world.ambient_temp())), World.WEATHER_NAME[world.weather]]
+	if Engine.max_fps>60: lbl_time.text+=" · %d FPS"%Engine.get_frames_per_second()
 	lbl_pop.text = "Жителей: %d" % world.villagers.size()
 	if world.stronghold!=null:
 		var seconds:=ceili(world.raid_cd)
@@ -1495,11 +1517,29 @@ func _draw_weather() -> void:
 		for i in rain_count:
 			var p: Vector2 = particles[i]
 			var a := Vector2(p.x * s.x, p.y * s.y)
-			fx_ctl.draw_line(a, a + Vector2(-4, 14), Color(0.7, 0.8, 1.0, 0.45), 1.5)
+			var end:=0.18+0.81*fmod(i*0.618,1.0)
+			var phase:=fposmod(p.y-end,1.0)
+			var drop:=Color(0.71,0.86,1.0,0.62)
+			if phase<0.135:
+				var u:=phase/0.135
+				a.y=end*s.y
+				drop.a*=1-u
+				fx_ctl.draw_set_transform(a,0,Vector2(1,0.34))
+				fx_ctl.draw_arc(Vector2.ZERO,1+8*u,0,TAU,10,drop,1.2)
+				fx_ctl.draw_set_transform(Vector2.ZERO)
+				for sign_x in [-1,1]:
+					fx_ctl.draw_circle(a+Vector2(sign_x*6*u,-16*u*(1-u)),1.2,drop)
+			elif p.y<end:
+				fx_ctl.draw_line(a+Vector2(3,-11),a,drop,1.1)
+				fx_ctl.draw_circle(a,1.5,drop)
 	elif world.weather == "snow":
 		for i in rain_count:
 			var p: Vector2 = particles[i]
-			fx_ctl.draw_rect(Rect2(p.x * s.x, p.y * s.y, 3, 3), Color(1, 1, 1, 0.8))
+			var center:=p*s
+			var arm:=Vector2.from_angle(i+world.anim_t*0.56)*(2.8+i%4)
+			for k in 3:
+				fx_ctl.draw_line(center-arm,center+arm,Color(0.92,0.97,1,0.86),1.25,true)
+				arm=arm.rotated(PI/3)
 	if flash > 0.0:
 		fx_ctl.draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 1, flash * 0.5))
 

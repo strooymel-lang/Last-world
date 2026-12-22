@@ -3,7 +3,7 @@ extends RefCounted
 # Житель посёлка: потребности, профессия и собственный ИИ (конечный автомат).
 
 const SPEED := 54.0
-const WANT_TOOLS := {"miner": ["axe", "pickaxe"], "hunter": ["spear"], "guard": ["spear"]}
+const WANT_TOOLS := {"swordsman":["sword"],"spearman":["spear"],"miner": ["axe", "pickaxe"], "hunter": ["spear"], "guard": ["spear"]}
 
 var id := 0
 var vname := ""
@@ -45,6 +45,8 @@ var goal := ""
 var gdata := {}
 var carry := {}
 var tools := {}
+var pocket:Dictionary={}
+var trade_after:=0.0
 var home := 0
 var inside := false
 var order := {}
@@ -145,7 +147,7 @@ func _swim_tick(dt: float) -> void:
 		swim = maxf(0.0, swim - 0.8 * dt)
 	else:
 		swim = minf(100.0, swim + 12.0 * dt)
-	if wet and swim < 35.0 and goal != "shore" and state != "sleep":
+	if wet and swim < 55.0 and goal != "shore" and state != "sleep":
 		var land = w.nearest_land_px(pos)
 		if land != null:
 			var sp = w.path_any(pos, w.land_cells_near(pos, 10, 8))
@@ -221,7 +223,10 @@ func tick(dt: float) -> void:
 	_swim_tick(dt)
 	if goal == "raid" and not w.raid_on:
 		interrupt()
-	if w.raid_on and state != "hunt" and hp > 0.0:
+	if w.raid_on and not G.is_fighter(prof) and hp>0 and goal not in ["shore","raid"] and state!="sleep":
+		interrupt()
+		_raid_think()
+	if w.raid_on and G.is_fighter(prof) and goal!="shore" and state != "hunt" and hp > 0.0:
 		raid_chk -= dt
 		if raid_chk <= 0.0:
 			raid_chk = 0.5
@@ -280,8 +285,12 @@ func _needs(dt: float) -> void:
 		hp -= dmg * dt * 0.5
 	elif hunger > 50.0 and thirst > 50.0 and warmth > 40.0:
 		hp = minf(hp_limit(), hp + dt * (0.9 if sl else 0.3))
-	if hp < 80.0 and hp > 0.0 and w.get_stock("medicine") > 0:
-		w.take_stock("medicine", 1)
+	if hunger<60 and pocket.get("bread",0)>0:
+		pocket.bread-=1
+		hunger=minf(100,hunger+38)
+	if hp < 80.0 and hp > 0.0 and (pocket.get("medicine",0)>0 or w.get_stock("medicine")>0):
+		if pocket.get("medicine",0)>0: pocket.medicine-=1
+		else: w.take_stock("medicine", 1)
 		hp = minf(hp_limit(), hp + 60.0)
 		bubble("Принял лекарство")
 
@@ -302,6 +311,7 @@ func _move(dt: float) -> bool:
 		sp *= 1.25
 	if w.in_deep_px(pos):
 		sp *= 0.85 if state == "hunt" else 0.5
+	sp*=w.province.climb(pos,tgt)
 	var stp := sp * dt * (1.38 if mounted else 1.0)
 	var before := pos
 	if (path_i < path.size() - 1 or goal=="gather") and not w.walkable_px(tgt):
@@ -422,9 +432,9 @@ func _raid_threat():
 
 func _raid_think() -> bool:
 	var thr = _raid_threat()
-	if thr == null:
+	if thr == null and G.is_fighter(prof):
 		return false
-	if (G.is_fighter(prof) and hp > 60 or _can_defend(thr)) and _start_hunt(thr):
+	if G.is_fighter(prof) and hp > 60 and _start_hunt(thr):
 		set_emote("angry", 2.0)
 		if G.is_fighter(prof):
 			bubble(["За дом!", "Не отдадим!", "Держимся вместе!", "Бей их!"][randi() % 4], 2.0, false)
@@ -434,15 +444,17 @@ func _raid_think() -> bool:
 	if tb == null:
 		tb = w.nearest_building_of(pos, ["house", "townhall", "barracks", "tower", "storage", "campfire"])
 	if tb == null:
-		return false
+		_take_cover()
+		return true
 	if cell() in w.access_cells(tb):
 		_take_cover()
 		return true
 	var p = _visit(tb)
 	if p == null:
-		return false
+		_take_cover()
+		return true
 	act = "Бежит к дому"
-	if w.time_s >= raid_call_after and randf() < 0.3:
+	if thr!=null and w.time_s >= raid_call_after and randf() < 0.3:
 		bubble("К домам!", 1.8, false)
 		raid_call_after = w.time_s + 20.0
 	return _go(p, "raid", {})
@@ -455,11 +467,18 @@ func _take_cover() -> void:
 
 
 func think() -> void:
+	if w.raid_on and not G.is_fighter(prof) and _raid_think(): return
 	if thirst < 18.0 and _seek_water():
 		return
 	post=0
 	if hunger < 18.0 and _seek_food():
 		return
+	if not w.raid_on and G.is_fighter(prof) and order.is_empty():
+		var thief=w.province.threat(pos)
+		if thief!=null and _start_hunt(thief): return
+		if prof=="archer" and w.nearest_hostile(pos,300)==null:
+			for bird in w.animals:
+				if bird.kind=="bird" and bird.alive and bird.pos.distance_to(pos)<180 and _start_hunt(bird): return
 	if w.stronghold!=null and G.is_warrior(prof) and order.is_empty() and order_q.is_empty() and thirst>16 and energy>12 and (w.raid_on or not _can_tame()):
 		var intruder=w.nearest_raider(pos)
 		if intruder==null or not w.stronghold.inside(w.cell_of(intruder.pos)):
@@ -507,6 +526,7 @@ func think() -> void:
 		return
 	if not G.is_fighter(prof) and _job_fire():
 		return
+	if w.province.shop(self): return
 	if _do_job():
 		return
 	if carry_total() > 0 and _deliver():
@@ -814,6 +834,7 @@ func _job_fire() -> bool:
 
 
 func _job_miner() -> bool:
+	if w.province.needs_ore() and w.rng.randf()<0.52 and _job_gather(w.rank_needs(["copper","gold","emerald"])): return true
 	var ranked: Array = w.rank_needs(["wood", "stone", "iron", "coal"])
 	for res in ranked:
 		if res != "wood":
@@ -864,6 +885,9 @@ func _job_explore() -> bool:
 # ------------------------------------------------------------------ прибытие
 func _arrive() -> void:
 	match goal:
+		"trade":
+			w.province.exchange(self)
+			_idle(0.5)
 		"post": _idle(0.01)
 		"tame":
 			if _can_tame() and pos.distance_to(w.horse_pos) < 24:
@@ -965,7 +989,7 @@ func _begin_gather() -> void:
 	var dur: float = float(info.time) / (1.0 + sk(prof) * 0.05)
 	if info.res == "wood" and tools.has("axe"):
 		dur *= 0.6
-	if (info.res == "stone" or info.res == "iron" or info.res == "coal" or info.res == "crystal") and tools.has("pickaxe"):
+	if (info.res == "stone" or info.res == "iron" or info.res == "coal" or info.res == "crystal" or info.res in w.province.MONEY) and tools.has("pickaxe"):
 		dur *= 0.6
 	_face(c)
 	var dx: float = w.center_of(c).x-pos.x
@@ -1112,7 +1136,7 @@ func _finish_gather() -> void:
 	var y: int = int(info.yield)
 	if res == "wood" and tools.has("axe"):
 		y += 1
-	if (res == "stone" or res == "iron" or res == "coal" or res == "crystal") and tools.has("pickaxe"):
+	if (res == "stone" or res == "iron" or res == "coal" or res == "crystal" or res in w.province.MONEY) and tools.has("pickaxe"):
 		y += 1
 	if randf() < sk(prof) * 0.03:
 		y += 1
@@ -1147,6 +1171,9 @@ func _end_farm() -> void:
 func _do_deliver() -> void:
 	for res in carry.keys():
 		var n: int = int(carry[res])
+		if res in w.province.MONEY and n>0:
+			pocket[res]=int(pocket.get(res,0))+1
+			n-=1
 		var added: int = w.add_stock(str(res), n)
 		if added < n:
 			w.warn("Склад переполнен: нужен ещё склад!")
@@ -1188,6 +1215,7 @@ func _sleep(dt: float) -> void:
 
 # ------------------------------------------------------------------ охота и бой
 func _can_hunt(a) -> bool:
+	if a!=null and (a.kind in ["fish","shark","dolphin"] or (a.kind=="bird" and prof!="archer")): return false
 	if a == null or not a.alive or not w.settlement_area_contains(w.cell_of(a.pos)):
 		return false
 	if hunger < 18.0 or thirst < 18.0 or hp < 50.0:
@@ -1332,10 +1360,10 @@ func _hunt(dt: float) -> void:
 			aim=pos.direction_to(a.pos)
 			atk_cd = 0.9
 			var base_dmg := 6.0 if prof == "hunter" else 3.5
-			var dmg := base_dmg + (4.0 if tools.has("spear") else (1.5 if tools.has("axe") else 0.0)) + sk(prof) * 0.25
+			var dmg := base_dmg + (5.0 if tools.has("sword") else 0.0) + (4.0 if tools.has("spear") else (1.5 if tools.has("axe") else 0.0)) + sk(prof) * 0.25
 			if G.is_warrior(prof):
 				atk_cd = float(G.WARRIOR[prof].cd)
-				dmg = float(G.WARRIOR[prof].dmg) + sk(prof) * 0.4 + (6.0 if mounted else 0.0)
+				dmg = float(G.WARRIOR[prof].dmg) + (3 if tools.has("sword") else (2 if tools.has("spear") else 0)) + sk(prof) * 0.4 + (6.0 if mounted else 0.0)
 			if prof == "archer":
 				w.fire_arrow(self, a, dmg)
 			else:
@@ -1364,7 +1392,7 @@ func sprite_cell() -> Vector2i:
 
 func to_dict() -> Dictionary:
 	return {"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
-		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools, "home": home, "fem": female, "vo": voice, "vp": vpitch}
+		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools,"pocket":pocket.duplicate(), "home": home, "fem": female, "vo": voice, "vp": vpitch}
 
 
 static func from_dict(d: Dictionary, world) -> Villager:
@@ -1391,6 +1419,7 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	for k in d.carry:
 		v.carry[k] = int(d.carry[k])
 	v.tools = d.tools
+	v.pocket=d.get("pocket",{}).duplicate()
 	v.home = int(d.home)
 	v.female = bool(d.get("fem", G.NAMES_F.has(v.vname)))
 	v.voice = int(d.get("vo", 1))
