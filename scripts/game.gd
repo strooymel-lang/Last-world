@@ -460,6 +460,19 @@ func _build_overlay() -> void:
 
 
 # =================================================================== построение интерфейса
+# Keep each HUD line independent of font fallback metrics in Godot 4.3.
+func _hud_line(parent: Container, label: Label, width: float = 0.0) -> void:
+	var row := Control.new()
+	row.custom_minimum_size = Vector2(width, 27)
+	row.clip_contents = true
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	row.add_child(label)
+
+
 func _build_ui() -> void:
 	layer = CanvasLayer.new()
 	layer.layer = 10
@@ -485,8 +498,6 @@ func _build_ui() -> void:
 	# верхняя панель
 	var top := PanelContainer.new()
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	# Godot 4.3 may keep the initial height of controls before fonts are ready.
-	top.minimum_size_changed.connect(func(): top.offset_bottom = top.get_combined_minimum_size().y)
 	root.add_child(top)
 	var hb := HBoxContainer.new()
 	var inset := MarginContainer.new()
@@ -506,10 +517,7 @@ func _build_ui() -> void:
 		var l := Label.new()
 		l.text = "0"
 		l.add_theme_font_size_override("font_size", 17)
-		l.custom_minimum_size.x = 72
-		l.max_lines_visible = 1
-		l.clip_text = true
-		item.add_child(l)
+		_hud_line(item, l, 72)
 		resources.add_child(item)
 		top_labels[k] = l
 	# Only the status column flexes. Long counters cannot push controls off screen.
@@ -523,10 +531,8 @@ func _build_ui() -> void:
 	for label in [lbl_time, lbl_pop]:
 		label.add_theme_font_size_override("font_size", 16)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.max_lines_visible = 1
-		label.clip_text = true
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		status.add_child(label)
+		_hud_line(status, label)
 	btn_chat = _btn("Чат", _show_chat, 84, "BtnChat", "u_chat")
 	btn_chat.custom_minimum_size.y = 34
 	hb.add_child(btn_chat)
