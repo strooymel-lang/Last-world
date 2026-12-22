@@ -9,6 +9,8 @@ var shot := 0
 var origin := Vector2.ZERO
 var scale := 1.0
 var font: Font
+var tiers:=preload("res://scripts/facades.gd").new()
+var nature:=preload("res://scripts/frontier.gd").new()
 var bubble := StyleBoxFlat.new()
 
 
@@ -20,6 +22,16 @@ func _init() -> void:
 
 
 func _sprite(name: String, x: float, y: float, w := 0, h := 0, frame := 0, row := 0, tint := Color.WHITE, flip := false) -> void:
+	if name.begins_with("b_") and G.painted(name.get_slice("_",1)):
+		var kind:=name.get_slice("_",1)
+		var image:=tiers.tex(kind,2 if name.ends_with("_2") else 1)
+		var dims:=image.get_size()*0.5
+		c.draw_texture_rect(image,Rect2(Vector2(x-dims.x*0.5,y-dims.y),dims),false,tint)
+		return
+	if G.ultra!=null and name in ["o_pine","o_oak"]:
+		var tree:=nature.plant(frame+(3 if name=="o_oak" else 0),false)
+		c.draw_texture(tree,Vector2(x-32,y-80),tint)
+		return
 	if G.ultra != null and name.begins_with("b_"):
 		var kind := name.get_slice("_",1)
 		if G.Ultra.ART.has(kind):
@@ -57,7 +69,7 @@ func _light(x: float, y: float, radius: float, tint: Color) -> void:
 
 func _land() -> void:
 	var tone: Color = [Color("ffdfa9"), Color("606ba0"), Color("d29878"), Color("82b5aa")][shot]
-	var grass := G.tex("t_grass")
+	var grass := nature.meadow(false) if G.ultra!=null else G.tex("t_grass")
 	var dirt := G.tex("t_dirt")
 	for j in range(-5, 5):
 		for i in range(-15, 10):
@@ -80,7 +92,10 @@ func _build() -> void:
 	_sprite("b_farm", -100, 85)
 	var p := smoothstep(0.4, 6.6, t)
 	var h := 72.0 * p
-	c.draw_texture_rect_region(G.tex("b_storage"), Rect2(-48, 8 - h, 96, h), Rect2(0, 72 - h, 96, h))
+	if G.painted("storage"):
+		tiers.paint(c,"storage",1,Vector2(0,8),false,false,p)
+	else:
+		c.draw_texture_rect_region(G.tex("b_storage"), Rect2(-48, 8 - h, 96, h), Rect2(0, 72 - h, 96, h))
 	if t < 6.7:
 		c.draw_texture_rect(G.tex("b_scaffold"), Rect2(-50, -52, 100, 60), false, Color(1,1,1,1.0 - smoothstep(6.2,6.7,t)))
 		for i in 4:

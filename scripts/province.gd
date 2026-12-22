@@ -8,6 +8,10 @@ const EXTRA=["bird","fish","dolphin","shark","bandit"]
 var w
 var data:Dictionary={}
 var roads:Array=[]
+var plans:={}
+var junctions:={}
+var trail_tiles:={}
+const DIRECTIONS:=[Vector2i.RIGHT,Vector2i(1,1),Vector2i.DOWN,Vector2i(-1,1),Vector2i.LEFT,Vector2i(-1,-1),Vector2i.UP,Vector2i(1,-1)]
 var route_key:=""
 var interval:=0.0
 var skins:Dictionary={}
@@ -25,7 +29,7 @@ func setup(world,saved:Dictionary)->void:
 	bursts.clear()
 	data=saved.duplicate(true)
 	roads.clear()
-	route_key=""
+	route_key="reset"
 	interval=0
 	market=null
 	if not data.has("progress"):
@@ -72,27 +76,66 @@ func routes()->void:
 	var sites:Array=[]
 	var key:=""
 	for b in w.buildings.values():
-		if not b.done or b.type in ["wall","farm"]: continue
+		if b.type=="wall":
+			key+="w%d/%d/%d;"%[b.id,b.x,b.y]
+			continue
+		if b.type=="farm":
+			key+="f%d/%d/%d/%d;"%[b.id,b.x,b.y,b.sx]
+			continue
+		if not b.done:
+			key+="b%d/%d/%d;"%[b.id,b.x,b.y]
+			continue
 		sites.append(b)
 		key+="%s/%s/%s/%s;"%[b.id,b.x,b.y,b.get("rot",0)]
 	if key==route_key: return
 	roads.clear()
 	route_key=key
-	if sites.size()<2: return
-	var links:={}
-	var connected:Array=[sites.pop_front()]
+	plans.clear()
+	junctions.clear()
+	if sites.size()<2:
+		data.lanes={}
+		data.progress=0
+		return
+	# Use a separate grid so ordinary navigation can still cross fields and swim.
+	# Only rebuild when the settlement layout changes.
+	var bounds:=Rect2i(w.spawn_cell,Vector2i.ONE)
+	for site in sites:
+		bounds=bounds.merge(Rect2i(site.x,site.y,site.sx,site.sy))
+	bounds=bounds.grow(4).intersection(Rect2i(0,0,w.W,w.H))
+	var grid:=AStarGrid2D.new()
+	grid.region=bounds
+	grid.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	grid.update()
+	for y in range(bounds.position.y,bounds.end.y):
+		for x in range(bounds.position.x,bounds.end.x):
+			var coord:=Vector2i(x,y)
+			if not _clear_lane(coord): grid.set_point_solid(coord)
+	var connected:Array[Vector2i]=[]
 	for b in sites:
-		var cells:Array=w.access_cells(b).filter(func(cell):return w.walkable_px(w.center_of(cell)) and not w.in_water_px(w.center_of(cell)))
+		var cells:Array=w.access_cells(b).filter(func(cell):return bounds.has_point(cell) and not grid.is_point_solid(cell))
 		if w.entrance(b) in cells: cells.push_front(w.entrance(b))
 		if cells.is_empty(): continue
 		var c:Vector2i=cells[0]
-		var nearest=connected[0]
+		if connected.is_empty():
+			connected.append(c)
+			continue
+		# Join each door to the existing network, including alternative doors
+		# when a wall or tree blocks the normal entrance.
+		var nearest:Vector2i=connected[0]
 		for other in connected:
-			if c.distance_squared_to(Vector2i(other.x,other.y))<c.distance_squared_to(Vector2i(nearest.x,nearest.y)): nearest=other
-		var goal:Vector2i=w.entrance(nearest)
-		var path=w.path_any(w.center_of(c),[goal]) if w.in_map(goal) and not w.in_water_px(w.center_of(goal)) else null
-		if path==null: path=w.path_any(w.center_of(c),w.access_cells(nearest))
-		if path==null: continue
+			if c.distance_squared_to(other)<c.distance_squared_to(nearest): nearest=other
+		var steps:=grid.get_id_path(c,nearest)
+		if steps.is_empty():
+			for alternate in cells:
+				steps=grid.get_id_path(alternate,nearest)
+				if not steps.is_empty():
+					c=alternate
+					break
+		if steps.is_empty(): continue
+		var path:=PackedVector2Array()
+		for step in steps:
+			path.append(w.center_of(step))
+			if not connected.has(step): connected.append(step)
 		var a:Vector2=w.center_of(c)
 		for point in path:
 			if not w.in_water_px(point) and not w.in_water_px(a) and a.distance_to(point)>1:
@@ -100,51 +143,125 @@ func routes()->void:
 				var dst:Vector2i=w.cell_of(point)
 				var pair:=Vector2i(src.y*w.W+src.x,dst.y*w.W+dst.x)
 				if pair.x>pair.y: pair=Vector2i(pair.y,pair.x)
-				if not links.has(pair):
-					links[pair]=true
-					var start:=a+_bend(src)
-					var vector:Vector2=point+_bend(dst)-start
-					roads.append([start,point,vector.angle(),vector.length(),(pair.x+pair.y*7)%6])
+				var id:="%d-%d"%[pair.x,pair.y]
+				if not plans.has(id):
+					plans[id]=[src,dst]
+					roads.append(id)
 			a=point
-		connected.append(b)
+	# Legacy saves counted completed segments. Convert the prefix once.
+	var old:Dictionary=data.get("lanes",{})
+	var migrate:=not data.has("lanes")
+	var count:=int(data.progress)
+	data.lanes={}
+	data.progress=0
+	for i in roads.size():
+		var id:String=roads[i]
+		if old.has(id) or (migrate and i<count): _complete(id)
 
-# Adjacent pieces share their offset so a winding lane never opens a seam.
-func _bend(c:Vector2i)->Vector2:
-	return Vector2(sin(c.x*1.41+c.y),cos(c.y*1.52-c.x))*2.6
+func _complete(id:String)->void:
+	var edge:Array=plans[id]
+	data.lanes[id]=true
+	data.progress=data.lanes.size()
+	for i in 2:
+		var cell:Vector2i=edge[i]
+		var bit:=DIRECTIONS.find(edge[1-i]-cell)
+		junctions[cell]=int(junctions.get(cell,0)) | (1<<bit)
 
-var trail:Texture2D
-func _trail_atlas()->Texture2D:
-	var image:=Image.create(52,108,false,Image.FORMAT_RGBA8)
+func _clear_lane(cell:Vector2i)->bool:
+	var p:Vector2=w.center_of(cell)
+	return w.walkable_px(p) and not w.in_water_px(p) and w.bgrid[cell.y*w.W+cell.x]==0 and w.settlement_area_contains(cell)
+
+func offer_lane(v)->bool:
+	if v.prof!="farmer" or w.raid_on or data.lanes.size()>=roads.size(): return false
+	var busy:={}
+	for other in w.villagers:
+		if other.alive and other.goal=="lane": busy[other.gdata.lane]=true
+	var best:=""
+	var distance:=INF
+	var start:=Vector2i.ZERO
+	for id in roads:
+		if data.lanes.has(id) or busy.has(id): continue
+		var edge:Array=plans[id]
+		if not _clear_lane(edge[0]) or not _clear_lane(edge[1]): continue
+		for cell in edge:
+			var d:float=v.pos.distance_squared_to(w.center_of(cell))
+			if d<distance:
+				distance=d
+				start=cell
+				best=id
+	if best=="": return false
+	var route=w.path_any(v.pos,[start])
+	if route==null: return false
+	if not v._go(route,"lane",{"lane":best,"start":start}): return false
+	v.act="Идёт прокладывать тропу"
+	return true
+
+func lane_valid(v)->bool:
+	if v.prof!="farmer" or v.goal!="lane" or w.raid_on: return false
+	var id:String=v.gdata.lane
+	if not plans.has(id) or data.lanes.has(id): return false
+	var edge:Array=plans[id]
+	return _clear_lane(edge[0]) and _clear_lane(edge[1])
+
+func lane_end(v)->Vector2i:
+	var edge:Array=plans[v.gdata.lane]
+	return edge[1] if edge[0]==v.gdata.start else edge[0]
+
+func finish_lane(v)->void:
+	if not lane_valid(v) or v.pos.distance_to(w.center_of(lane_end(v)))>4: return
+	_complete(v.gdata.lane)
+	v.add_skill("farmer",0.035)
+
+# Each junction shares its boundary points with adjacent cells. Bend through
+# corners and bake soft dirt, gravel and scattered moss only once per shape.
+func _trail_tile(mask:int,variant:int)->Texture2D:
+	var key:=mask*3+variant
+	if trail_tiles.has(key): return trail_tiles[key]
+	var ends:=PackedVector2Array()
+	for i in 8:
+		if mask & (1<<i): ends.append(Vector2(DIRECTIONS[i])*16.0)
+	var center:=Vector2(variant-1,sin(key)*2.0)
+	var lines:=[]
+	if ends.size()==2:
+		var prev:=ends[0]
+		for j in range(1,7):
+			var point:=ends[0].bezier_interpolate(center,center,ends[1],j/6.0)
+			lines.append([prev,point])
+			prev=point
+	else:
+		for point in ends: lines.append([center,point])
+	var image:=Image.create(48,48,false,Image.FORMAT_RGBA8)
 	var gen:=RandomNumberGenerator.new()
-	gen.seed=673
-	for tile in 6:
-		for x in 52:
-			var t:=clampf((x-9.0)/34.0,0,1)
-			var center:=8.5+sin(t*PI)*sin(tile*2.3+t*2.0)*1.9
-			for y in 18:
-				var r:=Vector2(maxf(0,absf(x-25.5)-16.5),y-center).length()
-				var grit:=gen.randf()
-				var fade:=1.0-smoothstep(2.4,6.2,r+grit*1.8)
-				if fade<=0: continue
-				var color:=Color("6e4c34").lerp(Color("c9a675"),0.23+grit*0.41)
-				if r>3.3: color=color.darkened(0.19)
-				if grit<0.045: color=Color("c6b18e")
-				color.a=fade
-				image.set_pixel(x,y+18*tile,color)
-	return ImageTexture.create_from_image(image)
+	gen.seed=key*513
+	for y in 48:
+		for x in 48:
+			var p:=Vector2(x-23.5,y-23.5)
+			var d:=INF
+			for line in lines:
+				d=minf(d,p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,line[0],line[1])))
+			if d>64: continue
+			var grit:=gen.randf()
+			var r:=sqrt(d)+0.65*sin(x*0.49+y*0.27)+grit*1.7
+			var alpha:=1.0-smoothstep(2.7,7.6,r)
+			var soil:=Color("c99659").lerp(Color("f2d099"),0.22+grit*0.55)
+			soil=soil.lerp(Color("989451"),smoothstep(3.3,7.0,r)*0.68)
+			if grit<0.046:
+				soil=Color("fff0c3") if grit<0.021 else Color("987954")
+			soil.a=alpha
+			image.set_pixel(x,y,soil)
+	trail_tiles[key]=ImageTexture.create_from_image(image)
+	return trail_tiles[key]
 
 func ground(view:Rect2i)->void:
-	if w==null or roads.is_empty() or data.progress<1: return
-	if trail==null: trail=_trail_atlas()
-	var tone:=Color.WHITE.lerp(Color("bccadb"),w.snow_cover)
-	tone.a=0.9-w.snow_cover*0.56
-	for i in mini(roads.size(),int(data.progress)):
-		var edge:Array=roads[i]
-		var c:Vector2i=w.cell_of(edge[0])
-		if not view.has_point(c) or w.solid[c.y*w.W+c.x]!=0 or not w.walkable_px(edge[1]): continue
-		w.draw_set_transform(edge[0],edge[2])
-		w.draw_texture_rect_region(trail,Rect2(-8,-8,edge[3]+16,16),Rect2(0,18*edge[4],52,18),tone)
-	w.draw_set_transform(Vector2.ZERO)
+	if w==null or junctions.is_empty(): return
+	var tone:=Color.WHITE.lerp(Color("c6daeb"),w.snow_cover)
+	tone.a=0.88-w.snow_cover*0.56
+	for cell in junctions:
+		if not view.has_point(cell): continue
+		var index:int=cell.y*w.W+cell.x
+		if w.revealed[index]==0 or w.solid[index]!=0 or w.bgrid[index]!=0: continue
+		var tile:=_trail_tile(junctions[cell],(cell.x+2*cell.y)%3)
+		w.draw_texture(tile,w.center_of(cell)-Vector2(24,24),tone)
 
 # Separate, cached sprite sheets with the same frame layout and equipment.
 func skin(v,hd:=false)->Texture2D:
@@ -191,8 +308,6 @@ func tick(dt:float)->void:
 	weather_tick(w.real_dt(dt))
 	if not w.raid_on: data.danger-=w.real_dt(dt)
 	interval-=dt
-	if not w.raid_on and data.progress<roads.size() and w.villagers.any(func(v):return v.alive and not v.inside and v.travelling):
-		data.progress=minf(roads.size(),data.progress+dt*0.42)
 	if interval>0: return
 	interval=6
 	routes()

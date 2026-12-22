@@ -1367,7 +1367,7 @@ func _ready() -> void:
 	check("свет затухает в прозрачность",glow.get_pixel(0,0).a==0 and glow.get_pixel(47,47).a>0.95 and glow.get_pixel(0,48).a==0)
 	g.settings.light = 2
 	g.apply_settings()
-	check("без ультра-освещения возвращается старый вид",g.ultra==null)
+	check("качество текстур не зависит от освещения",g.ultra!=null and gs.world.material==null)
 	g.choose_profile(3)
 	await get_tree().process_frame
 	gs.warmup = 0.0

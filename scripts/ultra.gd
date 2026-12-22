@@ -11,11 +11,16 @@ func region(index: int) -> Rect2:
 	return Rect2(192*(index%3)+(192-WIDTH[index])/2,136*(index/3)+135-HEIGHT[index],WIDTH[index],HEIGHT[index])
 
 
-func sprite(canvas: CanvasItem, index: int, feet: Vector2, size: Vector2, flip := false, tint := Color.WHITE) -> void:
+func sprite(canvas: CanvasItem, index: int, feet: Vector2, size: Vector2, flip := false, tint := Color.WHITE, progress:=1.0) -> void:
+	var src:=region(index)
+	var fraction:=clampf(progress,0.02,1.0)
+	src.position.y+=src.size.y*(1.0-fraction)
+	src.size.y*=fraction
+	size.y*=fraction
 	var dest := Rect2((feet-Vector2(size.x/2,size.y)).round(),size)
 	if flip:
 		dest.size.x *= -1
-	canvas.draw_texture_rect_region(village,dest,region(index),tint)
+	canvas.draw_texture_rect_region(village,dest,src,tint)
 
 
 func person(canvas: CanvasItem, job: String, feet: Vector2, action: int, phase: int, left: bool, wet := false, sheet:Texture2D=null) -> void:

@@ -2454,7 +2454,7 @@ func _separate_villagers() -> void:
 			var axis := delta.normalized() if delta.length_squared() > 0.001 else Vector2.RIGHT.rotated(float(v.id + u.id) * 2.4)
 			var push := axis * (12.0 - delta.length()) * 0.5
 			for actor in [v, u]:
-				if actor.on_break() or actor.state == "walk" or (actor.state=="work" and actor.work_kind=="gather"):
+				if actor.on_break() or actor.state == "walk" or (actor.state=="work" and actor.work_kind in ["gather","lane"]):
 					continue
 				var offset := push if actor == v else -push
 				if u.on_break() or v.on_break() or u.state == "walk" or v.state == "walk":
@@ -3450,6 +3450,14 @@ func _draw_villager(v: Villager) -> void:
 				_draw_swimmer(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos, v.dir == 3 and sc.y == 2, tint, float(v.swim), int(v.id), -34.0)
 			else:
 				_spr(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos + Vector2(0, 3), v.dir == 3 and sc.y == 2, tint)
+	if v.state=="work" and v.work_kind=="lane":
+		var phase:=anim_t*8
+		var tip:Vector2=v.pos+Vector2(-7 if v.dir==2 else 7,-3+sin(phase)*3)
+		draw_line(v.pos+Vector2(0,-11),tip,Color("9c6b39"),1.8)
+		draw_line(tip-Vector2(2,0),tip+Vector2(2,0),Color("e6e0bd"),2)
+		for i in 3:
+			var dust:=fmod(anim_t*1.7+i*0.33,1.0)
+			draw_circle(tip+Vector2((i-1)*dust*7,-dust*6),1.4,Color(0.9,0.74,0.45,1-dust))
 	if v.state == "work" and v.work_kind == "farm_plant":
 		var sdir := -1.0 if v.dir == 2 else 1.0
 		for k in 5:
@@ -3678,6 +3686,12 @@ func _long_building(key: String, kind: String, level: int, tex: Texture2D, feet:
 	draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
 
 
+func _art_height(kind:String,level:int,base:int)->int:
+	if G.ultra!=null:
+		if kind=="house": return [49,51,58][level-1]
+		if kind=="campfire": return 39
+	return base
+
 func _draw_building(b: Dictionary) -> void:
 	var info: Dictionary = G.BUILD[b.type]
 	var brot: int = int(b.get("rot", 0))
@@ -3706,9 +3720,9 @@ func _draw_building(b: Dictionary) -> void:
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		if b.type=="market":
+		if b.type=="market" and not G.painted(b.type):
 			province.sprite(14,Vector2(bx,by),Vector2(67,59),bflip)
-		elif b.type in tiers.TYPES and cf_lit:
+		elif G.painted(b.type) and cf_lit:
 			tiers.paint(self,b.type,blv,Vector2(bx,by),bflip,longitudinal)
 			if b.type=="house" and G.settings.motion>1 and camera.zoom.x>=0.85:
 				var dims:Vector2=tiers.size(b.type,blv,longitudinal)
@@ -3721,11 +3735,7 @@ func _draw_building(b: Dictionary) -> void:
 				draw_texture_rect(G.tex("glow"),Rect2(bx-19,by-37,38,38),false,Color(1,0.63,0.16,0.55*night_f))
 		elif G.ultra != null and G.Ultra.ART.has(b.type) and cf_lit:
 			var index: int = blv-1 if b.type=="house" else G.Ultra.ART[b.type]
-			var dims := Vector2(int(b.sx)*T,fh)
-			if b.type=="house":
-				dims.y = [49,51,58][blv-1]
-			elif b.type=="campfire":
-				dims.y = 39
+			var dims := Vector2(int(b.sx)*T,_art_height(b.type,blv,fh))
 			var color := Color.WHITE if blv==1 or b.type=="house" else Color(1.0,1.0,0.93 if blv==2 else 0.83)
 			G.ultra.sprite(self,index,Vector2(bx,by),dims,bflip,color)
 			if b.type=="campfire":
@@ -3775,8 +3785,13 @@ func _draw_building(b: Dictionary) -> void:
 		var shown := maxf(2.0, fh * p)
 		var src := Rect2(0, fh - shown, fw, shown)
 		var bc := Vector2(bx, by).round()
-		if b.type in tiers.TYPES:
+		if G.painted(b.type):
 			tiers.paint(self,b.type,blv,bc,bflip,longitudinal,p,0.95)
+		elif b.type=="market":
+			province.sprite(14,bc,Vector2(67,59),bflip,Color(1,1,1,0.3+0.7*p))
+		elif G.ultra!=null and G.Ultra.ART.has(b.type):
+			var index:int=blv-1 if b.type=="house" else G.Ultra.ART[b.type]
+			G.ultra.sprite(self,index,bc,Vector2(b.sx*T,_art_height(b.type,blv,fh)),bflip,Color(1,1,1,0.95),p)
 		elif longitudinal:
 			_long_building(tex_name,b.type,blv,tex,bc,bflip,p,Color(1,1,1,0.95))
 		else:
@@ -3850,17 +3865,13 @@ func _draw_overlay() -> void:
 		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
 		if t == "farm":
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
-		elif t in tiers.TYPES:
+		elif G.painted(t):
 			tiers.paint(self,t,level,bc,grot>=2,sy>sx,1.0,0.72)
 		elif t=="market":
 			province.sprite(14,bc,Vector2(67,59),grot>=2,Color(1,1,1,0.72))
 		elif G.ultra != null and G.Ultra.ART.has(t):
 			var idx: int = level-1 if t=="house" else G.Ultra.ART[t]
-			var height: int = tex.get_height() + (T if sy>sx else 0)
-			if t=="house":
-				height = [49,51,58][level-1]
-			elif t=="campfire":
-				height = 39
+			var height:=_art_height(t,level,tex.get_height() + (T if sy>sx else 0))
 			G.ultra.sprite(self,idx,bc,Vector2(sx*T,height),grot>=2,Color(1,1,1,0.65))
 		elif sx < sy:
 			_long_building(preview,t,level,tex,bc,grot>=2,1.0,Color(1,1,1,0.65))
@@ -3943,7 +3954,8 @@ func pick(wp: Vector2) -> Dictionary:
 				if hit.type in UPG_TEX and int(hit.lvl) > 1:
 					key += "_%d" % mini(3,int(hit.lvl))
 				var height := G.tex(key).get_height() + (T if hit.sy > hit.sx else 0)
-				if hit.type in tiers.TYPES:
+				height=_art_height(hit.type,mini(3,int(hit.lvl)),height)
+				if G.painted(hit.type):
 					height=tiers.size(hit.type,int(hit.lvl),hit.sy>hit.sx).y
 				if wp.y < (hit.y + hit.sy)*T - height - 2:
 					continue

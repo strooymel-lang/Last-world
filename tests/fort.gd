@@ -185,3 +185,4 @@ static func run(root) -> void:
 	preload("res://tests/expansion.gd").run(root)
 	preload("res://tests/settlement_ui.gd").hazards(root)
 	preload("res://tests/winter.gd").run(root)
+	preload("res://tests/paths.gd").run(root)

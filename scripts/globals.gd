@@ -247,7 +247,15 @@ func sfx(name: String, vol: float = 1.0, pitch: float = 0.0, ambient: bool = fal
 
 
 signal graphics_changed
-const PRESETS := ["Эконом", "Баланс", "Высокое", "Ультра"]
+const PRESETS := ["Низкая", "Средняя", "Ультра"]
+# Keep existing save values and the four independent motion/light levels.
+const ART_LEVELS := [0,1,3]
+
+func texture_slot() -> int:
+	return 2 if settings.detail==3 else mini(1,int(settings.detail))
+
+func painted(kind:String) -> bool:
+	return texture_slot()==1 and kind in preload("res://scripts/facades.gd").TYPES
 const FPS := [30, 45, 60, 90, 120]
 var _knob: ImageTexture
 var _active_knob: ImageTexture
@@ -259,7 +267,7 @@ var ultra: Ultra
 
 
 func apply_settings() -> void:
-	if settings.quality == 3 and settings.detail == 3 and settings.light == 3:
+	if settings.detail == 3:
 		if ultra == null:
 			ultra = Ultra.new()
 	else:
@@ -272,9 +280,9 @@ func apply_settings() -> void:
 
 
 func choose_profile(index: int) -> void:
-	settings.quality = index
+	settings.quality = 1 if index==2 else index
 	for key in ["detail", "motion", "light"]:
-		settings[key] = index
+		settings[key] = settings.quality if key=="detail" else index
 	settings.frames = 0 if index == 0 else 2
 	apply_settings()
 
@@ -292,6 +300,8 @@ func load_settings() -> void:
 			settings[k] = clampf(float(d.get(k,settings[k])),0,1)
 		for k in ["quality","detail","motion","light"]:
 			settings[k] = clampi(int(d.get(k,legacy)),0,3)
+		if settings.quality==2: settings.quality=1
+		if settings.detail==2: settings.detail=1
 		settings.frames = clampi(int(d.get("frames",0 if legacy == 0 else 2)),0,FPS.size()-1)
 
 
@@ -442,7 +452,7 @@ func _settings_row(box: Control, key: String, caption: String, values: Array, re
 	slider.custom_minimum_size = Vector2(175,42)
 	slider.max_value = 1 if values.is_empty() else values.size()-1
 	slider.step = 0.001 if values.is_empty() else 1.0
-	slider.value = float(settings[key])
+	slider.value = float(texture_slot() if key=="detail" else settings[key])
 	slider.scrollable = false
 	slider.add_theme_icon_override("grabber",_knob)
 	slider.add_theme_icon_override("grabber_highlight",_active_knob)
@@ -464,7 +474,7 @@ func _settings_row(box: Control, key: String, caption: String, values: Array, re
 	var display := func(v: float):
 		readout.text = ("%d%%" % roundi(v*100)) if values.is_empty() else str(values[roundi(v)])
 	var commit := func(v: float):
-		var level := roundi(v)
+		var level:int = ART_LEVELS[roundi(v)] if key=="detail" else roundi(v)
 		if int(settings[key]) != level:
 			settings[key] = level
 			reset.call()
@@ -514,33 +524,33 @@ func build_settings_box(parent: Control) -> void:
 	for key in ["detail","motion","light"]:
 		custom = custom or settings[key] != settings.quality
 	custom = custom or settings.frames != (0 if settings.quality == 0 else 2)
-	for i in 4:
+	for i in PRESETS.size():
 		var button := Button.new()
 		button.text = PRESETS[i]
 		button.toggle_mode = true
 		button.button_group = group
-		button.button_pressed = not custom and i == settings.quality
+		button.button_pressed = not custom and ART_LEVELS[i] == settings.quality
 		button.custom_minimum_size.y = 43
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size",17)
 		button.add_theme_stylebox_override("pressed",_btn_style(Color("704c22"),Color("f9c879")))
 		button.pressed.connect(func():
-			choose_profile(i)
+			choose_profile(ART_LEVELS[i])
 			for r in sliders:
-				r.sync_profile(float(settings[str(r.name)]))
+				r.sync_profile(float(texture_slot() if r.name=="detail" else settings[str(r.name)]))
 			save_settings())
 		profiles.add_child(button)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation",1)
 	visual.add_child(box)
-	sliders.append(_settings_row(box,"detail","Текстуры",["Простые","Обычные","Детальные","Ультра"],clear))
+	sliders.append(_settings_row(box,"detail","Текстуры",["Низкие","Средние","Ультра"],clear))
 	sliders.append(_settings_row(box,"light","Освещение",["Выкл.","Мягкое","Полное","Ультра"],clear))
 	sliders.append(_settings_row(box,"motion","Анимации",["Минимум","Обычные","Плавные","Ультра"],clear))
 	sliders.append(_settings_row(box,"frames","Частота кадров",["30 FPS","45 FPS","60 FPS","90 FPS","120 FPS"],clear))
 	var tip := Label.new()
 	tip.add_theme_color_override("font_color",Color("d8bd8d"))
 	tip.add_theme_font_size_override("font_size",15)
-	tip.text = "При нагреве телефона выберите «Эконом»."
+	tip.text = "При нагреве телефона выберите низкую графику."
 	visual.add_child(tip)
 	_settings_row(audio,"pan","Ход камеры",[],clear)
 	_settings_row(audio,"music","Музыка",[],clear)

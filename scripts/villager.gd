@@ -340,7 +340,7 @@ func _move(dt: float) -> bool:
 		sp *= 0.85 if state == "hunt" else 0.5
 	var stp := sp * dt * (1.38 if mounted else 1.0)
 	var before := pos
-	if (path_i < path.size() - 1 or goal=="gather") and not w.walkable_px(tgt):
+	if (path_i < path.size() - 1 or goal in ["gather","lane"]) and not w.walkable_px(tgt):
 		_blocked()
 		return true
 	if dist <= stp:
@@ -374,6 +374,7 @@ func _stride(delta: Vector2) -> void:
 
 
 func _blocked() -> void:
+	if goal=="farm": _end_farm()
 	stuck_t = 0.0
 	if claim_idx >= 0:
 		w.avoid[claim_idx] = w.time_s + 45.0
@@ -413,6 +414,7 @@ func _idle(t: float) -> void:
 
 
 func interrupt() -> void:
+	if goal=="farm": _end_farm()
 	if goal == "raid":
 		act = "Ожидает"
 	w.release_claim(self)
@@ -726,7 +728,7 @@ func _do_job() -> bool:
 				return _start_hunt(a)
 			return false
 		"farmer":
-			return _job_farm()
+			return _job_farm() or w.province.offer_lane(self)
 		"fisher":
 			var c = w.find_bank(pos)
 			if c == null:
@@ -886,7 +888,9 @@ func _job_farm() -> bool:
 	b.tender = id
 	claim_b = b.id
 	act = "Идёт на ферму"
-	return _go(p, "farm", {"bid": b.id, "act": f.act})
+	if _go(p, "farm", {"bid": b.id, "act": f.act}): return true
+	_end_farm()
+	return false
 
 
 func _job_explore() -> bool:
@@ -911,6 +915,12 @@ func _job_explore() -> bool:
 # ------------------------------------------------------------------ прибытие
 func _arrive() -> void:
 	match goal:
+		"lane":
+			if not w.province.lane_valid(self) or cell()!=gdata.start:
+				_idle(0.3)
+				return
+			_face(w.province.lane_end(self))
+			_begin_work("lane",2.8,"Прокладывает тропу")
 		"trade":
 			w.province.exchange(self)
 			_idle(0.5)
@@ -1028,6 +1038,16 @@ func _begin_gather() -> void:
 
 # ------------------------------------------------------------------ работа
 func _work(dt: float) -> void:
+	if work_kind=="lane":
+		if not w.province.lane_valid(self):
+			_idle(0.2)
+			return
+		var start:Vector2=w.center_of(gdata.start)
+		var end:Vector2=w.center_of(w.province.lane_end(self))
+		if pos.distance_to(start.lerp(end,1.0-timer/work_tot))>5:
+			_idle(0.2)
+			return
+		pos=start.lerp(end,clampf(1.0-(timer-dt)/work_tot,0.0,1.0))
 	if work_kind=="gather" and not _ensure_contact():
 		return
 	frame += w.real_dt(dt) * 6.0
@@ -1085,6 +1105,9 @@ func _gather_is_wood() -> bool:
 
 func _finish_work() -> void:
 	match work_kind:
+		"lane":
+			w.province.finish_lane(self)
+			_idle(0.2)
 		"tame":
 			if _can_tame() and pos.distance_to(w.horse_pos) < 24:
 				mounted = true
@@ -1410,7 +1433,7 @@ func _hunt(dt: float) -> void:
 func sprite_cell() -> Vector2i:
 	var f := int(frame) % 4
 	if state == "work":
-		if work_kind == "build" or work_kind == "upgrade" or work_kind == "gather" or work_kind == "mine" or work_kind.begins_with("farm"):
+		if work_kind == "build" or work_kind == "upgrade" or work_kind == "gather" or work_kind == "mine" or work_kind=="lane" or work_kind.begins_with("farm"):
 			return Vector2i(f, 3)
 		return Vector2i(0, 0)
 	if state == "hunt" and atk_cd > 0.45:
