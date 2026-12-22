@@ -1412,6 +1412,109 @@ def make_glove():
     save(img, "u_glove")
 
 
+# ---------------- конь в стиле жителей: плоские цвета и тёмный контур ----------------
+def draw_horse(pose, f):
+    img = new(36, 30)
+    d = ImageDraw.Draw(img)
+    coat, shade, far, light = C('#e9e4da'), C('#c3bcb4'), C('#a8a19e'), C('#fbf8f1')
+    mane, mane2, hoof, nose, eye = C('#8f98ab'), C('#b6bdcb'), C('#2b2430'), C('#c2a6a2'), C('#1a1418')
+    a_dx, a_up = [2, 0, -2, 0][f], [0, 0, 0, 1][f]
+    b_dx, b_up = [-2, 0, 2, 0][f], [0, 1, 0, 0][f]
+    if pose != "walk":
+        a_dx = a_up = b_dx = b_up = 0
+
+    def leg(x, dx, up, col):
+        fx, fy = x + dx, 27 - up * 2
+        for y in range(17, fy - 1):  # ровные ноги по строкам: без разрывов над копытом
+            px = x + round(dx * (y - 17) / max(1, fy - 19))
+            d.rectangle([px, y, px + 1, y], fill=col)
+        d.rectangle([fx, fy - 1, fx + 1, fy], fill=hoof)
+
+    bob = 1 if (pose == "walk" and f % 2 == 1) else 0
+    leg(10, b_dx, b_up, far)
+    leg(19, a_dx, a_up, far)
+    d.polygon([(7, 11 + bob), (3, 13), (2, 17), (2, 22), (4, 23), (5, 18), (7, 15)], fill=mane)
+    d.line([(4, 15), (3, 21)], fill=mane2)
+    d.ellipse([5, 10 + bob, 14, 19 + bob], fill=coat)
+    d.ellipse([17, 10 + bob, 25, 20 + bob], fill=coat)
+    d.rectangle([9, 11 + bob, 21, 19 + bob], fill=coat)
+    d.line([(8, 19 + bob), (22, 19 + bob)], fill=shade)
+    d.line([(10, 18 + bob), (17, 18 + bob)], fill=shade)
+    d.line([(8, 11 + bob), (13, 11 + bob)], fill=light)
+    leg(7, a_dx, a_up, coat)
+    leg(22, b_dx, b_up, coat)
+    if pose == "walk" or (pose == "graze" and f == 0):
+        o = bob
+        d.polygon([(18, 12 + o), (24, 4 + o), (29, 5 + o), (25, 14 + o)], fill=coat)
+        d.polygon([(24, 3 + o), (29, 3 + o), (33, 8 + o), (33, 10 + o), (30, 11 + o), (26, 8 + o)], fill=coat)
+        d.line([(18, 11 + o), (24, 3 + o)], fill=mane, width=2)
+        d.line([(19, 11 + o), (23, 6 + o)], fill=mane2)
+        d.rectangle([24, 1 + o, 25, 3 + o], fill=coat)
+        d.rectangle([28, 1 + o, 28, 3 + o], fill=shade)
+        d.rectangle([31, 8 + o, 33, 10 + o], fill=nose)
+        img.putpixel((32, 9 + o), eye)
+        img.putpixel((28, 6 + o), eye)
+    elif pose == "graze" and f == 1:
+        d.polygon([(19, 12), (27, 9), (30, 13), (24, 17)], fill=coat)
+        d.polygon([(27, 8), (31, 9), (34, 14), (33, 16), (30, 16), (27, 12)], fill=coat)
+        d.line([(19, 11), (27, 8)], fill=mane, width=2)
+        d.rectangle([27, 6, 28, 8], fill=coat)
+        d.rectangle([31, 13, 33, 15], fill=nose)
+        img.putpixel((30, 11), eye)
+    else:
+        c = 1 if f == 3 else 0  # жуёт
+        d.polygon([(19, 12), (25, 12), (31, 19), (27, 22)], fill=coat)
+        d.polygon([(27, 18), (31, 18), (34, 23 - c), (34, 25 - c), (31, 26 - c), (28, 23)], fill=coat)
+        d.line([(19, 12), (25, 12), (31, 19)], fill=mane, width=2)
+        d.rectangle([27, 15, 28, 18], fill=coat)
+        d.rectangle([32, 23 - c, 34, 25 - c], fill=nose)
+        img.putpixel((30, 21), eye)
+    return outline(img)
+
+
+def make_horse():
+    sheet = new(36 * 4, 30 * 2)
+    for f in range(4):
+        sheet.paste(draw_horse("walk", f), (f * 36, 0))
+        sheet.paste(draw_horse("graze", f), (f * 36, 30))
+    save(sheet, "a_horse")
+
+
+# ---------------- снег на старых деревьях и кустах: отдельный слой поверх спрайта ----------------
+def snow_layer(name, frame_w, flecks):
+    src = np.array(Image.open(os.path.join(OUT, name + ".png")).convert("RGBA"))
+    h, w = src.shape[:2]
+    out = np.zeros_like(src)
+    rng = np.random.default_rng(sum(map(ord, name)))
+    ink = np.array(OUTLINE[:3])
+    body = (src[..., 3] >= 200) & (np.abs(src[..., :3].astype(int) - ink).sum(axis=2) > 6)
+    white, blue = np.array(C('#eef5fb')), np.array(C('#b9cde0'))
+    for x in range(w):
+        for y in range(1, h - 1):
+            if body[y, x] and not body[y - 1, x]:
+                out[y, x] = white
+                if body[y + 1, x] and rng.random() < 0.55:
+                    out[y + 1, x] = white if rng.random() < 0.4 else blue
+    for fx in range(0, w, frame_w):
+        rows = np.where(body[:, fx:fx + frame_w].any(axis=1))[0]
+        if len(rows) == 0:
+            continue
+        top, span = rows[0], rows[-1] - rows[0] + 1
+        for y in range(top, int(top + span * 0.68)):
+            for x in range(fx, fx + frame_w - 1):
+                if body[y, x] and body[y, x + 1] and rng.random() < flecks * (1.0 - (y - top) / span):
+                    out[y, x] = white
+                    out[y, x + 1] = blue
+    save(Image.fromarray(out), name + "_snow")
+
+
+def make_snow_layers():
+    snow_layer("o_pine", 40, 0.11)
+    snow_layer("o_oak", 48, 0.13)
+    snow_layer("o_dead", 40, 0.0)
+    snow_layer("o_bush", 32, 0.14)
+
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:
@@ -1419,5 +1522,5 @@ if __name__ == "__main__":
             globals()[fn]()
         raise SystemExit
     make_terrain(); make_trees(); make_rocks(); make_plants(); make_ruins()
-    make_buildings(); make_upgrades(); make_chars(); make_animals(); make_winter(); make_icons(); make_misc(); make_glove()
+    make_buildings(); make_upgrades(); make_chars(); make_animals(); make_winter(); make_icons(); make_misc(); make_glove(); make_horse(); make_snow_layers()
     print("assets:", len(os.listdir(OUT)))

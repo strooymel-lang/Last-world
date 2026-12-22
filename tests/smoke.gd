@@ -515,33 +515,108 @@ func check_arrows() -> void:
 	w.queue_free()
 
 
+# Голова коня не должна отрываться: в каждом кадре спрайта всё нарисованное - один кусок.
+func _horse_frame_whole(img: Image, fx: int, fy: int) -> bool:
+	var left := {}
+	for y in 30:
+		for x in 36:
+			if img.get_pixel(fx + x, fy + y).a > 0.5:
+				left[Vector2i(x, y)] = true
+	if left.size() < 150:
+		return false
+	var queue: Array = [left.keys()[0]]
+	left.erase(queue[0])
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_back()
+		for dy in [-1, 0, 1]:
+			for dx in [-1, 0, 1]:
+				var n := c + Vector2i(dx, dy)
+				if left.has(n):
+					left.erase(n)
+					queue.append(n)
+	return left.is_empty()
+
+
+func _has_pixels(tex: Texture2D) -> bool:
+	var img := tex.get_image()
+	if img.is_compressed():
+		img.decompress()
+	return not img.get_used_rect().size == Vector2i.ZERO
+
+
 func check_horse_and_trees() -> void:
-	print("PHASE конь и деревья по настройкам")
+	print("PHASE конь, снег и деревья по настройкам")
 	var g = get_node("/root/G")
 	var w := World.new()
 	add_child(w)
 	w.new_world(4242)
-	var ok := true
-	var pivot := Vector2(8,-17)
-	var p := Vector2(500,300)
-	for side in [-1.0,1.0]:
-		for graze in [0.0,0.45,0.88]:
-			var xf: Transform2D = w.art.neck_xform(p,side,0.0,graze)
-			var base_pt: Vector2 = xf*pivot
-			var head: Vector2 = xf*Vector2(16,-29)
-			ok = ok and base_pt.distance_to(p+Vector2(pivot.x*side,pivot.y)) < 0.01
-			ok = ok and absf(head.distance_to(base_pt)-Vector2(8,-12).length()) < 0.01 and (head.x-p.x)*side > 0.0
-	check("конь: шея крепится к телу в обе стороны и при пастьбе", ok)
+
+	var sheet: Image = g.tex("a_horse").get_image()
+	if sheet.is_compressed():
+		sheet.decompress()
+	check("конь: лист 4x2 кадра 36x30", sheet.get_size() == Vector2i(144, 60))
+	var whole := true
+	for row in 2:
+		for col in 4:
+			whole = whole and _horse_frame_whole(sheet, col * 36, row * 30)
+	check("конь: голова и ноги не отрываются ни в одном кадре", whole)
+	check("конь: кадры шага, стойки и пастьбы", w.art.horse_cell(0.1, 0.0) == Vector2i(0, 0) and w.art.horse_cell(PI + 0.1, 0.0) == Vector2i(2, 0) and w.art.horse_cell(0.0, 0.0) == Vector2i(0, 1) and w.art.horse_cell(0.0, 0.3) == Vector2i(1, 1) and w.art.horse_cell(0.0, 3.0).x >= 2)
+	var snow_ok := true
+	for n in ["o_pine_snow", "o_oak_snow", "o_dead_snow", "o_bush_snow"]:
+		snow_ok = snow_ok and _has_pixels(g.tex(n))
+	check("снег: слои для старых деревьев и куста не пустые", snow_ok)
+
 	var saved: Dictionary = g.settings.duplicate()
+	var bush := {"t": "bush", "amt": 3, "v": 0, "x": 1, "y": 1}
+	var picked := {"t": "bush", "amt": 0, "v": 0, "x": 1, "y": 1}
+	var tree := {"t": "tree", "amt": 3, "v": 4, "x": 1, "y": 1}
 	g.choose_profile(1)
 	var low: Array = w._tree_tex(0)
 	var low_oak: Array = w._tree_tex(4)
+	var low_bush: Dictionary = w._obj_art(bush)
+	var low_picked: Dictionary = w._obj_art(picked)
+	var low_tree: Dictionary = w._obj_art(tree)
+	var low_grass: Texture2D = w.tile_tex[g.T_GRASS]
+	var low_rider: Array = w._rider_art(w.villagers[0])
 	g.choose_profile(3)
 	var high: Array = w._tree_tex(0)
+	var high_bush: Dictionary = w._obj_art(bush)
+	var high_tree: Dictionary = w._obj_art(tree)
+	var high_grass: Texture2D = w.tile_tex[g.T_GRASS]
+	var high_rider: Array = w._rider_art(w.villagers[0])
 	g.settings = saved
 	g.apply_settings()
 	check("деревья: ниже Ультра старые (сосна и дуб)", int(low[1]) == 40 and int(low_oak[1]) == 48 and int(low_oak[3]) == 1)
 	check("деревья: на Ультра новые", int(high[1]) == 64 and int(high[2]) == 80)
+	check("кусты: ниже Ультра из первой версии, обобранный - второй кадр", low_bush.tex == g.tex("o_bush") and int(low_bush.fr) == 0 and int(low_picked.fr) == 1 and high_bush.tex != g.tex("o_bush"))
+	check("трава: ниже Ультра старые тайлы, на Ультра новые", low_grass == g.tex("t_grass") and high_grass != g.tex("t_grass"))
+	check("снег: есть слой у дерева и куста на обоих уровнях", low_tree.snow == g.tex("o_oak_snow") and low_bush.snow == g.tex("o_bush_snow") and high_tree.snow != high_tree.tex and high_bush.snow != null)
+	var low_seat: Rect2 = low_rider[2]
+	var high_seat: Rect2 = high_rider[2]
+	check("всадник: верх жителя, ниже Ультра повёрнут к голове коня", low_rider[0] != high_rider[0] and low_seat.size.x < 0 and high_seat.size.x > 0)
+
+	w.snow_cover = 0.0
+	var bare: float = w._snow_alpha()
+	w.snow_cover = 0.38
+	var half: float = w._snow_alpha()
+	w.snow_cover = 1.0
+	check("снег на растениях нарастает вместе со снегом на земле", bare == 0.0 and absf(half - 0.5) < 0.01 and w._snow_alpha() == 1.0)
+
+	# прогоняем сами функции рисования: все кадры коня со всадником и без, растения под снегом
+	var cv := Node2D.new()
+	add_child(cv)
+	var drawn := [false]
+	cv.draw.connect(func():
+		var rider: Array = w._rider_art(w.villagers[0])
+		for side in [-1.0, 1.0]:
+			w.art.horse(cv, Vector2(40, 40), side, 0.0, false, 0.0, 3.0)
+			w.art.horse(cv, Vector2(40, 40), side, 2.0, true, 0.5, 0.0, rider[0], rider[1], rider[2], rider[3])
+		drawn[0] = true)
+	cv.queue_redraw()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("конь и всадник рисуются без ошибок", drawn[0])
+	cv.queue_free()
 	w.queue_free()
 
 
@@ -1320,6 +1395,6 @@ func _ready() -> void:
 	check_raid_progress()
 	check_frontier()
 	check_fieldwork()
-	check_horse_and_trees()
+	await check_horse_and_trees()
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

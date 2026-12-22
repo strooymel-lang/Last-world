@@ -156,80 +156,46 @@ func plant(index: int, snowy: bool) -> Texture2D:
 	textures[key] = ImageTexture.create_from_image(region)
 	return textures[key]
 
-func neck_xform(p: Vector2,side: float,bob: float,graze: float) -> Transform2D:
-	# сначала поворот шеи вокруг её основания, потом отражение коня: иначе голова отрывается, когда он смотрит влево
-	var pivot := Vector2(8,-17)
-	var base := Transform2D(Vector2(side,0),Vector2(0,1),p-Vector2(0,bob))
-	return base*Transform2D(0.0,pivot)*Transform2D(graze,Vector2.ZERO)*Transform2D(0.0,-pivot)
+# Конь - пиксель-арт в одном стиле с жителями (assets/a_horse.png: кадр 36x30, смотрит вправо).
+# Ряд 0 - шаг (4 кадра). Ряд 1 - стоит, опускает голову, щиплет траву (2 кадра).
+func horse_cell(phase: float,rest: float) -> Vector2i:
+	if phase != 0.0:
+		return Vector2i(int(fposmod(phase,TAU)/TAU*4.0)%4,0)
+	var graze := smoothstep(0.0,0.7,rest)
+	if graze < 0.25:
+		return Vector2i(0,1)
+	if graze < 0.75:
+		return Vector2i(1,1)
+	return Vector2i(2+int(rest*2.5)%2,1)
 
-func horse(c: CanvasItem,p: Vector2,side: float,phase: float,rider: bool,attack: float,rest: float = 0.0) -> void:
-	c.draw_set_transform(p,0,Vector2(side,1))
-	var bob := absf(sin(phase))*1.6
-	var graze := smoothstep(0.0,0.7,rest)*0.88
-	var coat := Color("f5f3eb")
-	var shade := Color("9faec1")
-	var ink := Color("312942")
-	var violet := Color("502782")
-	var gold := Color("ebb865")
-	for i in 4:
-		var front := i%2==1
-		var angle := phase + (PI if i>=2 else 0.0) + (PI*0.52 if front else 0.0)
-		var x := (10 if front else -10) + (1 if i>=2 else -1)
-		var hip := Vector2(x,-14-bob)
-		var foot := Vector2(x+cos(angle)*5,-1-maxf(0,sin(angle))*5) if phase!=0 else Vector2(x+(2 if i>=2 else -2),-1)
-		var knee := hip.lerp(foot,0.53)+Vector2((2 if front else -2),0)
-		var color := coat if i>=2 else shade
-		c.draw_line(hip,knee,color,4)
-		c.draw_line(knee,foot,color,2.5)
-		c.draw_rect(Rect2(foot-Vector2(1.5,1),Vector2(4,2.5)),ink)
-	c.draw_set_transform(p-Vector2(0,bob),0,Vector2(side,1))
-	c.draw_polyline(PackedVector2Array([Vector2(-10,-19),Vector2(-18,-17),Vector2(-20,-9),Vector2(-23,-6+sin(phase+rest*3)*2)]),shade,4)
-	c.draw_circle(Vector2(-9,-17),7,coat)
-	c.draw_circle(Vector2(9,-17),7,coat)
-	c.draw_rect(Rect2(-10,-23,20,12),coat)
-	c.draw_line(Vector2(-8,-12),Vector2(7,-12),shade,2)
-	c.draw_line(Vector2(-12,-20),Vector2(-8,-22),Color.WHITE,2)
-	c.draw_line(Vector2(11,-21),Vector2(13,-16),Color.WHITE,2)
-	c.draw_line(Vector2(-16,-17),Vector2(-19,-13),Color("e3e5ec"),2)
-	c.draw_set_transform_matrix(neck_xform(p,side,bob,graze))
-	c.draw_line(Vector2(8,-17),Vector2(15,-30),coat,9)
-	c.draw_line(Vector2(7,-21),Vector2(13,-31),shade,3)
-	for j in 4:
-		c.draw_line(Vector2(14-j,-32+j*2),Vector2(9-j,-28+j*2),Color("c3cbd9"),2)
-	c.draw_line(Vector2(15,-31),Vector2(9,-21),Color("e0e7f0"),1.5)
-	c.draw_line(Vector2(14,-29),Vector2(12,-35),coat,2)
-	c.draw_line(Vector2(17,-30),Vector2(18,-35),coat,2)
-	c.draw_circle(Vector2(16,-29),4.7,coat)
-	c.draw_line(Vector2(17,-29),Vector2(23,-24),coat,6)
-	c.draw_circle(Vector2(23,-24),2.6,shade)
-	c.draw_circle(Vector2(18,-30),1.1,ink)
+# body/body_src/body_dest - верх фигуры самого жителя, он и сидит в седле
+func horse(c: CanvasItem,p: Vector2,side: float,phase: float,rider: bool,attack: float,rest: float = 0.0,body: Texture2D = null,body_src := Rect2(),body_dest := Rect2(),body_tint := Color.WHITE) -> void:
+	var cell := horse_cell(phase,rest)
+	c.draw_set_transform(p.round(),0,Vector2(side,1))
+	c.draw_texture_rect_region(G.tex("a_horse"),Rect2(-18,-28,36,30),Rect2(cell.x*36,cell.y*30,36,30))
 	if rider:
-		c.draw_line(Vector2(21,-27),Vector2(18,-23),ink,1.5)
-		c.draw_line(Vector2(19,-24),Vector2(5,-27),ink,1)
-		c.draw_rect(Rect2(-9,-24,16,11),gold)
-		c.draw_rect(Rect2(-9,-24,16,10),violet)
-		c.draw_colored_polygon(PackedVector2Array([Vector2(-3,-36),Vector2(-19,-24+sin(phase)*2),Vector2(-10,-21),Vector2(1,-26)]),Color("331456"))
-		c.draw_rect(Rect2(-6,-36,12,14),ink)
-		c.draw_rect(Rect2(-5,-36,9,11),violet)
-		c.draw_line(Vector2(-4,-29),Vector2(5,-29),gold,1.3)
-		c.draw_line(Vector2(4,-35),Vector2(4,-31),Color("c8b2ed"),1.7)
-		c.draw_line(Vector2(-17,-24+sin(phase)*2),Vector2(-6,-30),Color("7938a1"),1.5)
-		c.draw_circle(Vector2(0,-40),6,ink)
-		c.draw_circle(Vector2(-1,-41),5,Color("653ba1"))
-		c.draw_line(Vector2(-1,-46),Vector2(-9,-48),violet,3)
-		c.draw_rect(Rect2(-1,-42,7,6),ink)
-		c.draw_line(Vector2(0,-41),Vector2(5,-41),gold,1)
-		c.draw_line(Vector2(-1,-24),Vector2(3,-15),ink,4)
-		c.draw_circle(Vector2(-3,-32),4,ink)
-		c.draw_circle(Vector2(-3,-33),3,Color("673491"))
-		c.draw_line(Vector2(-5,-34),Vector2(-2,-35),Color("bc9ce6"),1)
-		c.draw_line(Vector2(2,-18),Vector2(4,-17),gold,1.5)
-		c.draw_line(Vector2(-3,-32),Vector2(7,-27),ink,3)
-		var hand := Vector2(7+attack*5,-27)
+		var bob := Vector2(0,1 if cell.y == 0 and cell.x%2 == 1 else 0)
+		var ink := Color("1a1418")
+		var cloth := Color("502782")
+		var gold := Color("ebb865")
+		var cloth_leg := Color("3a4152")
+		var boot := Color("4a3020")
+		c.draw_rect(Rect2(Vector2(-11,-18)+bob,Vector2(10,9)),gold)
+		c.draw_rect(Rect2(Vector2(-10,-18)+bob,Vector2(8,8)),cloth)
+		if body != null:
+			c.draw_texture_rect_region(body,Rect2(body_dest.position+bob,body_dest.size),body_src,body_tint)
+		# нога в стремени: сначала тёмный контур, потом штанина и сапог
+		for part in [Rect2(-7,-18,8,5),Rect2(-3,-15,5,9),Rect2(-3,-9,7,4)]:
+			c.draw_rect(Rect2(part.position+bob,part.size),ink)
+		c.draw_rect(Rect2(Vector2(-6,-17)+bob,Vector2(6,3)),cloth_leg)
+		c.draw_rect(Rect2(Vector2(-2,-15)+bob,Vector2(3,8)),cloth_leg)
+		c.draw_rect(Rect2(Vector2(-2,-8)+bob,Vector2(5,2)),boot)
+		c.draw_line(Vector2(-1,-20)+bob,Vector2(13,-18)+bob,Color("2b2430"),1)
+		var hand := Vector2(attack*5,-20)+bob
 		var shaft := Vector2.RIGHT.rotated(-0.68+attack*0.68)
-		c.draw_line(hand-shaft*15,hand+shaft*27,Color("966132"),2)
-		c.draw_line(hand+shaft*24,hand+shaft*31,Color("d6ecff"),3)
-		c.draw_circle(hand,2,gold)
+		c.draw_line(hand-shaft*12,hand+shaft*22,Color("966132"),1.5)
+		c.draw_line(hand+shaft*22,hand+shaft*27,Color("d6ecff"),2.5)
+		c.draw_rect(Rect2(hand-Vector2(1,1),Vector2(3,3)),Color("e9b684"))
 	c.draw_set_transform(Vector2.ZERO)
 
 func walker(c: CanvasItem,v,tex: Texture2D,src: Rect2,flip: bool,tint: Color,hd: bool) -> void:

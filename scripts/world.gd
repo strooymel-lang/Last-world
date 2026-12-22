@@ -222,8 +222,6 @@ func _ready() -> void:
 	add_child(mod_node)
 	for n in G.TILE_TEX:
 		tile_tex.append(G.tex(n))
-	tile_tex[G.T_GRASS] = art.meadow(false)
-	tile_tex[G.T_DARK] = art.meadow(true)
 	G.graphics_changed.connect(_refresh_graphics)
 	_refresh_graphics()
 
@@ -1806,7 +1804,13 @@ func _refresh_graphics() -> void:
 		material = amber
 	else:
 		material = null
-	if G.settings.detail == 3 and hd_tiles.is_empty():
+	# Новые травы - только на «Ультра». Ниже - тайлы из первых версий: они проще и мельче.
+	var rich := G.ultra != null
+	tile_tex[G.T_GRASS] = art.meadow(false) if rich else G.tex("t_grass")
+	tile_tex[G.T_DARK] = art.meadow(true) if rich else G.tex("t_dark")
+	if G.settings.detail != 3:
+		facades.cache.clear()
+	if rich and hd_tiles.is_empty():
 		# Один раз запекаем мелкие штрихи в атлас, размер каждой клетки 64×64.
 		var noise := RandomNumberGenerator.new()
 		noise.seed = 817
@@ -1829,9 +1833,8 @@ func _refresh_graphics() -> void:
 				elif i == G.T_GRASS or i == G.T_DARK:
 					img.set_pixel(x,y-1,tint)
 			hd_tiles.append(ImageTexture.create_from_image(img))
-	elif G.settings.detail != 3:
+	elif not rich:
 		hd_tiles.clear()
-		facades.cache.clear()
 	queue_redraw()
 
 
@@ -2921,7 +2924,7 @@ func _draw() -> void:
 	var y0 := maxi(0, int(floor((cp.y - vs.y * 0.5) / T)) - 1)
 	var y1 := mini(H - 1, int(ceil((cp.y + vs.y * 0.5) / T)) + 4)
 	var detail := int(G.settings.detail)
-	var hd := detail == 3 and camera.zoom.x >= 1.4 and hd_tiles.size() == tile_tex.size()
+	var hd := G.ultra != null and camera.zoom.x >= 1.4 and hd_tiles.size() == tile_tex.size()
 	var wf := int(anim_t * (1.0 + int(G.settings.motion)))
 	var flowers := 13 if detail == 1 else 23
 	var snow_tex: Texture2D = G.tex("t_snow") if snow_cover > 0.001 else null
@@ -2941,7 +2944,7 @@ func _draw() -> void:
 				draw_texture_rect_region(hd_tiles[t], Rect2(x*T,y*T,T,T),Rect2(v*64,0,64,64))
 			else:
 				draw_texture_rect_region(tile_tex[t], Rect2(x*T,y*T,T,T),Rect2(v*32,0,32,32))
-			if snow_cover < 0.55 and detail > 0 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
+			if G.ultra != null and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < flowers + 9:
 					var variant := (14 if hh%100 < flowers-8 else 10) + hh%4
@@ -3057,12 +3060,26 @@ func _tree_tex(v: int, dead := false) -> Array:
 	if dead:
 		return [G.tex("o_dead"),40,56,v%2]
 	if G.ultra != null:
-		return [art.plant(v%6,snow_cover>=0.55),64,80,0]
+		return [art.plant(v%6,false),64,80,0]
 	# ниже Ультра - деревья из первых версий
 	var k := v%6
 	if k < 3:
 		return [G.tex("o_pine"),40,64,k]
 	return [G.tex("o_oak"),48,64,k-3]
+
+
+# Насколько деревья и кусты припорошены: растёт вместе со снегом на земле и тает вместе с ним.
+func _snow_alpha() -> float:
+	return clampf((snow_cover - 0.08) / 0.6, 0.0, 1.0)
+
+
+# Снежный слой для дерева: та же раскладка кадров, что и у самой текстуры.
+func _tree_snow(v: int, dead := false) -> Texture2D:
+	if dead:
+		return G.tex("o_dead_snow")
+	if G.ultra != null:
+		return art.plant(v%6, true)
+	return G.tex("o_pine_snow" if v%6 < 3 else "o_oak_snow")
 
 
 func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
@@ -3082,7 +3099,11 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 			var ti := _tree_tex(int(st.v))
 			var fw: int = int(ti[1])
 			var fh: int = int(ti[2])
-			draw_texture_rect_region(ti[0], Rect2(bc + Vector2(-fw * sc * 0.5, -fh * sc), Vector2(fw * sc, fh * sc)), Rect2(int(ti[3]) * fw, 0, fw, fh))
+			var dest := Rect2(bc + Vector2(-fw * sc * 0.5, -fh * sc), Vector2(fw * sc, fh * sc))
+			var src := Rect2(int(ti[3]) * fw, 0, fw, fh)
+			draw_texture_rect_region(ti[0], dest, src)
+			if _snow_alpha() > 0.0:
+				draw_texture_rect_region(_tree_snow(int(st.v)), dest, src, Color(1, 1, 1, _snow_alpha()))
 
 
 func _draw_falls() -> void:
@@ -3101,36 +3122,52 @@ func _draw_falls() -> void:
 		var fw: int = int(ti[1])
 		var fh: int = int(ti[2])
 		draw_set_transform(fl.p, ang, Vector2.ONE)
-		draw_texture_rect_region(ti[0], Rect2(Vector2(-fw * 0.5, -fh), Vector2(fw, fh)), Rect2(int(ti[3]) * fw, 0, fw, fh), Color(1, 1, 1, al))
+		var dest := Rect2(Vector2(-fw * 0.5, -fh), Vector2(fw, fh))
+		var src := Rect2(int(ti[3]) * fw, 0, fw, fh)
+		draw_texture_rect_region(ti[0], dest, src, Color(1, 1, 1, al))
+		if _snow_alpha() > 0.0:
+			draw_texture_rect_region(_tree_snow(int(fl.v), fl.dead), dest, src, Color(1, 1, 1, al * _snow_alpha()))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# Что рисовать для объекта на карте: текстура, снежный слой (или null), размер кадра и номер кадра.
+func _obj_art(o: Dictionary) -> Dictionary:
+	var t: String = o.t
+	var a := {"tex": null, "snow": null, "fw": 0, "fh": 0, "fr": 0}
+	if t == "tree":
+		var info := _tree_tex(int(o.v))
+		a = {"tex": info[0], "snow": _tree_snow(int(o.v)), "fw": info[1], "fh": info[2], "fr": info[3]}
+	elif (t == "bush" or t == "mush") and G.ultra != null:
+		var idx := (6 if t == "bush" else 8) + (1 if int(o.amt) <= 0 else 0)
+		var tex: Texture2D = art.plant(idx, false)
+		a = {"tex": tex, "snow": art.plant(idx, true) if t == "bush" else null, "fw": tex.get_width(), "fh": tex.get_height(), "fr": 0}
+	else:
+		var sp: Array = OBJ_SPR[t]
+		a = {"tex": G.tex(sp[0]), "snow": null, "fw": int(sp[1]), "fh": int(sp[2]), "fr": int(o.v) % int(sp[3])}
+		if t == "bush" or t == "mush":
+			# как в первых версиях: первый кадр - с урожаем, второй - обобранный
+			a.fr = 0 if int(o.amt) > 0 else 1
+		if t == "bush" or t == "dead":
+			a.snow = G.tex("o_%s_snow" % t)
+	return a
 
 
 func _draw_obj(o: Dictionary) -> void:
 	var t: String = o.t
 	var bc := Vector2(int(o.x) * T + T * 0.5, int(o.y) * T + 30)
-	var tex: Texture2D
-	var fw: int
-	var fh: int
-	var fr := 0
-	if t == "tree":
-		var info := _tree_tex(int(o.v))
-		tex = info[0]
-		fw = info[1]
-		fh = info[2]
-	elif t == "bush" or t == "mush":
-		tex = art.plant((6 if t=="bush" else 8) + (1 if int(o.amt)<=0 else 0),snow_cover>=0.55)
-		fw = tex.get_width()
-		fh = tex.get_height()
-	else:
-		var sp: Array = OBJ_SPR[t]
-		tex = G.tex(sp[0])
-		fw = int(sp[1])
-		fh = int(sp[2])
-		fr = int(o.v) % int(sp[3])
+	var look := _obj_art(o)
+	var src := Rect2(int(look.fr) * int(look.fw), 0, int(look.fw), int(look.fh))
 	var mod := Color.WHITE
 	if (t == "ruin" or t == "cave") and int(o.amt) <= 0:
 		mod = Color(0.75, 0.75, 0.8)
-	_spr(tex, Rect2(fr * fw, 0, fw, fh), bc, false, mod)
+	var white := _snow_alpha() if look.snow != null else 0.0
+	# у новых растений снежный вариант - целая картинка: под полным снегом вторую не рисуем
+	if white >= 0.99 and G.ultra != null and t in ["tree", "bush"]:
+		_spr(look.snow, src, bc, false, mod)
+	else:
+		_spr(look.tex, src, bc, false, mod)
+		if white > 0.0:
+			_spr(look.snow, src, bc, false, Color(mod.r, mod.g, mod.b, white))
 	if selected.get("kind", "") in ["obj","remains"] and selected.ref == o:
 		draw_arc(bc + Vector2(0, -12), 15.0, 0.0, TAU, 20, Color(1, 0.9, 0.3), 2.0)
 
@@ -3195,6 +3232,16 @@ func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 	draw_circle(hand,1.65,Color("e9b684"))
 
 
+# Всадник - верхняя часть фигуры того же жителя: [текстура, кусок, место на коне, оттенок].
+func _rider_art(v: Villager) -> Array:
+	if G.ultra != null:
+		var row := int(G.Ultra.ROLES.get(v.prof, 5)) * 5
+		return [G.ultra.people, Rect2(0, row * 64, 80, 44), Rect2(-19, -36, 35, 19.25), Color.WHITE]
+	var tint: Color = G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE
+	# боковой кадр смотрит влево; отрицательная ширина отражает его вправо, к голове коня
+	return [G.tex("ch_%s_%d" % [G.prof_sprite(v.prof), v.hair]), Rect2(0, 48, 16, 17), Rect2(-13, -32, -16, 17), tint]
+
+
 func _draw_villager(v: Villager) -> void:
 	_shadow(v.pos + Vector2(0, 2), 14.0 if v.mounted else 7.0)
 	var sc := v.sprite_cell()
@@ -3205,7 +3252,8 @@ func _draw_villager(v: Villager) -> void:
 	elif v.mounted and v.state != "sleep" and not in_water_px(v.pos):
 		var thrust := sin(clampf((1.0-v.atk_cd)*3.0,0,1)*PI) if v.state=="hunt" else 0.0
 		var side := (-1.0 if v.dir==2 else 1.0) if v.dir>=2 else v.facing
-		art.horse(self,v.pos,side,v.gait*TAU if v.travelling else 0.0,true,thrust)
+		var rider := _rider_art(v)
+		art.horse(self,v.pos,side,v.gait*TAU if v.travelling else 0.0,true,thrust,0.0,rider[0],rider[1],rider[2],rider[3])
 	elif v.travelling and v.state in ["walk","hunt"] and not in_water_px(v.pos):
 		if G.ultra != null:
 			var row := int(G.Ultra.ROLES.get(v.prof,5))*5 + (3 if v.dir==0 else (4 if v.dir==1 else 0))
