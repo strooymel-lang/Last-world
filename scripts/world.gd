@@ -322,7 +322,7 @@ func _close_pair(v, o) -> bool:
 
 
 func _free_to_chat(v) -> bool:
-	return (v.state == "idle" or (v.state == "walk" and v.goal == "wander")) and v.chat_cd <= 0.0 and v.say_t <= 0.0 and v.carry_total() == 0
+	return v.state == "rest" and v.rest_left >= 6.0 and v.chat_cd <= 0.0 and v.say_t <= 0.0
 
 
 func start_chat(v, o) -> bool:
@@ -360,8 +360,11 @@ func _end_chat() -> void:
 			actor.say_t = 0.0
 			actor.say = ""
 		if actor.alive and actor.state == "talk":
-			actor._idle(0.15)
-			actor.act = "Отдыхает"
+			if raid_on or not _can_pause(actor) or nearest_hostile(actor.pos, 170.0) != null:
+				actor._idle(0.0)
+			else:
+				actor.state = "rest"
+				actor.act = "Отдыхает"
 	conversation.clear()
 	talk_check = 4.0
 
@@ -385,7 +388,6 @@ func _update_chat(dt: float) -> void:
 	if a.state != "talk" or b.state != "talk" or not _close_pair(a, b):
 		_end_chat()
 		return
-	_face_pair(a, b)
 	conversation.wait -= real_dt(dt)
 	if conversation.wait > 0.0:
 		return
@@ -399,6 +401,7 @@ func _update_chat(dt: float) -> void:
 	var listener = conversation.pair[1 - i % 2]
 	var line: String = conversation.lines[i]
 	var duration := clampf(1.35 + line.length() * 0.046, 2.0, 4.0)
+	duration = minf(duration, maxf(0.5, (minf(a.rest_left, b.rest_left) - 0.18) / (conversation.lines.size() - i) - 0.32))
 	speaker.bubble(line, duration, false)
 	speaker.set_emote("talk", duration)
 	listener.emote_t = 0.0
@@ -1439,16 +1442,17 @@ func begin_upgrade(b: Dictionary) -> bool:
 	return true
 
 
+const BURST_COLORS := [Color("ffd570"), Color("73efdf"), Color("ff8277"), Color("b49aff"), Color("83d5ff"), Color("ff91cf")]
 var fireworks: Array = []
 
 func _celebrate(b: Dictionary) -> void:
 	var base := Vector2((b.x + b.sx * 0.5) * T, b.y * T - 6)
 	if b.type == "tower":
 		base.y -= 78.0
-	var count := 1 if b.type == "wall" else int([1,2,3,3][int(G.settings.motion)])
+	var count := 1 if b.type == "wall" else int([1,2,3,6][int(G.settings.motion)])
 	for i in count:
-		var dest := base + Vector2([0, -21, 21][i], [-36, -19, -25][i])
-		fireworks.append({"p": dest, "age": -0.16 * i, "color": [Color("ffd570"), Color("73efdf"), Color("ff9877")][i]})
+		var dest := base + Vector2([0,-21,21,-49,49,0][i],[-36,-19,-25,-51,-60,-91][i])
+		fireworks.append({"p": dest, "age": -0.125*i, "color": BURST_COLORS[i], "origin": base + Vector2.DOWN*10})
 	while fireworks.size() > 24:
 		fireworks.pop_front()
 
@@ -1466,20 +1470,33 @@ func _draw_fireworks() -> void:
 		if t < 0.0:
 			continue
 		var color: Color = f.color
+		var ultra: bool = G.settings.motion == 3
 		if t < 0.25:
-			var tip: Vector2 = f.p + Vector2.DOWN * 44.0 * pow(1.0 - t * 4.0, 2)
+			var tip: Vector2 = f.p.lerp(f.origin, pow(1.0 - t * 4.0, 2))
+			if ultra:
+				draw_line(f.p.lerp(f.origin, pow(1.0-t*4.0,2)+0.18),tip,Color(color,0.6),3.0)
 			draw_line(tip, tip + Vector2.DOWN * 8, color, 1.5)
 			draw_circle(tip, 2.0, Color.WHITE)
 			continue
 		t -= 0.25
-		var n := int([6,10,14,18][int(G.settings.motion)])
+		var n := int([6,10,14,30][int(G.settings.motion)])
 		color.a = 1.0 - smoothstep(0.2, 0.8, t)
 		draw_circle(f.p, 6.0, Color(color, 0.65 * maxf(0.0, 1.0 - t * 7.0)))
 		for j in n:
+			if G.settings.motion == 0:
+				color = Color(BURST_COLORS[j],color.a)
 			var vel := Vector2.from_angle(TAU * j / n + f.p.x) * (55.0 if j % 2 else 83.0)
+			if ultra:
+				vel *= 1.85 if j%2 == 0 else 1.36
 			var past := maxf(t - 0.065, 0.0)
 			var spark: Vector2 = f.p + vel * t * (1.0 - 0.55 * t) + Vector2.DOWN * 42.0 * t * t
 			var tail: Vector2 = f.p + vel * past * (1.0 - 0.55 * past) + Vector2.DOWN * 42.0 * past * past
+			if ultra:
+				draw_line(tail, spark, Color(color,0.24*color.a),4.0)
+				if j%3 == 0 and t>0.24:
+					var glint := 2.5+sin(32*t+j)*1.6
+					for axis in [Vector2.UP,Vector2.RIGHT]:
+						draw_line(spark-axis*glint,spark+axis*glint,Color(1,0.94,0.68,color.a),1.0)
 			draw_line(tail, spark, color, 1.5)
 			draw_circle(spark, 1.3, Color(1, 1, 0.9, color.a))
 
@@ -1614,6 +1631,8 @@ func demolish(b: Dictionary) -> void:
 	msg(("Здание снесено: " if b.done else "Стройка отменена: ") + str(G.BUILD[b.type].name))
 
 
+const SettlementArt = preload("res://scripts/settlement_art.gd")
+var facades := SettlementArt.new()
 var hd_tiles: Array = []
 var amber: ShaderMaterial
 
@@ -1658,6 +1677,7 @@ func _refresh_graphics() -> void:
 			hd_tiles.append(ImageTexture.create_from_image(img))
 	elif G.settings.detail != 3:
 		hd_tiles.clear()
+		facades.cache.clear()
 	queue_redraw()
 
 
@@ -1701,11 +1721,11 @@ func free_beds() -> int:
 	return n - villagers.size()
 
 
-func nearest_building_of(pos: Vector2, types: Array) -> Variant:
+func nearest_building_of(pos: Vector2, types: Array, lit_only := false) -> Variant:
 	var best = null
 	var bd := 1e9
 	for b in buildings.values():
-		if b.done and types.has(b.type):
+		if b.done and types.has(b.type) and (not lit_only or b.type != "campfire" or campfire_lit(b)):
 			var d := pos.distance_to(Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy) * 0.5) * T))
 			if d < bd:
 				bd = d
@@ -2144,7 +2164,11 @@ func _separate_villagers() -> void:
 			var axis := delta.normalized() if delta.length_squared() > 0.001 else Vector2.RIGHT.rotated(float(v.id + u.id) * 2.4)
 			var push := axis * (12.0 - delta.length()) * 0.5
 			for actor in [v, u]:
+				if actor.on_break() or actor.state == "walk":
+					continue
 				var offset := push if actor == v else -push
+				if u.on_break() or v.on_break() or u.state == "walk" or v.state == "walk":
+					offset *= 2.0
 				var np: Vector2 = actor.pos + offset
 				if cell_of(np) == cell_of(actor.pos) and walkable_px(np):
 					actor.pos = np
@@ -3079,7 +3103,23 @@ func _draw_building(b: Dictionary) -> void:
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		_spr(tex, Rect2(fr * fw, 0, fw, fh), Vector2(bx, by), bflip, Color.WHITE if cf_lit else Color(0.42, 0.4, 0.45))
+		if G.settings.detail == 3 and camera.zoom.x >= 0.85 and b.type in SettlementArt.TYPES:
+			var rich := facades.texture(tex_name, b.type, blv, tex)
+			draw_set_transform(Vector2(bx,by), 0, Vector2(-1 if bflip else 1,1))
+			draw_texture_rect(rich,Rect2(-fw*0.5,-fh,fw,fh),false)
+			if b.type == "house" or b.type == "workshop":
+				var chimney := Vector2(14 if b.type == "house" else 30, 12 if b.type == "house" else 6)
+				if G.settings.motion >= 2:
+					for j in 5:
+						var phase := fmod(anim_t*0.32+j*0.2+int(b.id)*0.31,1.0)
+						var puff := chimney+Vector2(phase*9+sin(phase*6+anim_t)*2,-fh-phase*30)
+						draw_circle(puff,2+phase*5,Color(0.83,0.83,0.86,0.29*(1-phase)))
+			if night_f > 0.05 and G.settings.light >= 2 and b.type == "house":
+				for dx in [-20,17]:
+					draw_texture_rect(G.tex("fx_light"),Rect2(dx-16,-34,32,32),false,Color(1,0.53,0.12,0.55*night_f))
+			draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
+		else:
+			_spr(tex, Rect2(fr * fw, 0, fw, fh), Vector2(bx, by), bflip, Color.WHITE if cf_lit else Color(0.42, 0.4, 0.45))
 		if b.type == "campfire" and not cf_lit:
 			for k in 3:
 				var ph := fmod(anim_t * 0.25 + float(k) * 0.33 + float(int(b.id)) * 0.2, 1.0)

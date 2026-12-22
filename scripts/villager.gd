@@ -16,6 +16,10 @@ var hp := 170.0
 var hunger := 90.0
 var thirst := 90.0
 var energy := 90.0
+const BREAK_AT := 60.0
+const OVERWORK := 80.0
+var fatigue := 0.0
+var rest_left := 0.0
 var warmth := 85.0
 var prof := "none"
 var skills := {}
@@ -149,6 +153,47 @@ func _swim_tick(dt: float) -> void:
 
 
 # ------------------------------------------------------------------ тик
+func on_break() -> bool:
+	return state == "rest" or state == "talk"
+
+
+func status_text() -> String:
+	if on_break():
+		return "%s · %d с" % [act, ceili(rest_left)]
+	return act + (" · Переработка" if fatigue >= OVERWORK else "")
+
+
+func _start_rest() -> void:
+	_idle(0.0)
+	state = "rest"
+	act = "Отдыхает"
+	rest_left = 10.0
+
+
+func _break_due() -> bool:
+	if fatigue >= BREAK_AT:
+		return true
+	if fatigue >= 32.0:
+		for other in w.villagers:
+			if other.state == "rest" and other.rest_left >= 6.0 and w._close_pair(self, other):
+				return true
+	return false
+
+
+func _strain(dt: float) -> void:
+	if state == "sleep":
+		fatigue = maxf(0.0, fatigue - dt * 5.0)
+	elif on_break():
+		rest_left = maxf(0.0, rest_left - w.real_dt(dt))
+		fatigue = maxf(0.0, fatigue - w.real_dt(dt) * 10.0)
+		if rest_left < 0.001 or w.raid_on or not w._can_pause(self) or w.nearest_hostile(pos, 170.0) != null:
+			_idle(0.0)
+	elif state == "hunt" or (state == "work" and work_kind not in ["warm", "drink", "eat"]):
+		fatigue = minf(100.0, fatigue + dt * 1.6)
+	elif state == "walk" and goal in ["gather","deliver","mine","build","upgrade","fish","explore","patrol","farm","loot","fire"]:
+		fatigue = minf(100.0, fatigue + dt)
+
+
 func tick(dt: float) -> void:
 	if not alive:
 		return
@@ -157,6 +202,7 @@ func tick(dt: float) -> void:
 	atk_cd = maxf(0.0, atk_cd - dt)
 	_mood_tick(dt)
 	_needs(dt)
+	_strain(dt)
 	_swim_tick(dt)
 	if w.raid_on:
 		raid_chk -= dt
@@ -174,10 +220,10 @@ func tick(dt: float) -> void:
 			if timer <= 0.0:
 				think()
 		"walk":
-			if _move(dt):
+			if (goal == "warm" and w.near_fire(pos) and not w.in_water_px(pos)) or _move(dt):
 				_arrive()
 		"work":
-			_work(dt)
+			_work(dt * (0.75 if fatigue >= OVERWORK and work_kind not in ["warm","eat","drink"] else 1.0))
 		"sleep":
 			_sleep(dt)
 		"hunt":
@@ -387,6 +433,9 @@ func think() -> void:
 		return
 	if warmth < 32.0 and _seek_warmth():
 		return
+	if not w.raid_on and thr == null and _break_due() and w._can_pause(self) and w.nearest_hostile(pos, 170.0) == null:
+		_start_rest()
+		return
 	# очередь приказов: если текущий не выполнить (дерево срублено, не дойти), берём следующий сразу
 	var tries := 0
 	while tries < 8:
@@ -405,8 +454,8 @@ func think() -> void:
 		return
 	if carry_total() > 0 and _deliver():
 		return
-	if not _wander():
-		timer = randf_range(1.0, 2.0)
+	act = "Ждёт работы"
+	timer = randf_range(1.5, 2.5)
 
 
 func _seek_water() -> bool:
@@ -422,11 +471,25 @@ func _seek_water() -> bool:
 	return _go(p, "drink", {})
 
 
+# Each visitor prefers a free spot, including spots claimed by incoming villagers.
+func _visit(b):
+	var cells: Array = w.access_cells(b)
+	var free := cells.duplicate()
+	for other in w.villagers:
+		if other == self or other.inside or not other.alive:
+			continue
+		free.erase(other.cell())
+		if other.state == "walk" and not other.path.is_empty():
+			free.erase(w.cell_of(other.path[other.path.size() - 1]))
+	var route = w.path_any(pos, free)
+	return route if route != null else w.path_any(pos, cells)
+
+
 func _seek_food() -> bool:
 	if w.food_total() > 0:
 		var b = w.nearest_storage(pos)
 		if b != null:
-			var p = w.path_any(pos, w.access_cells(b))
+			var p = _visit(b)
 			if p != null:
 				act = "Идёт поесть"
 				return _go(p, "eat_storage", {})
@@ -445,13 +508,13 @@ func _seek_food() -> bool:
 func _seek_sleep() -> bool:
 	var hb = w.get_building(home)
 	if hb != null and hb.done:
-		var p = w.path_any(pos, w.access_cells(hb))
+		var p = _visit(hb)
 		if p != null:
 			act = "Идёт спать"
 			return _go(p, "sleep_home", {})
 	var fb = w.nearest_building_of(pos, ["campfire"])
 	if fb != null:
-		var p2 = w.path_any(pos, w.access_cells(fb))
+		var p2 = _visit(fb)
 		if p2 != null:
 			act = "Идёт спать"
 			return _go(p2, "sleep_ground", {})
@@ -460,10 +523,13 @@ func _seek_sleep() -> bool:
 
 
 func _seek_warmth() -> bool:
-	var fb = w.nearest_building_of(pos, ["campfire", "workshop"])
+	if w.near_fire(pos):
+		_begin_work("warm", 14.0, "Греется у огня")
+		return true
+	var fb = w.nearest_building_of(pos, ["campfire", "workshop"], true)
 	if fb == null:
 		return false
-	var p = w.path_any(pos, w.access_cells(fb))
+	var p = _visit(fb)
 	if p == null:
 		return false
 	act = "Идёт греться"
@@ -493,7 +559,7 @@ func _flee(warn := true) -> bool:
 	if warn:
 		bubble("Звери!", 2.0)
 	if b != null:
-		var p = w.path_any(pos, w.access_cells(b))
+		var p = _visit(b)
 		if p != null:
 			act = "Убегает"
 			return _go(p, "retreat", {})
@@ -504,7 +570,7 @@ func _deliver() -> bool:
 	var b = w.nearest_storage(pos)
 	if b == null:
 		return false
-	var p = w.path_any(pos, w.access_cells(b))
+	var p = _visit(b)
 	if p == null:
 		return false
 	act = "Несёт добычу"
@@ -618,7 +684,7 @@ func _job_fire() -> bool:
 	var b = w.fire_needing(self)
 	if b == null:
 		return false
-	var p = w.path_any(pos, w.access_cells(b))
+	var p = _visit(b)
 	if p == null:
 		return false
 	act = "Идёт разжигать костёр"
@@ -631,7 +697,7 @@ func _job_miner() -> bool:
 		if res != "wood":
 			var m = w.find_mine(pos)
 			if m != null:
-				var pm = w.path_any(pos, w.access_cells(m))
+				var pm = _visit(m)
 				if pm != null:
 					m.users = int(m.users) + 1
 					claim_b = m.id
@@ -671,24 +737,6 @@ func _job_explore() -> bool:
 		return false
 	act = "Исследует земли"
 	return _go(p2, "explore", {})
-
-
-func _wander() -> bool:
-	var c := cell()
-	var found := false
-	for attempt in 18:
-		var candidate: Vector2i = cell() + Vector2i(randi_range(-5, 5), randi_range(-5, 5))
-		if w.settlement_area_contains(candidate):
-			c = candidate
-			found = true
-			break
-	if not found:
-		return false
-	var p = w.path_any(pos, [c])
-	if p == null:
-		return false
-	act = "Прогуливается"
-	return _go(p, "wander", {})
 
 
 # ------------------------------------------------------------------ прибытие
@@ -763,7 +811,7 @@ func _arrive() -> void:
 				_begin_work("loot", 6.0, "Обыскивает")
 		"explore":
 			_idle(0.8)
-		"patrol", "wander", "retreat":
+		"patrol", "retreat":
 			_idle(randf_range(1.0, 3.0))
 		"raid":
 			_idle(0.5)
@@ -1166,7 +1214,7 @@ func sprite_cell() -> Vector2i:
 
 
 func to_dict() -> Dictionary:
-	return {"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth,
+	return {"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
 		"pr": prof, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools, "home": home, "fem": female, "vo": voice, "vp": vpitch}
 
 
@@ -1181,6 +1229,7 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	v.thirst = float(d.th)
 	v.energy = float(d.en)
 	v.warmth = float(d.wa)
+	v.fatigue = clampf(float(d.get("fatigue", 0)), 0, 100)
 	v.prof = str(d.pr)
 	v.skills = d.sk
 	v.pos = Vector2(float(d.x), float(d.y))

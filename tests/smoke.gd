@@ -90,6 +90,17 @@ func check_dialogues() -> void:
 	var a = scene.villagers[0]
 	var b = scene.villagers[1]
 	a.pos = scene.center_of(scene.spawn_cell)
+	b.pos = a.pos + Vector2(18, 0)
+	check("нет разговоров без перерыва", not scene.start_chat(a, b))
+	a.fatigue = 82.0
+	a._begin_work("fish", 5.0, "Рыбачит")
+	a.tick(1.0)
+	check("переработка замедляет труд", is_equal_approx(a.timer, 4.25))
+	check("усталость сохраняется", is_equal_approx(Villager.from_dict(a.to_dict(), scene).fatigue, a.fatigue))
+	a._idle(0.0)
+	a.think()
+	check("перерыв после нагрузки", a.state == "rest" and not scene.start_chat(a, b))
+	b._start_rest()
 	b.pos = a.pos + Vector2(80, 0)
 	check("нет бесед на расстоянии или с собой", not scene.start_chat(a, b) and not scene.start_chat(a, a))
 	b.pos = a.pos + Vector2(18, 0)
@@ -114,11 +125,19 @@ func check_dialogues() -> void:
 				spoken.append(a.say if last % 2 == 0 else b.say)
 				last += 1
 		check("связный диалог по очереди на x3", alternating and spoken == expected and last >= 3)
-		check("разговор завершён без спама", scene.chat_log.size() == log_size and a.state == "idle" and b.state == "idle")
+		check("разговор завершён без спама", scene.chat_log.size() == log_size and a.state == "rest" and b.state == "rest")
 		check("пауза перед повторным разговором", not scene.start_chat(a, b))
+		check("без кружения", a.pos == scene.center_of(scene.spawn_cell) and a.dir == 3 and b.dir == 2)
+		while a.rest_left > 0.11 and a.on_break():
+			a.tick(0.3)
+		check("перерыв длится 10 секунд даже на х3", a.state == "rest" and a.fatigue == 0.0 and absf(a.rest_left - 0.1) < 0.001)
+		a.tick(0.3)
+		check("возвращается к делам", not a.on_break())
+		a._start_rest()
+		b._start_rest()
 		a.chat_cd = 0.0
 		b.chat_cd = 0.0
-		scene.start_chat(a, b)
+		check("повторная беседа на новом перерыве", scene.start_chat(a, b))
 		scene.raid_on = true
 		scene._update_chat(0.1)
 		check("налёт прерывает разговор", scene.conversation.is_empty() and a.state == "idle" and b.state == "idle")
@@ -131,12 +150,30 @@ func check_dialogues() -> void:
 	if site != null:
 		var house = scene.place_building("house", site, true)
 		check("при закладке нет салюта", scene.fireworks.is_empty())
+		var previous_motion = G.settings.motion
+		G.settings.motion = 0
 		scene.finish_building(house)
-		check("салют при завершении", not scene.fireworks.is_empty())
+		check("маленький салют при завершении", scene.fireworks.size() == 1)
+		var pa = a._visit(house)
+		if pa != null:
+			a._go(pa, "deliver", {})
+			var pb = b._visit(house)
+			check("второй житель выбирает свободный подход", pb != null and pa[-1] != pb[-1])
+			a.interrupt()
+		G.settings.motion = 3
 		scene._update_fireworks(2.0)
 		check("искры исчезают", scene.fireworks.is_empty())
 		scene.finish_upgrade(house)
-		check("салют после повышения уровня", house.lvl == 2 and not scene.fireworks.is_empty())
+		check("салют после повышения уровня", house.lvl == 2 and scene.fireworks.size() == 6)
+		G.settings.motion = previous_motion
+		var rich := true
+		for kind in scene.SettlementArt.TYPES:
+			for level in [1,2,3]:
+				var key: String = G.BUILD[kind].tex + ("_%d" % level if level > 1 else "")
+				var base := G.tex(key)
+				var upgraded := scene.facades.texture(key,kind,level,base)
+				rich = rich and upgraded.get_size() == base.get_size()*2 and upgraded == scene.facades.texture(key,kind,level,base)
+		check("Ультра: 18 фасадов двойной детализации в кэше", rich and scene.facades.cache.size() == 18)
 	scene.queue_free()
 
 

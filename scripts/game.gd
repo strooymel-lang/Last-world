@@ -933,7 +933,7 @@ func _show_villagers() -> void:
 		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lb.add_theme_font_size_override("font_size", 16)
 		lb.text = "%s, %d л. — %s\nЗдор. %d · Еда %d · Вода %d · Сон %d · %s" % [v.vname, v.age, G.PROF_NAME[v.prof],
-			int(v.hp), int(v.hunger), int(v.thirst), int(v.energy), v.act]
+			int(v.hp), int(v.hunger), int(v.thirst), int(v.energy), v.status_text()]
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
 		hb.add_child(lb)
 		box.add_child(bt)
@@ -1008,7 +1008,7 @@ func _refresh_detail() -> void:
 	if detail_v == null or panel_kind != "villager":
 		return
 	var v := detail_v
-	(detail_refs["act"] as Label).text = "Сейчас: " + v.act
+	(detail_refs["act"] as Label).text = "Сейчас: " + v.status_text() + " · Усталость %d%%" % int(v.fatigue)
 	for k in ["hp", "hunger", "thirst", "energy", "warmth"]:
 		var pb: ProgressBar = detail_refs[k]
 		var val: float = v.get(k) if k != "hp" else v.hp / Villager.MAXHP * 100.0
@@ -1169,7 +1169,7 @@ func _show_card() -> void:
 			var v: Villager = s.ref
 			title.text = "%s — %s" % [v.vname, G.PROF_NAME[v.prof]]
 			body.text = "%d л. · Здор. %d · Еда %d · Вода %d · Энергия %d · Тепло %d\nНавык: %.1f · Инструменты: %s\nЗадача: %s" % [v.age, int(v.hp), int(v.hunger), int(v.thirst),
-				int(v.energy), int(v.warmth), v.sk(v.prof), ", ".join(v.tools.keys()) if not v.tools.is_empty() else "нет", v.act]
+				int(v.energy), int(v.warmth), v.sk(v.prof), ", ".join(v.tools.keys()) if not v.tools.is_empty() else "нет", v.status_text()]
 			card_box.add_child(_btn("Подробнее / профессия", _show_villager.bind(v)))
 		"animal":
 			var a: Animal = s.ref
