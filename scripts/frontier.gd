@@ -36,6 +36,82 @@ func leaves(x: float,y: float,r: float,c: Color,snow: bool) -> void:
 		elif py<y:
 			spot(px-1,py-1,1,0.65,tone.lightened(0.22))
 
+# Silhouettes and bark share a seed with the snowy version. The upper-left
+# edges catch cool light; the undersides stay in the shadow of the next bough.
+func _wood(a: Vector2,b: Vector2,r: float,bark: Color) -> void:
+	branch(a,b,r,bark.darkened(0.47))
+	branch(a-Vector2(0.55,0),b-Vector2(0.55,0),maxf(0.35,r*0.63),bark)
+	if r>1:
+		branch(a-Vector2(r*0.61,0),b-Vector2(r*0.61,0),0.48,bark.lightened(0.22))
+
+func _spray(p: Vector2,r: float,base: Color,needle: bool) -> void:
+	for j in 42:
+		var a := rng.randf()*TAU
+		var d := sqrt(rng.randf())
+		var off := Vector2(cos(a),sin(a)*0.74)*r*d
+		var leaf := p+off
+		var light := clampf(0.36-(off.y+off.x*0.28)/r*0.54+rng.randf_range(-0.23,0.23),0.0,1.0)
+		var tint := base.darkened(0.65).lerp(base,light)
+		if light>0.76:
+			tint = tint.lerp(Color("d4ce96"),(light-0.76)*1.25)
+		var radius := rng.randf_range(0.5,1.45)
+		if needle:
+			branch(leaf,leaf+Vector2(signf(p.x-32)*radius,2*radius),0.48,tint)
+		else:
+			spot(leaf.x,leaf.y,radius,radius*0.78,tint)
+
+func _forest(index: int, snowy: bool) -> void:
+	var bark := Color("624637") if index!=4 else Color("b0a289")
+	var crown: Color = [Color("30605b"),Color("435d54"),Color("516843"),Color("707341"),Color("758554"),Color("984731")][index]
+	var bend := rng.randf_range(-3,3)
+	var fork := Vector2(32+bend,58)
+	var trunk := Vector2(32,76)
+	for side in [-1,1]:
+		for n in 3:
+			_wood(Vector2(32+side,69+n*2),Vector2(32+side*rng.randi_range(4,10),rng.randi_range(76,79)),1.0,bark)
+	_wood(trunk,fork,3.2,bark)
+	var tip := Vector2(32-bend,6 if index<2 else 25)
+	_wood(fork,tip,1.7,bark)
+	for n in 28:
+		var pt := trunk.lerp(fork,rng.randf())
+		spot(pt.x+rng.randf_range(-2,2),pt.y,0.56,1.2,bark.darkened(rng.randf_range(0.2,0.75)))
+	if index<2:
+		for j in 10:
+			var origin := fork.lerp(tip,j/10.0)
+			for side in [-1,1]:
+				var span := (23-j*1.95)*rng.randf_range(0.76,1.0)*(0.79 if index==1 else 1.0)
+				var end := origin+Vector2(side*span,rng.randf_range(4,9)-j*0.28)
+				_wood(origin,end,0.65,bark)
+				for k in range(6,-1,-1):
+					var pt := origin.lerp(end,k/6.0)-Vector2(0,3+sin(k*0.53)*2)
+					_spray(pt,4.1-j*0.16,crown.lightened(j*0.014),true)
+		_spray(tip,3.2,crown,true)
+	else:
+		var clusters: Array[Vector2] = []
+		for i in 13:
+			var s := -1 if i%2 else 1
+			var root := fork.lerp(tip,i*0.066)
+			var width := (13 if index==4 else 22)*(1-i*0.045)
+			var elbow := root+Vector2(s*width*0.45,-rng.randf_range(2,10))
+			var end := elbow+Vector2(s*width*rng.randf_range(0.22,0.6),-rng.randf_range(4,14))
+			_wood(root,elbow,1.6,bark)
+			_wood(elbow,end,0.8,bark)
+			for k in 4:
+				var twig := end+Vector2(rng.randf_range(-5,5),rng.randf_range(-5,5))
+				branch(elbow,twig,0.46,bark.darkened(0.4))
+				clusters.append(twig)
+			clusters.append(elbow)
+		for p in clusters:
+			var r := rng.randf_range(4.3,7.3)
+			spot(p.x,p.y,r*0.77,r*0.59,crown.darkened(0.68))
+			_spray(p,r,crown.lightened(maxf(0,40-p.y)*0.003),false)
+	if snowy:
+		for y in range(1,61):
+			for x in range(1,63):
+				if img.get_pixel(x,y).a>0 and img.get_pixel(x,y-1).a==0 and rng.randf()<0.76:
+					spot(x,y,1.25,1,Color("98afc5"))
+					spot(x,y-1,1,0.65,Color("e4eef3"))
+
 func plant(index: int, snowy: bool) -> Texture2D:
 	var key := index + (100 if snowy else 0)
 	if textures.has(key):
@@ -43,36 +119,14 @@ func plant(index: int, snowy: bool) -> Texture2D:
 	rng.seed = 78223+index*139
 	img = Image.create(64,80,false,Image.FORMAT_RGBA8)
 	if index < 6:
-		var bark := Color("543727") if index!=4 else Color("a6a69a")
-		var crown: Color = [Color("23684f"),Color("346657"),Color("528446"),Color("648737"),Color("90a845"),Color("bf662f")][index]
-		for s in [-1,1]:
-			branch(Vector2(32,71),Vector2(32+s*7,78),1.5,bark)
-		branch(Vector2(32,76),Vector2(31,22),3,bark.darkened(0.32))
-		branch(Vector2(31,76),Vector2(30,22),2,bark.lightened(0.14))
-		for j in 12:
-			spot(rng.randi_range(29,33),rng.randi_range(50,76),1,1,bark.darkened(0.35))
-		if index<2:
-			for layer in 7:
-				var y := 56-layer*7
-				var span := (19-layer*2)*(1.0 if index==0 else 0.8)
-				for s in [-1,1]:
-					branch(Vector2(32,y-10),Vector2(32+s*span,y),1.2,bark)
-					for j in range(4,-1,-1):
-						leaves(32+s*span*j/4.0,y-9+2*j,6-layer*0.42,crown.lightened(layer*0.022),snowy)
-		else:
-			for j in 11:
-				var a := TAU*j/11
-				var x := 32+cos(a)*(12 if index==4 else 17)
-				var y := 34+sin(a)*(19 if index==4 else 14)
-				branch(Vector2(32,62),Vector2(x,y),1.5,bark)
-			for layer in 4:
-				for j in 4:
-					var x := 32+(j-1.5)*(7 if index==4 else 10)+rng.randf_range(-2,2)
-					var y := 48-layer*10+absf(j-1.5)*4
-					leaves(x,y,rng.randf_range(8,11),crown.darkened(0.09*(3-layer)),snowy)
+		_forest(index,snowy)
 	elif index<8:
 		for j in 5:
-			leaves(16+j*8,72-sin(j*PI/4)*8,8,Color("508047"),snowy)
+			if index==6:
+				leaves(16+j*8,72-sin(j*PI/4)*8,8,Color("41633e"),snowy)
+			else:
+				branch(Vector2(32,78),Vector2(18+j*7,72-j%2*3),0.8,Color("79553d"))
+				leaves(18+j*7,74-j%2*3,3,Color("526040"),snowy)
 		if index==6:
 			for j in 14:
 				var x := rng.randi_range(14,50)
@@ -80,6 +134,10 @@ func plant(index: int, snowy: bool) -> Texture2D:
 				spot(x,y,1.5,1.5,Color("982635"))
 				spot(x,y-1,1,1,Color("ff8061"))
 	elif index<10:
+		if index==9:
+			spot(32,77,7,2,Color("473925"))
+			for j in 4:
+				spot(27+3*j,76-j%2,1,1.5,Color("c6a36e"))
 		if index==8:
 			for p in [Vector2(26,74),Vector2(38,69),Vector2(33,76)]:
 				branch(p,p+Vector2(0,4),1,Color("e2c792"))
@@ -98,9 +156,10 @@ func plant(index: int, snowy: bool) -> Texture2D:
 	textures[key] = ImageTexture.create_from_image(region)
 	return textures[key]
 
-func horse(c: CanvasItem,p: Vector2,side: float,phase: float,rider: bool,attack: float) -> void:
+func horse(c: CanvasItem,p: Vector2,side: float,phase: float,rider: bool,attack: float,rest: float = 0.0) -> void:
 	c.draw_set_transform(p,0,Vector2(side,1))
 	var bob := absf(sin(phase))*1.6
+	var graze := smoothstep(0.0,0.7,rest)*0.88
 	var coat := Color("f5f3eb")
 	var shade := Color("9faec1")
 	var ink := Color("312942")
@@ -108,17 +167,17 @@ func horse(c: CanvasItem,p: Vector2,side: float,phase: float,rider: bool,attack:
 	var gold := Color("ebb865")
 	for i in 4:
 		var front := i%2==1
-		var angle := phase + (PI if i>=2 else 0.0) + (PI if front else 0.0)
+		var angle := phase + (PI if i>=2 else 0.0) + (PI*0.52 if front else 0.0)
 		var x := (10 if front else -10) + (1 if i>=2 else -1)
 		var hip := Vector2(x,-14-bob)
-		var foot := Vector2(x+cos(angle)*5,-1-maxf(0,sin(angle))*5)
+		var foot := Vector2(x+cos(angle)*5,-1-maxf(0,sin(angle))*5) if phase!=0 else Vector2(x+(2 if i>=2 else -2),-1)
 		var knee := hip.lerp(foot,0.53)+Vector2((2 if front else -2),0)
 		var color := coat if i>=2 else shade
 		c.draw_line(hip,knee,color,4)
 		c.draw_line(knee,foot,color,2.5)
 		c.draw_rect(Rect2(foot-Vector2(1.5,1),Vector2(4,2.5)),ink)
 	c.draw_set_transform(p-Vector2(0,bob),0,Vector2(side,1))
-	c.draw_polyline(PackedVector2Array([Vector2(-10,-19),Vector2(-18,-17),Vector2(-20,-9),Vector2(-23,-6+sin(phase)*2)]),shade,4)
+	c.draw_polyline(PackedVector2Array([Vector2(-10,-19),Vector2(-18,-17),Vector2(-20,-9),Vector2(-23,-6+sin(phase+rest*3)*2)]),shade,4)
 	c.draw_circle(Vector2(-9,-17),7,coat)
 	c.draw_circle(Vector2(9,-17),7,coat)
 	c.draw_rect(Rect2(-10,-23,20,12),coat)
@@ -126,6 +185,8 @@ func horse(c: CanvasItem,p: Vector2,side: float,phase: float,rider: bool,attack:
 	c.draw_line(Vector2(-12,-20),Vector2(-8,-22),Color.WHITE,2)
 	c.draw_line(Vector2(11,-21),Vector2(13,-16),Color.WHITE,2)
 	c.draw_line(Vector2(-16,-17),Vector2(-19,-13),Color("e3e5ec"),2)
+	var pivot := Vector2(8,-17)
+	c.draw_set_transform(p+Vector2(0,-bob)+(pivot-pivot.rotated(graze))*Vector2(side,1),graze*side,Vector2(side,1))
 	c.draw_line(Vector2(8,-17),Vector2(15,-30),coat,9)
 	c.draw_line(Vector2(7,-21),Vector2(13,-31),shade,3)
 	for j in 4:

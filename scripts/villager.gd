@@ -300,7 +300,7 @@ func _move(dt: float) -> bool:
 		sp *= 0.85 if state == "hunt" else 0.5
 	var stp := sp * dt * (1.38 if mounted else 1.0)
 	var before := pos
-	if path_i < path.size() - 1 and not w.walkable_px(tgt):
+	if (path_i < path.size() - 1 or goal=="gather") and not w.walkable_px(tgt):
 		_blocked()
 		return true
 	if dist <= stp:
@@ -536,7 +536,7 @@ func _seek_food() -> bool:
 				return _go(p, "eat_storage", {})
 	var o = w.find_forage(pos, id)
 	if o != null:
-		var p2 = w.path_any(pos, w.target_cells(Vector2i(o.x, o.y)))
+		var p2 = _resource_path(Vector2i(o.x, o.y))
 		if p2 != null:
 			w.claim_obj(o, self)
 			act = "Ищет еду"
@@ -626,7 +626,7 @@ func _do_order() -> bool:
 		if o == null or int(o.amt) <= 0:
 			order = {}
 			return false
-		var p = w.path_any(pos, w.target_cells(c))
+		var p = _resource_path(c) if t == "gather" else w.path_any(pos, w.target_cells(c))
 		if p == null:
 			order = {}
 			bubble("Не дойти туда")
@@ -718,11 +718,66 @@ func _job_build() -> bool:
 	return _go(p, "build", {"bid": b.id})
 
 
+# Place the feet by the visible base of the object. Never swing across a corner.
+func _resource_path(c: Vector2i) -> Variant:
+	var o = w.obj_at(c)
+	if o == null or int(o.amt)<=0:
+		return null
+	var center: Vector2 = w.center_of(c)
+	if not G.OBJ[o.t].solid:
+		var route = w.path_any(pos,[c])
+		if route == null:
+			return null
+		var side := -1.0 if pos.x<=center.x else 1.0
+		var reach := 10.0 if o.t in ["mush","bush"] else 13.0
+		var stand := center + Vector2(side*reach,15)
+		if cell()==c:
+			route.clear()
+		route.append(stand)
+		return route
+	var route = w.path_any(pos,[c+Vector2i.LEFT,c+Vector2i.RIGHT,c+Vector2i.DOWN,c+Vector2i.UP])
+	if route == null:
+		return null
+	var neighbour: Vector2i = w.cell_of(route[-1])
+	var offset := _rock_offset(neighbour-c)
+	if cell()==neighbour:
+		route.clear()
+	route.append(center+offset)
+	return route
+
+
+func _rock_offset(direction: Vector2i) -> Vector2:
+	return Vector2(direction)*17 + Vector2(0,15 if direction.x!=0 else 0)
+
+
+func _at_resource() -> bool:
+	var c: Vector2i = gdata.cell
+	var o = w.obj_at(c)
+	if o == null or int(o.amt)<=0 or not w.walkable_px(pos):
+		return false
+	var delta: Vector2 = pos-w.center_of(c)
+	if G.OBJ[o.t].solid:
+		var direction := cell()-c
+		return direction.length_squared()==1 and delta.distance_squared_to(_rock_offset(direction))<4
+	return cell()==c and absf(delta.x)<=14 and delta.y>=13
+
+
+func _ensure_contact() -> bool:
+	if _at_resource():
+		return true
+	var p = _resource_path(gdata.cell)
+	if p == null:
+		_blocked()
+	else:
+		_go(p,"gather",gdata)
+	return false
+
+
 func _job_gather(res_list: Array) -> bool:
 	for res in res_list:
 		var o = w.find_resource(res, pos, id)
 		if o != null:
-			var p = w.path_any(pos, w.target_cells(Vector2i(o.x, o.y)))
+			var p = _resource_path(Vector2i(o.x, o.y))
 			if p != null:
 				w.claim_obj(o, self)
 				act = "Идёт добывать: " + str(G.RES_NAME[res])
@@ -881,6 +936,8 @@ func _start_sleep() -> void:
 
 
 func _begin_gather() -> void:
+	if not _ensure_contact():
+		return
 	var c: Vector2i = gdata.cell
 	var o = w.obj_at(c)
 	if o == null or int(o.amt) <= 0:
@@ -893,13 +950,20 @@ func _begin_gather() -> void:
 	if (info.res == "stone" or info.res == "iron" or info.res == "coal" or info.res == "crystal") and tools.has("pickaxe"):
 		dur *= 0.6
 	_face(c)
+	var dx: float = w.center_of(c).x-pos.x
+	if absf(dx)>1:
+		dir = 3 if dx>0 else 2
+	frame = 0
 	_begin_work("gather", dur, "Добывает: " + str(info.name))
+	snd_t = 0.46
 
 
 # ------------------------------------------------------------------ работа
 func _work(dt: float) -> void:
+	if work_kind=="gather" and not _ensure_contact():
+		return
 	frame += w.real_dt(dt) * 6.0
-	snd_t -= dt
+	snd_t -= w.real_dt(dt) if work_kind=="gather" else dt
 	match work_kind:
 		"build":
 			var b = w.get_building(int(gdata.bid))
@@ -939,7 +1003,8 @@ func _work(dt: float) -> void:
 		"gather", "mine":
 			if snd_t <= 0.0:
 				snd_t = 1.0
-				w.sfx_at(pos, "chop" if (work_kind == "gather" and _gather_is_wood()) else "mine")
+				if work_kind=="mine" or w.obj_at(gdata.cell).t not in ["bush","mush"]:
+					w.sfx_at(pos, "chop" if (work_kind == "gather" and _gather_is_wood()) else "mine")
 	timer -= dt
 	if timer <= 0.0:
 		_finish_work()
@@ -1017,6 +1082,8 @@ func _finish_work() -> void:
 
 
 func _finish_gather() -> void:
+	if not _ensure_contact():
+		return
 	var c: Vector2i = gdata.cell
 	var o = w.obj_at(c)
 	if o == null or int(o.amt) <= 0:

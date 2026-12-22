@@ -1269,6 +1269,11 @@ func _show_card() -> void:
 				card_box.add_child(_btn("Снести (вернёт половину)", _demolish.bind(b)))
 			else:
 				card_box.add_child(_btn("Отменить стройку (вернёт %d%%)" % int(round(world.refund_fraction(b) * 100.0)), _demolish.bind(b)))
+		"remains":
+			var item: Dictionary = s.ref
+			title.text = {"bush":"Собранный куст","mush":"Грибница"}.get(item.get("t",""),"Пень")
+			body.text = "Освободить место для постройки. Здесь больше ничего не вырастет."
+			card_box.add_child(_btn("Убрать · +1 дерево", _clear_remains.bind(item)))
 		"obj":
 			var o: Dictionary = s.ref
 			var oi: Dictionary = G.OBJ[o.t]
@@ -1281,6 +1286,15 @@ func _show_card() -> void:
 				body.text = "Запас: %d %s" % [int(o.amt), str(G.RES_NAME.get(oi.res, ""))]
 				if int(o.amt) > 0:
 					card_box.add_child(_btn("Добыть", _order.bind("gather")))
+
+
+func _clear_remains(item: Dictionary) -> void:
+	if world.clear_remains(item):
+		_update_hud()
+	else:
+		_toast("Место уже изменилось")
+	world.selected = {}
+	card.visible = false
 
 
 func _demolish(b: Dictionary) -> void:
@@ -1361,7 +1375,17 @@ func _process(delta: float) -> void:
 		save_game(true)
 	if world.selected.has("kind") and card.visible:
 		var sk: String = world.selected.kind
-		if sk == "building" and world.selected.ref.done and int(world.selected.ref.lvl) != card_level:
+		if sk in ["obj","remains"]:
+			var item: Dictionary = world.selected.ref
+			var cell := Vector2i(item.x,item.y)
+			var debris = world.remains_at(cell)
+			if sk=="obj" and is_same(debris,item):
+				world.selected = {"kind":"remains","ref":item}
+				_show_card()
+			elif (sk=="remains" and not is_same(debris,item)) or (sk=="obj" and not is_same(world.obj_at(cell),item)):
+				world.selected = {}
+				card.visible = false
+		elif sk == "building" and world.selected.ref.done and int(world.selected.ref.lvl) != card_level:
 			_show_card()
 		elif sk == "animal" and not world.selected.ref.alive:
 			world.selected = {}

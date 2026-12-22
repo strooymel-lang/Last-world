@@ -252,6 +252,75 @@ func check_rotation_ui(gs) -> void:
 	gs._end_build()
 
 
+func check_fieldwork() -> void:
+	var w := World.new()
+	add_child(w)
+	w.new_world(784)
+	w.animals.clear()
+	w.horse_rng.seed = 17
+	var start := w.horse_pos
+	var safe := true
+	var travel := 0.0
+	for i in 240:
+		var prev := w.horse_pos
+		w._walk_horse(0.05)
+		var step := prev.distance_to(w.horse_pos)
+		travel += step
+		safe = safe and step<1.46 and w._horse_clear(w.cell_of(w.horse_pos))
+	check("конь гуляет по суше без скачков",start!=Vector2.ZERO and travel>40 and safe,str(travel))
+	var v: Villager = w.villagers[0]
+	v.goal = "tame"
+	v.state = "walk"
+	var stop := w.horse_pos
+	for i in 20:
+		w._walk_horse(0.1)
+	check("конь ждёт идущего к нему копейщика",stop==w.horse_pos)
+	v.interrupt()
+	var c: Vector2i = w.spawn_cell+Vector2i(3,3)
+	var home := w.center_of(c+Vector2i(-2,-2))
+	for kind in ["tree","dead","rock","iron","coal","crystal","bush","mush"]:
+		w.remove_obj(c)
+		w._put(c.x,c.y,kind)
+		w._set_blocked(c,G.OBJ[kind].solid)
+		v.interrupt()
+		v.pos = home
+		v.order = {"type":"gather","cell":c}
+		var ok := v._do_order()
+		for i in 120:
+			if v.state!="walk":
+				break
+			v.tick(0.05)
+		check("вплотную к ресурсу "+kind,ok and v.state=="work" and v._at_resource() and v.pos.distance_to(w.center_of(c)+Vector2(0,14))<18,str(v.pos-w.center_of(c)))
+		var amount := int(w.obj_at(c).amt)
+		v.pos = home
+		v._work(15)
+		check("запрет добычи издалека "+kind,w.obj_at(c).amt==amount and v.state=="walk")
+		for i in 120:
+			if v.state!="walk":
+				break
+			v.tick(0.05)
+		v._work(15)
+		check("добыча после возвращения "+kind,w.obj_at(c)==null or int(w.obj_at(c).amt)<amount)
+		v.interrupt()
+		v.order = {}
+	w.remove_obj(c)
+	w.stock.wood = w.stock_cap()
+	for kind in ["tree","bush","mush"]:
+		w._put(c.x,c.y,kind)
+		var obj = w.obj_at(c)
+		check("живой ресурс нельзя убрать "+kind, not w.clear_remains(obj))
+		obj.amt = 0
+		w.deplete_obj(obj)
+		var picked := w.pick(w.center_of(c))
+		var before := w.get_stock("wood")
+		var removed: bool = picked.get("kind")=="remains" and w.clear_remains(picked.ref)
+		check("расчистка один раз "+kind,removed and not w.clear_remains(picked.ref) and w.get_stock("wood")==before+1 and w.can_place("wall",c))
+	w.place_building("wall",c,true)
+	w._regrow(125)
+	check("на очищенной земле под стеной ничего не растёт",w.obj_at(c)==null and w.remains_at(c)==null)
+	w.queue_free()
+
+
 func check_frontier() -> void:
 	var w := World.new()
 	add_child(w)
@@ -1108,6 +1177,16 @@ func _ready() -> void:
 	gs.set_process(true)
 	gs._update_hud()
 	await get_tree().process_frame
+	var cut_cell: Vector2i = gs.world.spawn_cell + Vector2i(2,3)
+	gs.world._put(cut_cell.x,cut_cell.y,"tree")
+	gs.world.deplete_obj(gs.world.obj_at(cut_cell))
+	gs.world.selected = gs.world.pick(gs.world.center_of(cut_cell))
+	gs._show_card()
+	var salvage = gs.card_box.get_child(-1)
+	var wood_before: int = gs.world.get_stock("wood")
+	if salvage is Button and salvage.text.contains("Убрать"):
+		salvage.pressed.emit()
+	check("кнопка пня освобождает землю и даёт дерево",gs.world.get_stock("wood")==wood_before+1 and not gs.card.visible and gs.world.remains_at(cut_cell)==null)
 	check_rotation_ui(gs)
 	var fire = gs.world.nearest_building_of(gs.world.center_of(gs.world.spawn_cell), ["campfire"])
 	gs.world.selected = {"kind": "building", "ref": fire}
@@ -1210,5 +1289,6 @@ func _ready() -> void:
 	check_arrows()
 	check_raid_progress()
 	check_frontier()
+	check_fieldwork()
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

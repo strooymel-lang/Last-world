@@ -82,6 +82,12 @@ const RAID_DELAY_MAX := 900.0
 var raid_cd := FIRST_RAID_DELAY
 var snow_cover := 0.0
 var horse_pos := Vector2.ZERO
+var horse_goal := Vector2.ZERO
+var horse_wait := 0.0
+var horse_phase := 0.0
+var horse_side := -1.0
+var horse_moving := false
+var horse_rng := RandomNumberGenerator.new()
 var crews := {}
 var art = preload("res://scripts/frontier.gd").new()
 
@@ -109,12 +115,63 @@ func release_mount(v: Villager) -> void:
 	v.mounted = false
 	if horse_pos == Vector2.ZERO:
 		horse_pos = v.pos
+		horse_goal = Vector2.ZERO
+
+
+func _horse_clear(c: Vector2i) -> bool:
+	if not in_map(c):
+		return false
+	var i := c.y*W+c.x
+	return revealed[i] != 0 and solid[i] == 0 and bgrid[i] == 0 and tiles[i] > G.T_SHALLOW and objs[i] == null
+
+
+func _walk_horse(dt: float) -> void:
+	horse_moving = false
+	if horse_pos == Vector2.ZERO:
+		horse_goal = Vector2.ZERO
+		return
+	# The spearman's route ends at the current position, so wait for him.
+	for v in villagers:
+		if v.alive and v.goal == "tame" and v.state in ["walk","work"]:
+			return
+	horse_wait = maxf(0.0,horse_wait-dt)
+	if horse_wait > 0:
+		return
+	var here := cell_of(horse_pos)
+	if horse_goal == Vector2.ZERO:
+		var options: Array[Vector2i] = []
+		for direction in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+			for step in range(1,4):
+				var c: Vector2i = here + direction*step
+				if not _horse_clear(c) or (c-spawn_cell).length_squared()>maxi(100,(here-spawn_cell).length_squared()):
+					break
+				options.append(c)
+		if options.is_empty():
+			horse_wait = 1.0
+			return
+		horse_goal = center_of(options[horse_rng.randi_range(0,options.size()-1)])
+	var next := horse_pos.move_toward(horse_goal,29.0*dt)
+	if not _horse_clear(cell_of(next)):
+		horse_goal = Vector2.ZERO
+		horse_wait = 0.35
+		return
+	var delta := next-horse_pos
+	if absf(delta.x)>0.01:
+		horse_side = signf(delta.x)
+	horse_phase = fposmod(horse_phase+delta.length()*TAU/30.0,TAU)
+	horse_moving = true
+	horse_pos = next
+	if horse_pos == horse_goal:
+		horse_goal = Vector2.ZERO
+		horse_wait = horse_rng.randf_range(1.4,3.8)
 
 
 func _pasture() -> void:
-	if horse_pos != Vector2.ZERO and walkable_px(horse_pos) and not in_water_px(horse_pos) and obj_at(cell_of(horse_pos)) == null:
+	if horse_pos != Vector2.ZERO and _horse_clear(cell_of(horse_pos)):
 		return
 	horse_pos = Vector2.ZERO
+	horse_goal = Vector2.ZERO
+	horse_wait = 0.0
 	var riders := 0
 	for v in villagers:
 		if v.mounted:
@@ -123,7 +180,7 @@ func _pasture() -> void:
 		return
 	var origin := center_of(spawn_cell)
 	for c in land_cells_near(origin + Vector2(128, 96), 6, 64):
-		if revealed[c.y * W + c.x] and objs[c.y * W + c.x] == null and path_any(origin + Vector2(0,64), [c]) != null:
+		if _horse_clear(c) and (_horse_clear(c+Vector2i.LEFT) or _horse_clear(c+Vector2i.RIGHT) or _horse_clear(c+Vector2i.UP) or _horse_clear(c+Vector2i.DOWN)) and path_any(origin + Vector2(0,64), [c]) != null:
 			horse_pos = center_of(c)
 			break
 
@@ -1181,6 +1238,41 @@ func _near_revealed(c: Vector2i, r: int) -> bool:
 	return false
 
 
+func remains_at(c: Vector2i) -> Variant:
+	if not in_map(c):
+		return null
+	var i := c.y*W+c.x
+	if revealed[i]==0 or bgrid[i]!=0:
+		return null
+	var obj = objs[i]
+	if obj != null:
+		return obj if obj.t in ["bush","mush"] and int(obj.amt)==0 else null
+	for st in stumps:
+		if st.x==c.x and st.y==c.y:
+			return st
+	return null
+
+
+func clear_remains(item: Dictionary) -> bool:
+	var c := Vector2i(item.x,item.y)
+	if not is_same(remains_at(c),item):
+		return false
+	if item.has("amt"):
+		remove_obj(c)
+	else:
+		stumps.erase(item)
+	# The single salvage reward must not be lost at the storage limit.
+	stock.wood = get_stock("wood")+1
+	fx_text(center_of(c),"+1 Дерево",Color("ffdb89"))
+	return true
+
+
+func _clear_footprint(c: Vector2i) -> void:
+	var item = remains_at(c)
+	if item!=null and not item.has("amt"):
+		clear_remains(item)
+
+
 func remove_obj(c: Vector2i) -> void:
 	var i := c.y * W + c.x
 	var o = objs[i]
@@ -1589,6 +1681,7 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) ->
 	next_bid += 1
 	buildings[b.id] = b
 	for fc in footprint_cells(b):
+		_clear_footprint(fc)
 		bgrid[fc.y * W + fc.x] = b.id
 		if bool(info.solid):
 			_set_blocked(fc, true)
@@ -1639,6 +1732,7 @@ func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 	b.sy = rs.y
 	b.rot = rot
 	for fc in footprint_cells(b):
+		_clear_footprint(fc)
 		bgrid[fc.y * W + fc.x] = int(b.id)
 		if bool(G.BUILD[t].solid):
 			_set_blocked(fc, true)
@@ -2272,7 +2366,7 @@ func _separate_villagers() -> void:
 			var axis := delta.normalized() if delta.length_squared() > 0.001 else Vector2.RIGHT.rotated(float(v.id + u.id) * 2.4)
 			var push := axis * (12.0 - delta.length()) * 0.5
 			for actor in [v, u]:
-				if actor.on_break() or actor.state == "walk":
+				if actor.on_break() or actor.state == "walk" or (actor.state=="work" and actor.work_kind=="gather"):
 					continue
 				var offset := push if actor == v else -push
 				if u.on_break() or v.on_break() or u.state == "walk" or v.state == "walk":
@@ -2296,6 +2390,7 @@ func _sim(dt: float) -> void:
 		temp_mod_t -= dt
 		if temp_mod_t <= 0.0:
 			temp_mod = 0.0
+	_walk_horse(real_dt(dt))
 	crews.clear()
 	for v in villagers.duplicate():
 		v.tick(dt)
@@ -2918,7 +3013,7 @@ func _draw() -> void:
 						_draw_obj(it[2])
 					4:
 						_shadow(horse_pos,14)
-						art.horse(self,horse_pos,-1.0,0.06*sin(anim_t*2),false,0.0)
+						art.horse(self,horse_pos,horse_side,horse_phase if horse_moving else 0.0,false,0.0,0.0 if horse_moving else horse_wait)
 	_draw_falls()
 	# A quiet, purely symbolic memorial; no extra PointLight2D slots.
 	for m in memorials:
@@ -2974,6 +3069,8 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 		var tt := float(st.t)
 		draw_rect(Rect2(bc + Vector2(-5, -5), Vector2(10, 5)), Color(0.36, 0.24, 0.14))
 		draw_rect(Rect2(bc + Vector2(-5, -6), Vector2(10, 2)), Color(0.55, 0.4, 0.25))
+		if selected.get("kind","")=="remains" and is_same(selected.ref,st):
+			draw_arc(bc-Vector2(0,3),10,0,TAU,20,Color("f0c669"),1.5)
 		if tt > 15.0:
 			var sc := clampf(0.18 + (tt - 15.0) / 45.0 * 0.82, 0.18, 0.95)
 			var ti := _tree_tex(int(st.v))
@@ -3028,7 +3125,7 @@ func _draw_obj(o: Dictionary) -> void:
 	if (t == "ruin" or t == "cave") and int(o.amt) <= 0:
 		mod = Color(0.75, 0.75, 0.8)
 	_spr(tex, Rect2(fr * fw, 0, fw, fh), bc, false, mod)
-	if selected.get("kind", "") == "obj" and selected.ref == o:
+	if selected.get("kind", "") in ["obj","remains"] and selected.ref == o:
 		draw_arc(bc + Vector2(0, -12), 15.0, 0.0, TAU, 20, Color(1, 0.9, 0.3), 2.0)
 
 
@@ -3058,12 +3155,48 @@ func _draw_ultra_person(v: Villager, sc: Vector2i) -> void:
 			_swim_ripples(v.pos,v.swim,v.id,-34.0)
 
 
+func _draw_harvest(v: Villager, obj: Dictionary) -> void:
+	var base := center_of(v.gdata.cell)+Vector2(0,14)
+	var side := -1.0 if base.x<v.pos.x else 1.0
+	var gather: bool = obj.t in ["bush","mush"]
+	var wood: bool = obj.t in ["tree","dead"]
+	var phase := fposmod(v.frame/6.0,1.0)
+	var hit := smoothstep(0.18,0.46,phase)*(1-smoothstep(0.59,0.99,phase))
+	var tilt := hit*(0.39 if gather else 0.18)
+	draw_set_transform(v.pos,side*tilt,Vector2.ONE)
+	if G.ultra != null:
+		G.ultra.person(self,v.prof,Vector2(0,2),0,0,side<0)
+	else:
+		var body := G.tex("ch_%s_%d" % [G.prof_sprite(v.prof),v.hair])
+		draw_texture_rect_region(body,Rect2(-8,-21,-16 if side>0 else 16,24),Rect2(0,48,16,24))
+	draw_set_transform(Vector2.ZERO)
+	var shoulder := v.pos+Vector2(side*(2+tilt*12),-13)
+	var contact := base+Vector2(-side*2,-11 if wood else -6)
+	if not wood and not gather:
+		contact = center_of(v.gdata.cell)+(v.pos-center_of(v.gdata.cell)).limit_length(10)
+	var hand := shoulder+Vector2(3*side,3)
+	if gather:
+		hand = hand.lerp(contact,hit)
+	else:
+		var head := (v.pos+Vector2(-3*side,-24)).lerp(contact,hit)
+		hand = hand.lerp(shoulder.lerp(contact,0.42),hit)
+		draw_line(hand-(head-hand)*0.36,head,Color("ac7943"),1.9)
+		if wood:
+			draw_line(head-Vector2(0,2.6),head+Vector2(0,2.6),Color("b1c6d0"),3.5)
+		else:
+			draw_line(head+Vector2(-4,-1),head+Vector2(4,1),Color("bdcbd1"),2)
+	draw_line(shoulder,hand,Color("68412e"),3)
+	draw_circle(hand,1.65,Color("e9b684"))
+
+
 func _draw_villager(v: Villager) -> void:
 	_shadow(v.pos + Vector2(0, 2), 14.0 if v.mounted else 7.0)
 	var sc := v.sprite_cell()
 	if G.settings.motion == 0:
 		sc.x = sc.x & 2
-	if v.mounted and v.state != "sleep" and not in_water_px(v.pos):
+	if v.state=="work" and v.work_kind=="gather" and v._at_resource():
+		_draw_harvest(v,obj_at(v.gdata.cell))
+	elif v.mounted and v.state != "sleep" and not in_water_px(v.pos):
 		var thrust := sin(clampf((1.0-v.atk_cd)*3.0,0,1)*PI) if v.state=="hunt" else 0.0
 		var side := (-1.0 if v.dir==2 else 1.0) if v.dir>=2 else v.facing
 		art.horse(self,v.pos,side,v.gait*TAU if v.travelling else 0.0,true,thrust)
@@ -3499,6 +3632,9 @@ func _draw_overlay() -> void:
 
 # =================================================================== выбор объектов
 func pick(wp: Vector2) -> Dictionary:
+	var debris = remains_at(cell_of(wp))
+	if debris != null:
+		return {"kind":"remains","ref":debris}
 	var best = null
 	var bd := 20.0
 	for v in villagers:
@@ -3666,6 +3802,8 @@ func load_dict(d: Dictionary) -> bool:
 			_make_light(b)
 	assign_homes()
 	var mount_point: Array = d.get("horse", [0,0])
+	horse_goal = Vector2.ZERO
+	horse_wait = 0.0
 	horse_pos = Vector2(mount_point[0],mount_point[1])
 	_pasture()
 	if season() == 3:
