@@ -3,9 +3,6 @@ extends RefCounted
 # Житель посёлка: потребности, профессия и собственный ИИ (конечный автомат).
 
 const SPEED := 54.0
-const PHRASES := ["Тяжёлые времена...", "Хоть бы зима была мягкой", "Слышал вой волков?", "Надо запасти больше дров",
-	"Что там, за горами?", "Держимся, друг", "Скоро стемнеет", "Руины хранят тайны", "Мой дед говорил: мир ещё оживёт",
-	"Костёр — это жизнь", "Пахнет дождём"]
 const WANT_TOOLS := {"miner": ["axe", "pickaxe"], "hunter": ["spear"], "guard": ["spear"]}
 
 var id := 0
@@ -50,6 +47,7 @@ var last_say := ""
 var last_say_t := -100.0
 var w
 var say := ""
+var say_duration := 0.0
 var say_t := 0.0
 var act := "Отдыхает"
 var work_kind := ""
@@ -116,6 +114,7 @@ func _mood_tick(dt: float) -> void:
 
 func bubble(t: String, secs: float = 3.0, log: bool = true) -> void:
 	say = t
+	say_duration = secs
 	say_t = secs
 	if log and w != null:
 		w.log_say(self, t)
@@ -153,7 +152,7 @@ func _swim_tick(dt: float) -> void:
 func tick(dt: float) -> void:
 	if not alive:
 		return
-	say_t = maxf(0.0, say_t - dt)
+	say_t = maxf(0.0, say_t - (w.real_dt(dt) if state == "talk" else dt))
 	chat_cd = maxf(0.0, chat_cd - dt)
 	atk_cd = maxf(0.0, atk_cd - dt)
 	_mood_tick(dt)
@@ -497,7 +496,7 @@ func _flee(warn := true) -> bool:
 		var p = w.path_any(pos, w.access_cells(b))
 		if p != null:
 			act = "Убегает"
-			return _go(p, "wander", {})
+			return _go(p, "retreat", {})
 	return false
 
 
@@ -675,20 +674,6 @@ func _job_explore() -> bool:
 
 
 func _wander() -> bool:
-	if chat_cd <= 0.0:
-		var o = w.idle_neighbor(self, 52.0)
-		if o != null:
-			chat_cd = 90.0
-			o.chat_cd = 90.0
-			w.start_chat(self, o)
-			add_skill(prof, 0.04)
-			o.add_skill(o.prof, 0.04)
-			o.interrupt()
-			o.act = "Беседует"
-			o.timer = 3.5
-			act = "Беседует"
-			timer = 3.5
-			return true
 	var c := cell()
 	var found := false
 	for attempt in 18:
@@ -778,7 +763,7 @@ func _arrive() -> void:
 				_begin_work("loot", 6.0, "Обыскивает")
 		"explore":
 			_idle(0.8)
-		"patrol", "wander":
+		"patrol", "wander", "retreat":
 			_idle(randf_range(1.0, 3.0))
 		"raid":
 			_idle(0.5)

@@ -82,6 +82,64 @@ func find_deep_near_land(w, min_d: int, max_d: int) -> Variant:
 var g_deep := 0
 
 
+func check_dialogues() -> void:
+	var scene := World.new()
+	add_child(scene)
+	scene.new_world(777)
+	scene.animals.clear()
+	var a = scene.villagers[0]
+	var b = scene.villagers[1]
+	a.pos = scene.center_of(scene.spawn_cell)
+	b.pos = a.pos + Vector2(80, 0)
+	check("нет бесед на расстоянии или с собой", not scene.start_chat(a, b) and not scene.start_chat(a, a))
+	b.pos = a.pos + Vector2(18, 0)
+	var log_size := scene.chat_log.size()
+	var ok := scene.start_chat(a, b)
+	check("соседи повернулись друг к другу", ok and a.dir == 3 and b.dir == 2)
+	if ok:
+		var expected: Array = scene.conversation.lines
+		var spoken := []
+		var last := 0
+		var alternating := true
+		scene.speed = 3.0
+		for i in 240:
+			scene._update_chat(0.3)
+			if scene.conversation.is_empty():
+				break
+			a.tick(0.3)
+			b.tick(0.3)
+			if a.say_t > 0 and b.say_t > 0:
+				alternating = false
+			if scene.conversation.index != last:
+				spoken.append(a.say if last % 2 == 0 else b.say)
+				last += 1
+		check("связный диалог по очереди на x3", alternating and spoken == expected and last >= 3)
+		check("разговор завершён без спама", scene.chat_log.size() == log_size and a.state == "idle" and b.state == "idle")
+		check("пауза перед повторным разговором", not scene.start_chat(a, b))
+		a.chat_cd = 0.0
+		b.chat_cd = 0.0
+		scene.start_chat(a, b)
+		scene.raid_on = true
+		scene._update_chat(0.1)
+		check("налёт прерывает разговор", scene.conversation.is_empty() and a.state == "idle" and b.state == "idle")
+		scene.raid_on = false
+	var themes := {}
+	for i in 20:
+		themes[scene._choose_scene(a)[0]] = true
+	check("20 разных тем подряд", themes.size() == 20)
+	var site = find_free(scene, "house", 0, [])
+	if site != null:
+		var house = scene.place_building("house", site, true)
+		check("при закладке нет салюта", scene.fireworks.is_empty())
+		scene.finish_building(house)
+		check("салют при завершении", not scene.fireworks.is_empty())
+		scene._update_fireworks(2.0)
+		check("искры исчезают", scene.fireworks.is_empty())
+		scene.finish_upgrade(house)
+		check("салют после повышения уровня", house.lvl == 2 and not scene.fireworks.is_empty())
+	scene.queue_free()
+
+
 func _ready() -> void:
 	seed(777)
 	var g = get_node("/root/G")
@@ -723,5 +781,6 @@ func _ready() -> void:
 		check("прокрутка пальцем: сдвиг на 16 px (порог 12) прокручивает панель на те же 16 px", after_v - before_v == 16, "было %d стало %d" % [before_v, after_v])
 	gs.queue_free()
 
+	check_dialogues()
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

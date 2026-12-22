@@ -173,11 +173,6 @@ var chat_ver := 0
 var chat_purge_t := 5.0
 const CHAT_LIFE_MS := 120000
 
-const QUARRELS := [["Ты опять ничего не делаешь!", "А ты сам-то много наработал?"], ["Это мой инструмент!", "Не жадничай, он общий"],
-	["Опять болтаешь, а работа стоит!", "Отстань, я устал"], ["Ты занял моё место у костра!", "Тут всем хватит"],
-	["Кто съел мои ягоды?!", "Не я, честное слово"]]
-
-
 func hint(key: String, text: String, cd: float = 90.0) -> bool:
 	# важная подсказка: отдельный стиль в чате, крупный текст на экране и перчатка у кнопки чата
 	if time_s < float(hint_cd.get(key, 0.0)):
@@ -254,49 +249,6 @@ func add_chat(who: String, text: String) -> void:
 	chat_unread += 1
 
 
-func _topic_lines(v) -> Array:
-	var out: Array = ["Тяжёлые времена...", "Держимся, друг!", "Что там, за горами?", "Мой дед говорил: мир ещё оживёт", "Как дела?", "Работы сегодня много!", "Как жизнь?", "Эй, ты слышал новости?"]
-	match weather:
-		"rain":
-			out += ["Опять дождь...", "Промок до нитки", "После дождя грибы пойдут"]
-		"storm":
-			out += ["Гроза! Лучше не выходить", "Слышишь, как гремит?"]
-		"snow":
-			out += ["Снег пошёл, пора греться", "Холодает с каждым днём"]
-		"cloudy":
-			out += ["Небо хмурится"]
-		_:
-			out += ["Погода сегодня отличная", "Солнышко — красота"]
-	if is_night():
-		out += ["Ночью в лесу страшно", "Скоро рассвет?"]
-	elif hour() > 17.0:
-		out += ["Скоро стемнеет", "Пора заканчивать дела"]
-	if food_total() < 12:
-		out += ["Еды маловато, надо охотиться", "Живот урчит"]
-	else:
-		out += ["Запасов хватит надолго"]
-	if get_stock("wood") < 10:
-		out += ["Надо запасти больше дров"]
-	if nearest_hostile(v.pos, 420.0) != null:
-		out += ["Слышал вой волков?", "Звери рядом, держитесь вместе"]
-	match str(v.prof):
-		"builder":
-			out += ["Стройка идёт, нужны доски", "Хороший дом — крепкий дом"]
-		"hunter":
-			out += ["Видел свежие следы", "Мясо — залог зимы"]
-		"farmer":
-			out += ["Урожай будет хорошим", "Земля здесь плодородная"]
-		"miner":
-			out += ["Руды в горах много", "Кирка совсем затупилась"]
-		"fisher":
-			out += ["Рыба сегодня клюёт", "У воды всегда спокойно"]
-		"explorer":
-			out += ["За холмами что-то есть", "Руины хранят тайны"]
-		"gatherer":
-			out += ["Ягод в этом году много", "Грибы любят сырость"]
-	return out
-
-
 func _voice(v, angry: bool, line: String = "") -> void:
 	var g := "vf" if v.female else "vm"
 	var nm := ""
@@ -320,27 +272,137 @@ func _voice(v, angry: bool, line: String = "") -> void:
 	sfx_at(v.pos, nm, float(v.vpitch))
 
 
-func start_chat(v, o) -> void:
-	var quarrel := rng.randf() < 0.1
-	var a_line := ""
-	var b_line := ""
-	if quarrel:
-		var q: Array = QUARRELS[rng.randi() % QUARRELS.size()]
-		a_line = str(q[0])
-		b_line = str(q[1])
+const Dialogues = preload("res://scripts/dialogues.gd")
+var conversation := {}
+var recent_topics: Array = []
+var talk_check := 0.25
+
+func _choose_scene(v) -> Array:
+	var tags := [str(v.prof), weather]
+	if is_night():
+		tags.append("night")
+	if food_total() < 12:
+		tags.append("food")
+	if get_stock("wood") < 10:
+		tags.append("wood")
+	if raid_wave > 0:
+		tags.append("peace")
+	var contextual: Array = []
+	for tag in tags:
+		for scene in Dialogues.SCENES.get(tag, []):
+			if not recent_topics.has(scene[0]):
+				contextual.append(scene)
+	var pool: Array = []
+	for scene in Dialogues.SCENES.any + Dialogues.DISPUTES:
+		if not recent_topics.has(scene[0]):
+			pool.append(scene)
+	if not contextual.is_empty() and rng.randf() < 0.55:
+		pool = contextual
+	var lines: Array = pool[rng.randi() % pool.size()]
+	recent_topics.append(lines[0])
+	if recent_topics.size() > 20:
+		recent_topics.pop_front()
+	return lines
+
+
+func _can_pause(v) -> bool:
+	return v.alive and not v.inside and v.hp >= 60.0 and v.hunger >= 38.0 and v.thirst >= 35.0 and v.warmth >= 32.0 and v.energy >= 22.0 and v.order.is_empty() and v.order_q.is_empty() and not in_water_px(v.pos)
+
+
+func _close_pair(v, o) -> bool:
+	if raid_on or v == o or v.pos.distance_to(o.pos) > 52.0:
+		return false
+	for i in range(1, 7):
+		var point: Vector2 = v.pos.lerp(o.pos, float(i) / 7.0)
+		if not walkable_px(point) or in_water_px(point):
+			return false
+	return _can_pause(v) and _can_pause(o) and nearest_hostile(v.pos, 170.0) == null and nearest_hostile(o.pos, 170.0) == null
+
+
+func _free_to_chat(v) -> bool:
+	return (v.state == "idle" or (v.state == "walk" and v.goal == "wander")) and v.chat_cd <= 0.0 and v.say_t <= 0.0 and v.carry_total() == 0
+
+
+func start_chat(v, o) -> bool:
+	if not conversation.is_empty() or not _close_pair(v, o):
+		return false
+	for actor in [v, o]:
+		if not _free_to_chat(actor):
+			return false
+	var lines := _choose_scene(v)
+	conversation = {"pair": [v, o], "lines": lines, "index": 0, "wait": 0.25}
+	for actor in [v, o]:
+		actor.goal = ""
+		actor.state = "talk"
+		actor.act = "Беседует с " + str(o.vname if actor == v else v.vname)
+		actor.chat_cd = 95.0
+		actor.emote_t = 0.0
+		actor.say = ""
+	_face_pair(v, o)
+	return true
+
+
+func _face_pair(v, o) -> void:
+	var d: Vector2 = o.pos - v.pos
+	if absf(d.x) >= absf(d.y):
+		v.dir = 3 if d.x >= 0.0 else 2
+		o.dir = 5 - v.dir
 	else:
-		var l1: Array = _topic_lines(v)
-		var l2: Array = _topic_lines(o)
-		a_line = str(l1[rng.randi() % l1.size()])
-		b_line = str(l2[rng.randi() % l2.size()])
-	v.bubble(a_line, 4.0, false)
-	o.bubble(b_line, 4.0, false)
-	add_chat(v.vname + " → " + o.vname, a_line)
-	add_chat(o.vname + " → " + v.vname, b_line)
-	v.set_emote("angry" if quarrel else "talk", 3.5)
-	o.set_emote("angry" if quarrel else "talk", 3.5)
-	_voice(v, quarrel, a_line)
-	get_tree().create_timer(0.9).timeout.connect(func(): _voice(o, quarrel, b_line))
+		v.dir = 0 if d.y > 0.0 else 1
+		o.dir = 1 - v.dir
+
+
+func _end_chat() -> void:
+	for actor in conversation.pair:
+		if conversation.lines.has(actor.say):
+			actor.say_t = 0.0
+			actor.say = ""
+		if actor.alive and actor.state == "talk":
+			actor._idle(0.15)
+			actor.act = "Отдыхает"
+	conversation.clear()
+	talk_check = 4.0
+
+
+func _update_chat(dt: float) -> void:
+	if conversation.is_empty():
+		talk_check -= dt
+		if talk_check > 0.0 or raid_on:
+			return
+		talk_check = 0.6
+		for i in range(villagers.size() - 1, -1, -1):
+			var v = villagers[i]
+			if not _free_to_chat(v):
+				continue
+			for o in villagers:
+				if o != v and _free_to_chat(o) and start_chat(v, o):
+					return
+		return
+	var a = conversation.pair[0]
+	var b = conversation.pair[1]
+	if a.state != "talk" or b.state != "talk" or not _close_pair(a, b):
+		_end_chat()
+		return
+	_face_pair(a, b)
+	conversation.wait -= real_dt(dt)
+	if conversation.wait > 0.0:
+		return
+	var i := int(conversation.index)
+	if i >= conversation.lines.size():
+		a.add_skill(a.prof, 0.04)
+		b.add_skill(b.prof, 0.04)
+		_end_chat()
+		return
+	var speaker = conversation.pair[i % 2]
+	var listener = conversation.pair[1 - i % 2]
+	var line: String = conversation.lines[i]
+	var duration := clampf(1.35 + line.length() * 0.046, 2.0, 4.0)
+	speaker.bubble(line, duration, false)
+	speaker.set_emote("talk", duration)
+	listener.emote_t = 0.0
+	_voice(speaker, i < 2 and Dialogues.DISPUTES.has(conversation.lines), line)
+	conversation.index = i + 1
+	conversation.wait = duration + 0.22
 
 
 func warn(t: String) -> void:
@@ -1375,9 +1437,55 @@ func begin_upgrade(b: Dictionary) -> bool:
 	return true
 
 
+var fireworks: Array = []
+
+func _celebrate(b: Dictionary) -> void:
+	var base := Vector2((b.x + b.sx * 0.5) * T, b.y * T - 6)
+	if b.type == "tower":
+		base.y -= 78.0
+	var count := 1 if G.settings.low_gfx or b.type == "wall" else 3
+	for i in count:
+		var dest := base + Vector2([0, -21, 21][i], [-36, -19, -25][i])
+		fireworks.append({"p": dest, "age": -0.16 * i, "color": [Color("ffd570"), Color("73efdf"), Color("ff9877")][i]})
+	while fireworks.size() > 24:
+		fireworks.pop_front()
+
+
+func _update_fireworks(dt: float) -> void:
+	for i in range(fireworks.size() - 1, -1, -1):
+		fireworks[i].age += dt
+		if fireworks[i].age > 1.05:
+			fireworks.remove_at(i)
+
+
+func _draw_fireworks() -> void:
+	for f in fireworks:
+		var t := float(f.age)
+		if t < 0.0:
+			continue
+		var color: Color = f.color
+		if t < 0.25:
+			var tip: Vector2 = f.p + Vector2.DOWN * 44.0 * pow(1.0 - t * 4.0, 2)
+			draw_line(tip, tip + Vector2.DOWN * 8, color, 1.5)
+			draw_circle(tip, 2.0, Color.WHITE)
+			continue
+		t -= 0.25
+		var n := 8 if G.settings.low_gfx else 16
+		color.a = 1.0 - smoothstep(0.2, 0.8, t)
+		draw_circle(f.p, 6.0, Color(color, 0.65 * maxf(0.0, 1.0 - t * 7.0)))
+		for j in n:
+			var vel := Vector2.from_angle(TAU * j / n + f.p.x) * (55.0 if j % 2 else 83.0)
+			var past := maxf(t - 0.065, 0.0)
+			var spark: Vector2 = f.p + vel * t * (1.0 - 0.55 * t) + Vector2.DOWN * 42.0 * t * t
+			var tail: Vector2 = f.p + vel * past * (1.0 - 0.55 * past) + Vector2.DOWN * 42.0 * past * past
+			draw_line(tail, spark, color, 1.5)
+			draw_circle(spark, 1.3, Color(1, 1, 0.9, color.a))
+
+
 func finish_upgrade(b: Dictionary) -> void:
 	b.upg = 0.0
 	b.lvl = int(b.lvl) + 1
+	_celebrate(b)
 	msg("Улучшено: %s (уровень %d)" % [str(G.BUILD[b.type].name), int(b.lvl)])
 	sfx_at(center_of(Vector2i(b.x, b.y)), "build")
 	assign_homes()
@@ -1473,6 +1581,7 @@ func finish_building(b: Dictionary) -> void:
 	reveal(Vector2i(int(b.x) + int(b.sx) / 2, int(b.y) + int(b.sy) / 2), r)
 	_make_light(b)
 	assign_homes()
+	_celebrate(b)
 	msg("Построено: " + str(G.BUILD[b.type].name))
 	sfx_at(center_of(Vector2i(b.x, b.y)), "done")
 
@@ -1744,14 +1853,6 @@ func find_explore(pos: Vector2, vid: int) -> Variant:
 	return null
 
 
-func idle_neighbor(v, r: float) -> Variant:
-	for o in villagers:
-		if o != v and o.state == "idle" and not o.inside and o.chat_cd <= 0.0 and o.pos.distance_to(v.pos) < r:
-			return o
-	return null
-
-
-# =================================================================== животные и бой
 func nearest_hostile(pos: Vector2, r: float) -> Variant:
 	var best = null
 	var bd := r
@@ -2002,6 +2103,8 @@ func _separate_villagers() -> void:
 
 func _sim(dt: float) -> void:
 	time_s += dt
+	_update_fireworks(real_dt(dt))
+	_update_chat(dt)
 	warn_cd = maxf(0.0, warn_cd - dt)
 	upg_cd = maxf(0.0, upg_cd - dt)
 	_update_weather(dt)
@@ -2612,6 +2715,7 @@ func _draw() -> void:
 			draw_circle(mark, 8.5, Color("201a18"))
 			draw_arc(mark, 8.0, 0, TAU, 16, Color("edbf70"), 1.0)
 			draw_string(font, mark + Vector2(-8, 4), str(int(b.lvl)), HORIZONTAL_ALIGNMENT_CENTER, 16, 12, Color("fff1c5"))
+	_draw_fireworks()
 	_draw_overlay()
 
 
@@ -2704,7 +2808,15 @@ func _draw_villager(v: Villager) -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		draw_string(font, v.pos + Vector2(4, -14), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.9, 1))
 	else:
-		if in_water_px(v.pos):
+		if v.state == "talk":
+			var speaking := v.say_t > 0.0
+			var phase := anim_t * (11.0 if speaking else 4.5) + v.id
+			var lean := (0.065 if speaking else 0.028) * sin(phase)
+			var nod := (1.5 if speaking else 0.8) * absf(sin(phase * 0.65))
+			draw_set_transform(v.pos + Vector2(0, 3), lean, Vector2(-1 if v.dir == 3 else 1, 1.0 - nod / 24.0))
+			draw_texture_rect_region(tex, Rect2(-8, -24, 16, 24), Rect2(0, sc.y * 24, 16, 24), tint)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		elif in_water_px(v.pos):
 			_draw_swimmer(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos, v.dir == 3 and sc.y == 2, tint, float(v.swim), int(v.id), -34.0)
 		else:
 			_spr(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos + Vector2(0, 3), v.dir == 3 and sc.y == 2, tint)
@@ -2727,6 +2839,12 @@ func _draw_villager(v: Villager) -> void:
 			box_w = maxf(box_w, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
 		var box_size := Vector2(box_w + 14.0, float(lines.size()) * line_h + 10.0)
 		var box_pos := Vector2(v.pos.x - box_size.x * 0.5, v.pos.y - 48.0 - box_size.y)
+		var fade := smoothstep(0.0, 0.22, v.say_duration - v.say_t) * smoothstep(0.0, 0.28, v.say_t)
+		var bg := bubble_style.bg_color
+		var border := bubble_style.border_color
+		bubble_style.bg_color = Color(bg, bg.a * fade)
+		bubble_style.border_color = Color(border, border.a * fade)
+		box_pos.y += (1.0 - fade) * 7.0
 		draw_style_box(bubble_style, Rect2(box_pos, box_size))
 		var tail_x := v.pos.x
 		draw_colored_polygon(PackedVector2Array([
@@ -2734,12 +2852,14 @@ func _draw_villager(v: Villager) -> void:
 			Vector2(tail_x + 5.0, box_pos.y + box_size.y - 1.0),
 			Vector2(tail_x, v.pos.y - 37.0)
 		]), bubble_style.bg_color)
+		bubble_style.bg_color = bg
+		bubble_style.border_color = border
 		for i in lines.size():
 			var line := lines[i]
 			var line_size := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
 			var text_pos := Vector2(v.pos.x - line_size.x * 0.5, box_pos.y + 13.0 + float(i) * line_h)
-			draw_string_outline(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.015, 0.02, 0.025, 0.95))
-			draw_string(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.96, 0.84))
+			draw_string_outline(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.015, 0.02, 0.025, 0.95 * fade))
+			draw_string(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.96, 0.84, fade))
 	if v.hp < Villager.MAXHP * 0.6:
 		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16, 2)), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(v.pos + Vector2(-8, -28), Vector2(16.0 * v.hp / Villager.MAXHP, 2)), Color(0.85, 0.2, 0.2))
@@ -2761,6 +2881,13 @@ func _wrap_speech(raw: String, max_width: float, font_size: int) -> PackedString
 
 
 func _draw_emote(v: Villager) -> void:
+	if v.state == "talk" and v.say_t > 0.0:
+		var alpha := smoothstep(0.0, 0.22, v.say_duration - v.say_t) * smoothstep(0.0, 0.28, v.say_t)
+		for i in 3:
+			var height := 2.0 + 2.7 * absf(sin(anim_t * 8.0 + i * 1.1))
+			var center := v.pos + Vector2((i - 1) * 4, -30)
+			draw_line(center - Vector2.DOWN * height, center + Vector2.DOWN * height, Color(1, 0.84, 0.5, alpha), 2.2)
+		return
 	if v.emote == "" or v.emote_t <= 0.0 or v.state == "sleep":
 		return
 	var al := clampf(v.emote_t, 0.0, 0.5) * 2.0
