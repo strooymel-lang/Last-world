@@ -124,4 +124,7 @@ static func run(root) -> void:
 	root.add_child(intro)
 	root.check("Подпись автора при запуске",intro.get_node("Author").get_parsed_text()=="ARKADA_Play")
 	root.check("Старт без старой заставки",not ProjectSettings.get_setting("application/boot_splash/show_image") and intro.MENU.resource_path=="res://scenes/menu.tscn")
+	root.check("Звук заставки без повтора",not intro.SOUND.loop and absf(intro.SOUND.get_length()-intro.DURATION)<0.02)
+	intro._process(1.2)
+	root.check("Блик проходит по видимой надписи",intro.author.modulate.a>0.99 and absf(intro.shine.get_shader_parameter("sweep"))<100)
 	intro.free()

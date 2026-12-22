@@ -137,7 +137,6 @@ func _ready() -> void:
 		add_child(p)
 		_sfx_players.append(p)
 	apply_settings()
-	_start_track()
 
 
 func _get_track(idx:int)->AudioStreamOggVorbis:
