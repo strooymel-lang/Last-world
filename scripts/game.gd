@@ -460,19 +460,6 @@ func _build_overlay() -> void:
 
 
 # =================================================================== построение интерфейса
-# Keep each HUD line independent of font fallback metrics in Godot 4.3.
-func _hud_line(parent: Container, label: Label, width: float = 0.0) -> void:
-	var row := Control.new()
-	row.custom_minimum_size = Vector2(width, 27)
-	row.clip_contents = true
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(row)
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	row.add_child(label)
-
-
 func _build_ui() -> void:
 	layer = CanvasLayer.new()
 	layer.layer = 10
@@ -517,7 +504,9 @@ func _build_ui() -> void:
 		var l := Label.new()
 		l.text = "0"
 		l.add_theme_font_size_override("font_size", 17)
-		_hud_line(item, l, 72)
+		l.custom_minimum_size.x = 72
+		l.clip_text = true
+		item.add_child(l)
 		resources.add_child(item)
 		top_labels[k] = l
 	# Only the status column flexes. Long counters cannot push controls off screen.
@@ -532,7 +521,8 @@ func _build_ui() -> void:
 		label.add_theme_font_size_override("font_size", 16)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		_hud_line(status, label)
+		label.clip_text = true
+		status.add_child(label)
 	btn_chat = _btn("Чат", _show_chat, 84, "BtnChat", "u_chat")
 	btn_chat.custom_minimum_size.y = 34
 	hb.add_child(btn_chat)
@@ -550,7 +540,8 @@ func _build_ui() -> void:
 	hb.add_child(btn_menu)
 
 	toast_box = VBoxContainer.new()
-	toast_box.position = Vector2(10, 84)
+	toast_box.position = Vector2(10, top.size.y + 6)
+	top.resized.connect(func(): toast_box.position.y = top.size.y + 6)
 	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(toast_box)
 
