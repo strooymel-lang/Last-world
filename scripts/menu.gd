@@ -8,13 +8,14 @@ var box: VBoxContainer
 var settings_panel: PanelContainer
 var archives = preload("res://scripts/archives.gd").new()
 var btn_new: Button
+var btn_endless: Button
 
 
 const DISPLAY := preload("res://assets/type/CormorantBold.ttf")
 
 
 func _style_action(button: Button, main: bool) -> void:
-	button.custom_minimum_size.y = 64
+	button.custom_minimum_size.y = 60
 	button.add_theme_font_override("font",DISPLAY)
 	button.add_theme_font_size_override("font_size",32)
 	button.add_theme_color_override("font_color",Color("ffe6ae") if main else Color("f0dfbd"))
@@ -123,6 +124,10 @@ func _ready() -> void:
 	btn_new.custom_minimum_size = Vector2(0, 54)
 	btn_new.pressed.connect(_on_new)
 	box.add_child(btn_new)
+	btn_endless = Button.new()
+	btn_endless.text = "Бесконечный мир"
+	btn_endless.pressed.connect(_play_endless)
+	box.add_child(btn_endless)
 	var b3 := Button.new()
 	b3.text = "Настройки"
 	b3.custom_minimum_size = Vector2(0, 54)
@@ -136,7 +141,7 @@ func _ready() -> void:
 	b4.custom_minimum_size = Vector2(0, 54)
 	b4.pressed.connect(func(): get_tree().quit())
 	box.add_child(b4)
-	for button in [b1,btn_new,b3,b4]:
+	for button in [b1,btn_new,btn_endless,b3,b4]:
 		_style_action(button,button == (btn_new if b1.disabled else b1))
 
 	settings_panel = PanelContainer.new()
@@ -163,6 +168,31 @@ func _ready() -> void:
 	archives.hide()
 	add_child(archives)
 	archives.hidden.connect(func(): box.visible=true)
+
+
+func _play_endless() -> void:
+	G.sfx("click")
+	var latest := -1
+	var newest := -1
+	for i in 15:
+		if not archives.cache.get(i,{}).get("endless",false):
+			continue
+		var stamp := FileAccess.get_modified_time(G.slot_path(i))
+		if stamp > newest or (stamp == newest and i == G.active_slot):
+			latest = i
+			newest = stamp
+	if latest >= 0:
+		archives.enter_saved(latest)
+	elif G.free_slot() >= 0:
+		archives.start_new(true, "")
+	else:
+		box.hide()
+		archives.show()
+		archives.message.text = "Все 15 мест заняты. Для бесконечного мира нужно свободное место."
+		return
+	if is_inside_tree():
+		box.hide()
+		archives.show()
 
 
 func _on_new() -> void:

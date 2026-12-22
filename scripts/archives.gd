@@ -218,15 +218,19 @@ func erase_world(i: int) -> void:
 		else: message.text="Не удалось удалить файл")
 
 func create_world() -> void:
+	start_new(mode.selected==1, title.text.strip_edges())
+
+func start_new(endless_mode:bool, world_name:String) -> void:
 	var i := G.free_slot()
 	if i<0:
 		message.text="Все 15 мест заняты. Сначала освободи одно место."
 		return
 	G.active_slot=i
-	G.world_title=title.text.strip_edges() if not title.text.strip_edges().is_empty() else "Мир %d"%(i+1)
-	G.endless=mode.selected==1
+	G.world_title=world_name if not world_name.is_empty() else "Мир %d"%(i+1)
+	G.endless=endless_mode
 	G.want_continue=false
-	get_tree().change_scene_to_file("res://scenes/game.tscn")
+	if get_tree().change_scene_to_file("res://scenes/game.tscn")!=OK:
+		message.text="Не удалось создать мир."
 
 func open_world(i: int) -> void:
 	if edit_slot>=0 and edit_name.text.strip_edges()!=original_name:
