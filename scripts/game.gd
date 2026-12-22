@@ -117,6 +117,7 @@ func _ready() -> void:
 		cam.position = world.center_of(world.spawn_cell)
 	cam.make_current()
 	if not G.want_continue and get_tree().current_scene == self: save_game(true)
+	world.milestone.connect(G.record_feat)
 	world.message.connect(_toast)
 	world.banner.connect(_banner)
 	world.hint_posted.connect(func(_t): glove_t = 20.0)
@@ -142,6 +143,7 @@ func _ready() -> void:
 
 # =================================================================== сохранение
 func save_game(quiet: bool = false) -> void:
+	G.flush_feats()
 	if over or world.villagers.is_empty():
 		return
 	var d := world.to_dict()
@@ -190,6 +192,7 @@ func _exit_to_menu() -> void:
 
 func _on_game_over() -> void:
 	over = true
+	G.flush_feats()
 	G.delete_save()
 	var box := _open_panel("Посёлок погиб")
 	var l := Label.new()
@@ -443,6 +446,9 @@ func _build_ui() -> void:
 	touch.gui_input.connect(_on_touch)
 	root.add_child(touch)
 
+	var clouds := preload("res://scripts/cloud_layer.gd").new()
+	clouds.camera = cam
+	root.add_child(clouds)
 	fx_ctl = Control.new()
 	fx_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fx_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE

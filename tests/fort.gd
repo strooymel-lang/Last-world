@@ -96,7 +96,7 @@ static func run(root) -> void:
 	root.check("16 музыкальных файлов",ok)
 	var archive=preload("res://scripts/archives.gd").new()
 	root.add_child(archive)
-	root.check("Два режима при создании",archive.mode.get_item_text(0)=="Стандартный" and archive.mode.get_item_text(1)=="Бесконечный")
+	preload("res://tests/realms.gd").run(root)
 	root.check("Название не задаёт режим",archive.mode_name({"title":"Бесконечный"})=="Стандартный" and archive.mode_name({"title":"Стандартный","endless":true})=="Бесконечный")
 	var free:=G.free_slot()
 	if free>=0:

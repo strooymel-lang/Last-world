@@ -15,8 +15,7 @@ func mode_name(data:Dictionary)->String:
 
 var list := VBoxContainer.new()
 var message := Label.new()
-var title := LineEdit.new()
-var mode := OptionButton.new()
+signal request_new
 var folder := LineEdit.new()
 var login := LineEdit.new()
 var secret := LineEdit.new()
@@ -59,19 +58,12 @@ func _ready() -> void:
 	local.name="Мои миры"
 	tabs.add_child(local)
 	local.add_child(new_row)
-	title.placeholder_text="Название нового мира"
-	title.max_length=28
-	title.size_flags_horizontal=SIZE_EXPAND_FILL
-	new_row.add_child(title)
-	mode.add_item(STANDARD)
-	mode.add_item(ENDLESS)
-	new_row.add_child(mode)
-	button(new_row,"Создать",create_world)
+	button(new_row,"＋ Новый мир",request_new.emit)
 	local.add_child(edit_row)
 	edit_row.hide()
 	edit_row.add_child(edit_label)
 	edit_name.placeholder_text="Новое название мира"
-	edit_name.max_length=title.max_length
+	edit_name.max_length=28
 	edit_name.size_flags_horizontal=SIZE_EXPAND_FILL
 	edit_row.add_child(edit_name)
 	save_name=button(edit_row,"Сохранить",apply_name)
@@ -130,7 +122,9 @@ func refresh() -> void:
 		if exists and not cache.has(i):
 			var saved:=G.read_slot(i)
 			if saved.is_empty(): cache[i]={}
-			else: cache[i]={"title":saved.get("title","Прежний мир"),"endless":saved.get("endless",false),"time":saved.time,"people":saved.v.size()}
+			else:
+				var fort:Dictionary=saved.get("fort",{})
+				cache[i]={"seed":saved.get("seed",0),"kills":fort.get("kills",0),"giants":fort.get("giants",0),"title":saved.get("title","Прежний мир"),"endless":saved.get("endless",false),"time":saved.time,"people":saved.v.size()}
 		var d:Dictionary=cache.get(i,{}) if exists else {}
 		if exists:
 			name_text = str(d.get("title","Прежний мир" if i==0 else "Мир %d"%(i+1))) if not d.is_empty() else "Ошибка чтения"
@@ -219,9 +213,6 @@ func erase_world(i: int) -> void:
 			refresh()
 			message.text="Местный мир удалён"
 		else: message.text="Не удалось удалить файл")
-
-func create_world() -> void:
-	start_new(mode.selected==1, title.text.strip_edges())
 
 func start_new(endless_mode:bool, world_name:String) -> void:
 	var i := G.free_slot()

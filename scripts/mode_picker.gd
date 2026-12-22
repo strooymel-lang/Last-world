@@ -1,0 +1,82 @@
+extends Control
+
+signal back
+signal chosen(endless:bool, title:String)
+
+const FONT := preload("res://assets/type/CormorantBold.ttf")
+const NAMES := ["Стандартный","Бесконечный","Онлайн"]
+const GOLD := Color("e3bc7f")
+const REGIONS := [Rect2(99,235,424,518),Rect2(556,235,424,518),Rect2(1011,235,424,518)]
+var art: Texture2D
+var cards: Array[Button] = []
+var title := LineEdit.new()
+var cancel := Button.new()
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	art = load("res://assets/realms.webp")
+	texture_filter = TEXTURE_FILTER_LINEAR
+	for i in 3:
+		var card := Button.new()
+		card.name = NAMES[i]
+		card.flat = true
+		card.disabled = i == 2
+		card.draw.connect(_paint_card.bind(card,i))
+		if not card.disabled:
+			card.pressed.connect(_choose.bind(i))
+			card.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+		add_child(card)
+		cards.append(card)
+	title.placeholder_text = "Название мира (необязательно)"
+	title.max_length = 28
+	title.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.clear_button_enabled = true
+	title.text_submitted.connect(func(_text): title.release_focus())
+	add_child(title)
+	cancel.text = "Назад"
+	cancel.pressed.connect(back.emit)
+	add_child(cancel)
+	resized.connect(_layout)
+	_layout()
+
+func _choose(i:int) -> void:
+	chosen.emit(i == 1, title.text.strip_edges())
+
+func _layout() -> void:
+	var scale_factor := minf((size.y-138)/518.0, size.x/1400.0)
+	var extent := Vector2(424,518)*scale_factor
+	for i in 3:
+		cards[i].size = extent
+		cards[i].position = (size-extent)*0.5 + Vector2((i-1)*extent.x*1.08,-4)
+	title.size = Vector2(minf(540,size.x*0.55),50)
+	title.position = Vector2((size.x-title.size.x)/2,size.y-64)
+	cancel.size = Vector2(158,50)
+	cancel.position = Vector2(26,size.y-64)
+	queue_redraw()
+
+func _paint_card(card:Button,i:int) -> void:
+	var tone := Color.WHITE
+	if card.disabled: tone = Color(0.79,0.79,0.82)
+	elif card.button_pressed: tone = Color(0.78,0.78,0.78)
+	elif card.is_hovered() or card.has_focus(): tone = Color(1.13,1.13,1.13)
+	card.draw_texture_rect_region(art,Rect2(Vector2.ZERO,card.size),REGIONS[i],tone)
+	# Cover the reference's baked-in headings with the actual mode names.
+	var k := card.size.x/424.0
+	var rim:Color = [GOLD,Color("dcafd8"),Color("a09994")][i]
+	var fill:Color = [Color("432818"),Color("301b32"),Color("242327")][i]
+	var vertices := PackedVector2Array()
+	for p in [Vector2(88,16),Vector2(336,16),Vector2(360,43),Vector2(336,70),Vector2(88,70),Vector2(64,43),Vector2(88,16)]:
+		vertices.append(p*k)
+	card.draw_colored_polygon(vertices,fill)
+	card.draw_polyline(vertices,rim,2*k,true)
+	card.draw_string(FONT,Vector2(0,52*k),NAMES[i].to_upper(),HORIZONTAL_ALIGNMENT_CENTER,card.size.x,int(28*k),rim)
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO,size),Color(0.02,0.04,0.07,0.79))
+	var mid := size.x/2
+	draw_string(FONT,Vector2(0,44),"ВЫБОР РЕЖИМА",HORIZONTAL_ALIGNMENT_CENTER,size.x,36,GOLD)
+	for side in [-1,1]:
+		var point := Vector2(mid+side*184,32)
+		draw_line(point,Vector2(mid+side*size.x*.46,32),Color(GOLD,.6),1.5)
+		draw_colored_polygon(PackedVector2Array([point+Vector2(-5,0),point+Vector2(0,-8),point+Vector2(5,0),point+Vector2(0,8)]),GOLD)
+	draw_line(Vector2(0,size.y-76),Vector2(size.x,size.y-76),Color(GOLD,.55),1.5)

@@ -9,6 +9,10 @@ var settings_panel: PanelContainer
 var settings_scroll:=ScrollContainer.new()
 var gesture=preload("res://scripts/panel_gesture.gd").new()
 var archives = preload("res://scripts/archives.gd").new()
+var picker := preload("res://scripts/mode_picker.gd").new()
+var from_archive := false
+var journal := preload("res://scripts/journal.gd").new()
+var shortcuts := HBoxContainer.new()
 var btn_new: Button
 var btn_endless: Button
 
@@ -119,7 +123,8 @@ func _ready() -> void:
 	b1.custom_minimum_size = Vector2(0, 54)
 	b1.pressed.connect(func():
 		G.sfx("click")
-		_on_new())
+		box.hide()
+		archives.show())
 	box.add_child(b1)
 	btn_new = Button.new()
 	btn_new.text = "Новая игра"
@@ -180,7 +185,46 @@ func _ready() -> void:
 	archives.hide()
 	add_child(archives)
 	archives.hidden.connect(func(): box.visible=true)
+	G.load_feats(archives.cache)
+	shortcuts.set_anchors_preset(PRESET_TOP_RIGHT)
+	shortcuts.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	shortcuts.offset_left = -426
+	shortcuts.offset_right = -28
+	shortcuts.offset_top = 26
+	shortcuts.offset_bottom = 82
+	shortcuts.add_theme_constant_override("separation",12)
+	add_child(shortcuts)
+	for caption in ["!  Персонажи","Достижения"]:
+		var action := Button.new()
+		action.text = caption
+		action.size_flags_horizontal = SIZE_EXPAND_FILL
+		_style_action(action,false)
+		action.add_theme_font_size_override("font_size",23)
+		action.pressed.connect(_open_journal.bind(caption=="Достижения"))
+		shortcuts.add_child(action)
+	box.visibility_changed.connect(func(): shortcuts.visible=box.visible)
+	journal.hide()
+	add_child(journal)
+	journal.closed.connect(func(): box.show())
+	archives.request_new.connect(_on_new)
+	picker.hide()
+	add_child(picker)
+	picker.back.connect(func():
+		G.sfx("click")
+		picker.hide()
+		box.visible = not from_archive
+		archives.visible = from_archive)
+	picker.chosen.connect(func(endless:bool, title:String):
+		G.sfx("click")
+		picker.hide()
+		archives.show()
+		archives.start_new(endless, title))
 
+
+func _open_journal(stats:bool) -> void:
+	G.sfx("click")
+	box.hide()
+	journal.open(stats,archives.cache)
 
 func _play_endless() -> void:
 	G.sfx("click")
@@ -209,8 +253,14 @@ func _play_endless() -> void:
 
 func _on_new() -> void:
 	G.sfx("click")
+	from_archive = archives.visible
+	archives.hide()
 	box.hide()
-	archives.show()
+	if G.free_slot() < 0:
+		archives.show()
+		archives.message.text = "Все 15 мест заняты. Сначала освободи одно место."
+		return
+	picker.show()
 
 
 func _input(event:InputEvent)->void:

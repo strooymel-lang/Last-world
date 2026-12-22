@@ -3,6 +3,7 @@ extends Node2D
 # Мир: генерация, симуляция, отрисовка, сохранение.
 
 signal message(text: String)
+signal milestone(key:String)
 signal game_over
 signal hint_posted(text: String)
 signal banner(text: String, kind: String)
@@ -1322,6 +1323,7 @@ func deplete_obj(o: Dictionary) -> void:
 		o.rg = 0.0
 	else:
 		if o.t == "tree" or o.t == "dead":
+			milestone.emit("trees")
 			var fp := Vector2(int(o.x) * T + T * 0.5, int(o.y) * T + 30)
 			falls.append({"p": fp, "v": int(o.v), "t": 0.0, "dead": o.t == "dead"})
 			sfx_at(fp, "treefall")
@@ -2253,6 +2255,8 @@ func hit_animal(a, dmg: float, by) -> void:
 	a.flinch=0.17
 	a.recoil=-1.0 if by!=null and by.pos.x>a.pos.x else 1.0
 	a.hurt(dmg, by)
+	if was and not a.alive:
+		milestone.emit(a.kind if a.enemy=="" else a.enemy)
 	fx_text(a.pos, str(int(dmg)), Color(1, 0.85, 0.4))
 	if a.enemy!="":
 		if was and not a.alive and stronghold!=null:

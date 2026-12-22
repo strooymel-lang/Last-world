@@ -119,11 +119,10 @@ var want_continue := false
 var _tex := {}
 const TRACKS := ["hearth","valley","watch","frost","iron","siege","vigil","march","breach","rampart","embers","triumph","giants","market","moonwall","crown"]
 const SFX_VARIANTS := {"chop": 3, "mine": 3, "sword": 2}
-var _mus: Array = []
-var _mus_cur := -1
+var _music := AudioStreamPlayer.new()
+var _requested := -1
 var _mus_track := -1
-var _mus_t := 0.0
-var _mus_fade := 1.0
+var _mus_fade := 0.0
 var _mus_cache := {}
 var _sfx_players: Array = []
 var _sfx_cache := {}
@@ -133,11 +132,8 @@ var _sfx_last := {}
 func _ready() -> void:
 	load_settings()
 	Input.set_use_accumulated_input(false)
-	for i in 2:
-		var mp := AudioStreamPlayer.new()
-		mp.volume_db = -80.0
-		add_child(mp)
-		_mus.append(mp)
+	_music.volume_db = -80.0
+	add_child(_music)
 	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -171,42 +167,28 @@ func score(w)->int:
 	return 13 if w.raid_wave%2==0 else 10
 
 func _start_track(idx:=0)->void:
-	if idx==_mus_track: return
-	var st := _get_track(idx)
-	if st == null:
-		return
-	_mus_track = idx
-	_mus_cur = 0 if _mus_cur != 0 else 1
-	var p: AudioStreamPlayer = _mus[_mus_cur]
-	p.stream = st
-	p.volume_db = -80.0
-	p.play()
-	_mus_fade = 0.0
-	_mus_t = 0.0
+	if idx != _requested and _get_track(idx) != null:
+		_requested = idx
 
 
 func _process(delta: float) -> void:
 	if _settings_dirty and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		save_settings()
-	if _mus.is_empty() or _mus_cur < 0:
+	if _requested < 0:
 		return
-	_mus_t += delta
-	if _mus_fade < 1.0:
-		_mus_fade = minf(1.0, _mus_fade + delta / 2.2)
-	var base := float(settings.music) * 0.95
-	for i in 2:
-		var p: AudioStreamPlayer = _mus[i]
-		var k := 0.0
-		if i == _mus_cur:
-			k = sin(_mus_fade * PI * 0.5)
-		else:
-			k = cos(_mus_fade * PI * 0.5)
-			if _mus_fade >= 1.0 and p.playing:
-				p.stop()
-		if base <= 0.001 or k <= 0.001:
-			p.volume_db = -80.0
-		else:
-			p.volume_db = linear_to_db(base * k)
+	# Repeated HUD requests never reset the envelope. Only the latest cue wins.
+	if _requested != _mus_track:
+		_mus_fade = move_toward(_mus_fade, 0.0, delta / 0.9)
+		if _mus_fade == 0.0:
+			_music.volume_db = -80.0
+			_music.stop()
+			_mus_track = _requested
+			_music.stream = _get_track(_mus_track)
+			_music.play()
+	else:
+		_mus_fade = move_toward(_mus_fade, 1.0, delta / 1.45)
+	var gain := float(settings.music) * 0.95 * smoothstep(0.0, 1.0, _mus_fade)
+	_music.volume_db = linear_to_db(maxf(0.0001, gain))
 
 
 func tex(name: String) -> Texture2D:
@@ -308,6 +290,42 @@ func save_settings() -> void:
 		f.store_string(JSON.stringify(settings))
 
 
+const FEATS := "user://achievements_v1.json"
+var feats := {}
+var feats_dirty := false
+
+func load_feats(cache:Dictionary) -> void:
+	if feats_dirty: return
+	if FileAccess.file_exists(FEATS):
+		var saved = JSON.parse_string(FileAccess.get_file_as_string(FEATS))
+		if saved is Dictionary: feats = saved
+		return
+	# Older saves recorded only aggregate siege kills and giants. Count clones once.
+	var worlds := {}
+	for item in cache.values():
+		if not item.get("endless",false): continue
+		var key := str(item.get("seed",0))
+		var best:Dictionary = worlds.get(key,{})
+		for stat in ["kills","giants"]:
+			best[stat] = maxi(int(best.get(stat,0)),int(item.get(stat,0)))
+		worlds[key] = best
+	feats = {"total":0,"giant":0}
+	for best in worlds.values():
+		feats.total += best.kills
+		feats.giant += best.giants
+	feats_dirty = true
+	flush_feats()
+
+func record_feat(key:String) -> void:
+	feats[key] = int(feats.get(key,0))+1
+	if key!="trees": feats.total = int(feats.get("total",0))+1
+	feats_dirty = true
+
+func flush_feats() -> void:
+	if not feats_dirty: return
+	if _write_atomic(FEATS,JSON.stringify(feats)): feats_dirty=false
+	else: push_warning("Не удалось записать достижения")
+
 var active_slot := 0
 var endless := false
 var world_title := "Прежний мир"
@@ -357,7 +375,10 @@ func read_slot(i: int) -> Dictionary:
 
 func write_slot(i: int, raw: String) -> bool:
 	if i<0 or i>=15: return false
-	var path := ProjectSettings.globalize_path(slot_path(i))
+	return _write_atomic(slot_path(i),raw)
+
+func _write_atomic(file:String,raw:String) -> bool:
+	var path := ProjectSettings.globalize_path(file)
 	var f := FileAccess.open(path+".tmp",FileAccess.WRITE)
 	if f==null: return false
 	f.store_string(raw)
