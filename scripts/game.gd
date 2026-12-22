@@ -488,23 +488,23 @@ func _build_ui() -> void:
 	root.add_child(top)
 	var hb := HBoxContainer.new()
 	var inset := MarginContainer.new()
-	inset.add_theme_constant_override("margin_right", 20)
+	inset.add_theme_constant_override("margin_right", 34)
 	top.add_child(inset)
 	inset.add_child(hb)
 	var resources := GridContainer.new()
-	resources.columns = 3
+	resources.columns = 6
 	resources.add_theme_constant_override("v_separation", 1)
-	resources.add_theme_constant_override("h_separation", 8)
+	resources.add_theme_constant_override("h_separation", 4)
 	resources.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(resources)
-	for k in ["wood", "plank", "stone", "iron", "coal", "food"]:
+	for k in ["wood", "plank", "stone", "iron", "coal", "food", "bread", "medicine", "pickaxe", "spear", "axe", "grain"]:
 		var item := HBoxContainer.new()
 		item.add_theme_constant_override("separation", 3)
 		item.add_child(_icon("i_" + k, 22))
 		var l := Label.new()
 		l.text = "0"
-		l.add_theme_font_size_override("font_size", 17)
-		l.custom_minimum_size.x = 72
+		l.add_theme_font_size_override("font_size", 15)
+		l.custom_minimum_size.x = 40
 		l.clip_text = true
 		item.add_child(l)
 		resources.add_child(item)
@@ -954,7 +954,7 @@ func _show_villagers() -> void:
 		lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lb.add_theme_font_size_override("font_size", 16)
-		lb.text = "%s, %d л. — %s\nЗдор. %d · Еда %d · Вода %d · Сон %d · %s" % [v.vname, v.age, G.PROF_NAME[v.prof],
+		lb.text = "%s, %d л. — %s\nЗдор. %d · Еда %d · Вода %d · Сон %d · %s" % [v.vname, v.age, ("Конный рыцарь" if v.mounted else G.PROF_NAME[v.prof]),
 			int(v.hp), int(v.hunger), int(v.thirst), int(v.energy), v.status_text()]
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
 		hb.add_child(lb)
@@ -1002,13 +1002,19 @@ func _show_villager(v: Villager) -> void:
 	inv.text = "Несёт: " + (", ".join(ip) if not ip.is_empty() else "ничего")
 	box.add_child(inv)
 	var pl := Label.new()
-	pl.text = "Профессия:"
+	if world.has_station("barracks") and not v.mounted:
+		var mount_tip := Label.new()
+		mount_tip.text = "Копейщик сам найдёт свободного белого коня и приручит его."
+		mount_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(mount_tip)
+	pl.text = "Профессия закреплена" if v.job_locked else "Профессия · автоназначение"
 	box.add_child(pl)
+	box.add_child(_btn("Разрешить автоназначение" if v.job_locked else "Закрепить профессию", _toggle_job.bind(v)))
 	var grid := GridContainer.new()
 	grid.columns = 3
 	box.add_child(grid)
 	for p in G.PROF_ORDER:
-		var b := _btn(G.PROF_NAME[p], _set_prof.bind(v, p), 200)
+		var b := _btn("Конный рыцарь" if p == "spearman" and v.mounted else G.PROF_NAME[p], _set_prof.bind(v, p), 200)
 		if p == v.prof:
 			b.disabled = true
 		if (p == "guard" or G.is_warrior(p)) and not world.has_station("barracks"):
@@ -1019,8 +1025,18 @@ func _show_villager(v: Villager) -> void:
 	_refresh_detail()
 
 
+func _toggle_job(v: Villager) -> void:
+	v.job_locked = not v.job_locked
+	v.job_wait = 0.0
+	_show_villager(v)
+
+
 func _set_prof(v: Villager, p: String) -> void:
+	if v.mounted and p != "spearman":
+		world.release_mount(v)
 	v.prof = p
+	v.job_locked = p != "none"
+	v.job_wait = 0.0
 	v.interrupt()
 	_toast("%s теперь: %s" % [v.vname, G.PROF_NAME[p]])
 	_show_villager(v)
@@ -1189,7 +1205,7 @@ func _show_card() -> void:
 	match str(s.kind):
 		"villager":
 			var v: Villager = s.ref
-			title.text = "%s — %s" % [v.vname, G.PROF_NAME[v.prof]]
+			title.text = "%s — %s" % [v.vname, ("Конный рыцарь" if v.mounted else G.PROF_NAME[v.prof])]
 			body.text = "%d л. · Здор. %d · Еда %d · Вода %d · Энергия %d · Тепло %d\nНавык: %.1f · Инструменты: %s\nЗадача: %s" % [v.age, int(v.hp), int(v.hunger), int(v.thirst),
 				int(v.energy), int(v.warmth), v.sk(v.prof), ", ".join(v.tools.keys()) if not v.tools.is_empty() else "нет", v.status_text()]
 			card_box.add_child(_btn("Подробнее / профессия", _show_villager.bind(v)))
@@ -1373,7 +1389,7 @@ func _update_hud() -> void:
 			n = world.food_total()
 		else:
 			n = world.get_stock(k)
-		(top_labels[k] as Label).text = str(n)
+		(top_labels[k] as Label).text = str(n) if n < 10000 else "%dк" % int(n / 1000)
 	var h := world.hour()
 	var phase := "Ночь"
 	if h >= 5.0 and h < 11.0:

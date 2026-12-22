@@ -22,6 +22,12 @@ var fatigue := 0.0
 var rest_left := 0.0
 var warmth := 85.0
 var prof := "none"
+var job_locked := false
+var job_wait := 0.0
+var mounted := false
+var gait := 0.0
+var travelling := false
+var facing := 1.0
 var skills := {}
 var pos := Vector2.ZERO
 var dir := 0
@@ -198,6 +204,8 @@ func _strain(dt: float) -> void:
 func tick(dt: float) -> void:
 	if not alive:
 		return
+	job_wait = maxf(0.0, job_wait - w.real_dt(dt))
+	travelling = false
 	say_t = maxf(0.0, say_t - (w.real_dt(dt) if state == "talk" else dt))
 	chat_cd = maxf(0.0, chat_cd - dt)
 	atk_cd = maxf(0.0, atk_cd - dt)
@@ -228,7 +236,7 @@ func tick(dt: float) -> void:
 			if (goal == "warm" and w.near_fire(pos) and not w.in_water_px(pos)) or _move(dt):
 				_arrive()
 		"work":
-			_work(dt * (0.75 if fatigue >= OVERWORK and work_kind not in ["warm","eat","drink"] else 1.0))
+			_work(dt * (0.75 if fatigue >= OVERWORK and work_kind not in ["warm","eat","drink","build","upgrade"] else 1.0))
 		"sleep":
 			_sleep(dt)
 		"hunt":
@@ -288,7 +296,7 @@ func _move(dt: float) -> bool:
 		sp *= 1.25
 	if w.in_deep_px(pos):
 		sp *= 0.85 if state == "hunt" else 0.5
-	var stp := sp * dt
+	var stp := sp * dt * (1.38 if mounted else 1.0)
 	var before := pos
 	if path_i < path.size() - 1 and not w.walkable_px(tgt):
 		_blocked()
@@ -309,8 +317,18 @@ func _move(dt: float) -> bool:
 		dir = 3 if d.x > 0.0 else 2
 	elif dist > 0.01:
 		dir = 0 if d.y > 0.0 else 1
-	frame += w.real_dt(dt) * 8.0
+	_stride(pos - before)
 	return path_i >= path.size()
+
+
+func _stride(delta: Vector2) -> void:
+	if delta.length_squared() < 0.00001:
+		return
+	travelling = true
+	if absf(delta.x) > 0.01:
+		facing = signf(delta.x)
+	gait = fposmod(gait + delta.length() / (42.0 if mounted else 24.0), 1.0)
+	frame = gait * 4.0
 
 
 func _blocked() -> void:
@@ -652,6 +670,11 @@ func _do_job() -> bool:
 		"explorer":
 			return _job_explore()
 		"guard", "swordsman", "spearman", "archer":
+			if prof == "spearman" and not mounted and w.horse_pos != Vector2.ZERO and w.has_station("barracks"):
+				var route = w.path_any(pos, [w.cell_of(w.horse_pos)])
+				if route != null:
+					act = "Идёт к белому коню"
+					return _go(route, "tame", {})
 			var th = w.nearest_hostile(pos, 260.0)
 			if th != null:
 				return _start_hunt(th)
@@ -763,6 +786,11 @@ func _job_explore() -> bool:
 # ------------------------------------------------------------------ прибытие
 func _arrive() -> void:
 	match goal:
+		"tame":
+			if w.horse_pos != Vector2.ZERO and pos.distance_to(w.horse_pos) < 24:
+				_begin_work("tame", 4.0, "Приручает коня")
+			else:
+				_idle(0.3)
 		"gather":
 			_begin_gather()
 		"mine":
@@ -872,7 +900,7 @@ func _work(dt: float) -> void:
 			if b == null or b.done:
 				_idle(0.2)
 				return
-			b.prog = float(b.prog) + w.real_dt(dt) * (1.0 + sk("builder") * 0.08) / float(b.time)
+			b.prog = float(b.prog) + w.site_seconds(b, dt) / float(b.time)
 			if snd_t <= 0.0:
 				snd_t = 1.1
 				w.sfx_at(pos, "build")
@@ -889,7 +917,7 @@ func _work(dt: float) -> void:
 				return
 			_face(Vector2i(ub2.x, ub2.y) + Vector2i(int(ub2.sx) / 2, int(ub2.sy) / 2))
 			ub2.upg_stamp = w.time_s
-			ub2.upg = float(ub2.upg) - w.real_dt(dt) * (1.0 + sk("builder") * 0.08)
+			ub2.upg = float(ub2.upg) - w.site_seconds(ub2, dt)
 			if snd_t <= 0.0:
 				snd_t = 1.1
 				w.sfx_at(pos, "build")
@@ -918,6 +946,12 @@ func _gather_is_wood() -> bool:
 
 func _finish_work() -> void:
 	match work_kind:
+		"tame":
+			if prof == "spearman" and w.horse_pos != Vector2.ZERO and pos.distance_to(w.horse_pos) < 24 and w.has_station("barracks"):
+				mounted = true
+				w.horse_pos = Vector2.ZERO
+				w.msg("Новый конный рыцарь — " + vname + "!")
+			_idle(0.2)
 		"gather":
 			_finish_gather()
 		"mine":
@@ -1108,7 +1142,8 @@ func _start_hunt(a) -> bool:
 func _steer(dv: Vector2, dt: float) -> bool:
 	if dv.length() < 0.01:
 		return false
-	var sp := SPEED * 1.65
+	var before := pos
+	var sp := SPEED * 1.65 * (1.38 if mounted else 1.0)
 	if w.is_shallow_px(pos):
 		sp *= 0.85
 	if w.in_deep_px(pos):
@@ -1126,7 +1161,7 @@ func _steer(dv: Vector2, dt: float) -> bool:
 		dir = 3 if dv.x > 0.0 else 2
 	else:
 		dir = 0 if dv.y > 0.0 else 1
-	frame += w.real_dt(dt) * 8.0
+	_stride(pos - before)
 	return true
 
 
@@ -1207,7 +1242,7 @@ func _hunt(dt: float) -> void:
 			var dmg := base_dmg + (4.0 if tools.has("spear") else (1.5 if tools.has("axe") else 0.0)) + sk(prof) * 0.25
 			if G.is_warrior(prof):
 				atk_cd = float(G.WARRIOR[prof].cd)
-				dmg = float(G.WARRIOR[prof].dmg) + sk(prof) * 0.4
+				dmg = float(G.WARRIOR[prof].dmg) + sk(prof) * 0.4 + (6.0 if mounted else 0.0)
 			if prof == "archer":
 				w.fire_arrow(self, a, dmg)
 			else:
@@ -1229,14 +1264,14 @@ func sprite_cell() -> Vector2i:
 		row = 1
 	elif dir == 2 or dir == 3:
 		row = 2
-	if state == "walk" or state == "hunt":
+	if travelling and (state == "walk" or state == "hunt"):
 		return Vector2i(f, row)
 	return Vector2i(0, row)
 
 
 func to_dict() -> Dictionary:
 	return {"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
-		"pr": prof, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools, "home": home, "fem": female, "vo": voice, "vp": vpitch}
+		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools, "home": home, "fem": female, "vo": voice, "vp": vpitch}
 
 
 static func from_dict(d: Dictionary, world) -> Villager:
@@ -1252,6 +1287,9 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	v.warmth = float(d.wa)
 	v.fatigue = clampf(float(d.get("fatigue", 0)), 0, 100)
 	v.prof = str(d.pr)
+	v.job_locked = bool(d.get("locked", false))
+	v.job_wait = float(d.get("job_wait", 0.0))
+	v.mounted = v.prof == "spearman" and bool(d.get("mounted", false))
 	v.skills = d.sk
 	v.pos = Vector2(float(d.x), float(d.y))
 	v.hair = int(d.hair)

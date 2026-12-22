@@ -81,6 +81,42 @@ const RAID_DELAY_MIN := 600.0
 const RAID_DELAY_MAX := 900.0
 var raid_cd := FIRST_RAID_DELAY
 var snow_cover := 0.0
+var horse_pos := Vector2.ZERO
+var site_ticks := {}
+var ticking_workers := false
+var art = preload("res://scripts/frontier.gd").new()
+
+
+func site_seconds(site: Dictionary, dt: float) -> float:
+	if ticking_workers:
+		if site_ticks.has(site.id):
+			return 0.0
+		site_ticks[site.id] = true
+	return real_dt(dt)
+
+
+func release_mount(v: Villager) -> void:
+	v.mounted = false
+	if horse_pos == Vector2.ZERO:
+		horse_pos = v.pos
+
+
+func _pasture() -> void:
+	if horse_pos != Vector2.ZERO and walkable_px(horse_pos) and not in_water_px(horse_pos) and obj_at(cell_of(horse_pos)) == null:
+		return
+	horse_pos = Vector2.ZERO
+	var riders := 0
+	for v in villagers:
+		if v.mounted:
+			riders += 1
+	if riders >= 1 and (not has_station("barracks") or riders >= maxi(1, villagers.size() / 5)):
+		return
+	var origin := center_of(spawn_cell)
+	for c in land_cells_near(origin + Vector2(128, 96), 6, 64):
+		if revealed[c.y * W + c.x] and objs[c.y * W + c.x] == null and path_any(origin + Vector2(0,64), [c]) != null:
+			horse_pos = center_of(c)
+			break
+
 var memorials: Array = []
 var wild_attack_cd := 0.0
 var raid_on := false
@@ -119,6 +155,8 @@ func _ready() -> void:
 	add_child(mod_node)
 	for n in G.TILE_TEX:
 		tile_tex.append(G.tex(n))
+	tile_tex[G.T_GRASS] = art.meadow(false)
+	tile_tex[G.T_DARK] = art.meadow(true)
 	G.graphics_changed.connect(_refresh_graphics)
 	_refresh_graphics()
 
@@ -667,6 +705,7 @@ func new_world(sd: int) -> void:
 	_finish_setup()
 	_gen_animals()
 	_start_settlement()
+	_pasture()
 
 
 func _alloc() -> void:
@@ -2116,6 +2155,8 @@ func _auto_assign_jobs() -> void:
 		desired["builder"] = mini(3, int(desired["builder"]) + 1)
 	if food_total() < 25 and population >= 6:
 		desired["gatherer"] = mini(6, int(desired["gatherer"]) + 1)
+	if has_barracks and population >= 4:
+		desired["spearman"] = maxi(1, population / 5)
 	var counts := {}
 	for role in desired:
 		counts[role] = 0
@@ -2125,9 +2166,11 @@ func _auto_assign_jobs() -> void:
 	for v in villagers:
 		if not v.alive or v.state != "idle" or not v.order.is_empty() or not v.order_q.is_empty():
 			continue
-		# Не переучиваем вручную выбранные боевые профессии, которых нет в списке мирных квот.
-		if v.prof != "none" and not desired.has(v.prof):
+		if v.job_locked or v.mounted or v.job_wait > 0.0:
 			continue
+		if v.prof != "none":
+			if not desired.has(v.prof) or int(counts[v.prof]) <= int(desired[v.prof]):
+				continue
 		var best_role := ""
 		var best_score := 0.0
 		for role in desired:
@@ -2137,6 +2180,8 @@ func _auto_assign_jobs() -> void:
 				continue
 			var priority := 1.0
 			match str(role):
+				"spearman":
+					priority = 1.65
 				"builder":
 					priority = 1.35
 				"miner":
@@ -2161,6 +2206,7 @@ func _auto_assign_jobs() -> void:
 			if counts.has(v.prof):
 				counts[v.prof] = maxi(0, int(counts[v.prof]) - 1)
 			v.prof = best_role
+			v.job_wait = 180.0
 			counts[best_role] = int(counts[best_role]) + 1
 			v.act = "Новая работа: " + str(G.PROF_NAME.get(best_role, best_role))
 
@@ -2237,6 +2283,8 @@ func _sim(dt: float) -> void:
 		temp_mod_t -= dt
 		if temp_mod_t <= 0.0:
 			temp_mod = 0.0
+	site_ticks.clear()
+	ticking_workers = true
 	for v in villagers.duplicate():
 		v.tick(dt)
 		v.reveal_cd -= dt
@@ -2245,6 +2293,7 @@ func _sim(dt: float) -> void:
 			reveal(cell_of(v.pos), 8 if v.prof == "explorer" else 4)
 		if v.hp <= 0.0 and v.alive:
 			_kill_villager(v)
+	ticking_workers = false
 	for a in animals.duplicate():
 		if not a.alive:
 			animals.erase(a)
@@ -2305,16 +2354,19 @@ func _sim(dt: float) -> void:
 		var q = craft_queue[0]
 		q.left = float(q.left) - dt
 		if float(q.left) <= 0.0:
+			var made: Array[String] = []
 			for r in G.RECIPES:
 				if r.id == q.id:
 					for k in r.out:
 						add_stock(str(k), int(r.out[k]))
-			msg("Готово: " + str(q.name))
+						made.append("%s +%d (на складе %d)" % [G.RES_NAME[k], int(r.out[k]), get_stock(k)])
+			msg("Готово: " + ", ".join(made))
 			craft_queue.pop_front()
 	assign_t -= dt
 	if assign_t <= 0.0:
 		assign_t = 3.0
 		assign_homes()
+		_pasture()
 		_auto_assign_jobs()
 	_events(dt)
 	_raid_tick(dt)
@@ -2352,6 +2404,8 @@ func _kill_villager(v) -> void:
 		b.users = maxi(0, int(b.users) - 1)
 		if int(b.tender) == v.id:
 			b.tender = 0
+	if v.mounted:
+		release_mount(v)
 	villagers.erase(v)
 	memorials.append({"p": v.pos, "t": 10.0, "sprite": "ch_%s_%d" % [G.prof_sprite(v.prof), v.hair]})
 	sfx_at(v.pos, "memorial")
@@ -2362,7 +2416,9 @@ func _kill_villager(v) -> void:
 
 
 func _update_snow(dt: float) -> void:
-	if weather == "snow":
+	if season() == 3:
+		snow_cover = move_toward(maxf(0.72, snow_cover), 1.0, dt / 45.0)
+	elif weather == "snow":
 		snow_cover = move_toward(snow_cover, 1.0, dt / 95.0)
 	elif ambient_temp() > 1.0:
 		snow_cover = move_toward(snow_cover, 0.0, dt / 180.0)
@@ -2762,8 +2818,6 @@ func _draw() -> void:
 	var hd := detail == 3 and camera.zoom.x >= 1.4 and hd_tiles.size() == tile_tex.size()
 	var wf := int(anim_t * (1.0 + int(G.settings.motion)))
 	var flowers := 13 if detail == 1 else 23
-	var tuft: Texture2D = G.tex("d_tuft")
-	var flow: Texture2D = G.tex("d_flowers")
 	var snow_tex: Texture2D = G.tex("t_snow") if snow_cover > 0.001 else null
 	var drift_tex: Texture2D = G.tex("d_snowdrift") if snow_cover > 0.25 else null
 	var man_tex: Texture2D = G.tex("d_snowman") if snow_cover > 0.60 else null
@@ -2783,10 +2837,9 @@ func _draw() -> void:
 				draw_texture_rect_region(tile_tex[t], Rect2(x*T,y*T,T,T),Rect2(v*32,0,32,32))
 			if snow_cover < 0.55 and detail > 0 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
-				if hh % 100 < 9:
-					draw_texture_rect_region(tuft, Rect2(x * T + (hh >> 3) % 16, y * T + 6 + (hh >> 6) % 14, 16, 16), Rect2((hh % 4) * 16, 0, 16, 16))
-				elif t == G.T_GRASS and hh % 100 < flowers:
-					draw_texture_rect_region(flow, Rect2(x * T + (hh >> 3) % 16, y * T + 6 + (hh >> 6) % 14, 16, 16), Rect2((hh % 4) * 16, 0, 16, 16))
+				if hh % 100 < flowers + 9:
+					var variant := (14 if hh%100 < flowers-8 else 10) + hh%4
+					draw_texture(art.plant(variant,false),Vector2(x*T+(hh>>3)%12-4,y*T+4+(hh>>6)%14))
 			if snow_tex != null and t > G.T_SHALLOW:
 				var hs := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				draw_texture_rect_region(snow_tex, Rect2(x * T, y * T, T, T), Rect2((hs % 4) * T, 0, T, T), Color(1, 1, 1, snow_cover))
@@ -2816,6 +2869,10 @@ func _draw() -> void:
 		var r := int(v.pos.y / T)
 		if r >= y0 and r <= y1 and v.pos.x >= (x0-1)*T and v.pos.x <= (x1+2)*T:
 			buckets[r - y0].append([v.pos.y, 0, v])
+	if horse_pos != Vector2.ZERO:
+		var hc := cell_of(horse_pos)
+		if hc.y>=y0 and hc.y<=y1 and hc.x>=x0 and hc.x<=x1 and revealed[hc.y*W+hc.x]:
+			buckets[hc.y-y0].append([horse_pos.y,4,null])
 	for a in animals:
 		var c := cell_of(a.pos)
 		if c.x >= x0 and c.x <= x1 and c.y >= y0 and c.y <= y1 and revealed[c.y * W + c.x] == 1:
@@ -2848,6 +2905,9 @@ func _draw() -> void:
 						_draw_building(it[2])
 					3:
 						_draw_obj(it[2])
+					4:
+						_shadow(horse_pos,14)
+						art.horse(self,horse_pos,-1.0,0.06*sin(anim_t*2),false,0.0)
 	_draw_falls()
 	# A quiet, purely symbolic memorial; no extra PointLight2D slots.
 	for m in memorials:
@@ -2887,10 +2947,10 @@ func _draw() -> void:
 	_draw_overlay()
 
 
-func _tree_tex(v: int) -> Array:
-	if v < 3:
-		return [G.tex("o_pine"), 40, 64, v]
-	return [G.tex("o_oak"), 48, 64, v - 3]
+func _tree_tex(v: int, dead := false) -> Array:
+	if dead:
+		return [G.tex("o_dead"),40,56,v%2]
+	return [art.plant(v%6,snow_cover>=0.55),64,80,0]
 
 
 func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
@@ -2923,7 +2983,7 @@ func _draw_falls() -> void:
 		else:
 			ang = dirn * 1.45
 			al = clampf(1.0 - (tt - 0.9) / 0.5, 0.0, 1.0)
-		var ti := _tree_tex(int(fl.v))
+		var ti := _tree_tex(int(fl.v), fl.dead)
 		var fw: int = int(ti[1])
 		var fh: int = int(ti[2])
 		draw_set_transform(fl.p, ang, Vector2.ONE)
@@ -2939,33 +2999,24 @@ func _draw_obj(o: Dictionary) -> void:
 	var fh: int
 	var fr := 0
 	if t == "tree":
-		if int(o.v) < 3:
-			tex = G.tex("o_pine")
-			fw = 40
-			fh = 64
-			fr = int(o.v)
-		else:
-			tex = G.tex("o_oak")
-			fw = 48
-			fh = 64
-			fr = int(o.v) - 3
+		var info := _tree_tex(int(o.v))
+		tex = info[0]
+		fw = info[1]
+		fh = info[2]
+	elif t == "bush" or t == "mush":
+		tex = art.plant((6 if t=="bush" else 8) + (1 if int(o.amt)<=0 else 0),snow_cover>=0.55)
+		fw = tex.get_width()
+		fh = tex.get_height()
 	else:
 		var sp: Array = OBJ_SPR[t]
 		tex = G.tex(sp[0])
 		fw = int(sp[1])
 		fh = int(sp[2])
 		fr = int(o.v) % int(sp[3])
-		if t == "bush" or t == "mush":
-			fr = 0 if int(o.amt) > 0 else 1
 	var mod := Color.WHITE
 	if (t == "ruin" or t == "cave") and int(o.amt) <= 0:
 		mod = Color(0.75, 0.75, 0.8)
-	if G.ultra != null and (t=="tree" or (t=="bush" and fr==0)):
-		var idx := (9 if int(o.v)<3 else 10) if t=="tree" else 11
-		var dims := Vector2(32,66) if idx==9 else (Vector2(42,54) if idx==10 else Vector2(29,23))
-		G.ultra.sprite(self,idx,bc,dims,int(o.v)%2==0,Color(1.16,1.12,1.04) if idx==9 else Color.WHITE)
-	else:
-		_spr(tex, Rect2(fr * fw, 0, fw, fh), bc, false, mod)
+	_spr(tex, Rect2(fr * fw, 0, fw, fh), bc, false, mod)
 	if selected.get("kind", "") == "obj" and selected.ref == o:
 		draw_arc(bc + Vector2(0, -12), 15.0, 0.0, TAU, 20, Color(1, 0.9, 0.3), 2.0)
 
@@ -2979,8 +3030,6 @@ func _draw_ultra_person(v: Villager, sc: Vector2i) -> void:
 	if v.state=="hunt" and v.prof=="archer" and v.atk_cd>0.7:
 		action = 2
 		phase = clampi(int((1.3-v.atk_cd)*8),0,3)
-	if v.state=="walk" and v.prof=="builder" and v.goal in ["build","upgrade"]:
-		action = 2
 	if v.state=="sleep":
 		draw_set_transform(v.pos,PI/2,Vector2.ONE)
 		G.ultra.person(self,v.prof,Vector2(0,13),3,0,false)
@@ -2999,11 +3048,23 @@ func _draw_ultra_person(v: Villager, sc: Vector2i) -> void:
 
 
 func _draw_villager(v: Villager) -> void:
-	_shadow(v.pos + Vector2(0, 2), 7.0)
+	_shadow(v.pos + Vector2(0, 2), 14.0 if v.mounted else 7.0)
 	var sc := v.sprite_cell()
 	if G.settings.motion == 0:
 		sc.x = sc.x & 2
-	if G.ultra != null:
+	if v.mounted and v.state != "sleep" and not in_water_px(v.pos):
+		var thrust := sin(clampf((1.0-v.atk_cd)*3.0,0,1)*PI) if v.state=="hunt" else 0.0
+		var side := (-1.0 if v.dir==2 else 1.0) if v.dir>=2 else v.facing
+		art.horse(self,v.pos,side,v.gait*TAU if v.travelling else 0.0,true,thrust)
+	elif v.travelling and v.state in ["walk","hunt"] and not in_water_px(v.pos):
+		if G.ultra != null:
+			var row := int(G.Ultra.ROLES.get(v.prof,5))*5 + (3 if v.dir==0 else (4 if v.dir==1 else 0))
+			art.walker(self,v,G.ultra.people,Rect2(0,row*64,80,64),false,Color.WHITE,true)
+		else:
+			var body := G.tex("ch_%s_%d" % [G.prof_sprite(v.prof),v.hair])
+			var tint: Color = G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE
+			art.walker(self,v,body,Rect2(0,mini(sc.y,2)*24,16,24),v.dir>=2,tint,false)
+	elif G.ultra != null:
 		_draw_ultra_person(v,sc)
 	else:
 		var tex: Texture2D = G.tex("ch_%s_%d" % [G.prof_sprite(v.prof), v.hair])
@@ -3034,8 +3095,8 @@ func _draw_villager(v: Villager) -> void:
 			draw_circle(sp, 1.3, Color(0.88, 0.72, 0.36, 1.0 - ph * 0.7))
 	if selected.get("kind", "") == "villager" and selected.ref == v:
 		draw_arc(v.pos + Vector2(0, -6), 12.0, 0.0, TAU, 18, Color(1, 0.9, 0.3), 2.0)
-		draw_string_outline(font, v.pos + Vector2(-24, -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
-		draw_string(font, v.pos + Vector2(-24, -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1))
+		draw_string_outline(font, v.pos + Vector2(-24, -54 if v.mounted else -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
+		draw_string(font, v.pos + Vector2(-24, -54 if v.mounted else -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1))
 	_draw_emote(v)
 	if v.say_t > 0.0 and v.say != "":
 		var lines := _wrap_speech(v.say, 206.0, 12)
@@ -3044,7 +3105,7 @@ func _draw_villager(v: Villager) -> void:
 		for line in lines:
 			box_w = maxf(box_w, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
 		var box_size := Vector2(box_w + 14.0, float(lines.size()) * line_h + 10.0)
-		var box_pos := Vector2(v.pos.x - box_size.x * 0.5, v.pos.y - 48.0 - box_size.y)
+		var box_pos := Vector2(v.pos.x - box_size.x * 0.5, v.pos.y - (64.0 if v.mounted else 48.0) - box_size.y)
 		var fade := smoothstep(0.0, 0.22, v.say_duration - v.say_t) * smoothstep(0.0, 0.28, v.say_t)
 		var bg := bubble_style.bg_color
 		var border := bubble_style.border_color
@@ -3056,7 +3117,7 @@ func _draw_villager(v: Villager) -> void:
 		draw_colored_polygon(PackedVector2Array([
 			Vector2(tail_x - 5.0, box_pos.y + box_size.y - 1.0),
 			Vector2(tail_x + 5.0, box_pos.y + box_size.y - 1.0),
-			Vector2(tail_x, v.pos.y - 37.0)
+			Vector2(tail_x, v.pos.y - (53.0 if v.mounted else 37.0))
 		]), bubble_style.bg_color)
 		bubble_style.bg_color = bg
 		bubble_style.border_color = border
@@ -3186,6 +3247,12 @@ func _farm_tex(x: float, y: float, sx: int, sy: int, rot: int, mod: Color) -> vo
 		draw_texture_rect(tex, Rect2(x, y, sx * T, sy * T), false, mod)
 
 
+func _seconds_text(point: Vector2, remaining: float) -> void:
+	var caption := "%d с" % ceili(remaining)
+	draw_string_outline(font, point, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color.BLACK)
+	draw_string(font, point, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("fff1ba"))
+
+
 func _draw_farm(b: Dictionary) -> void:
 	var x := int(b.x) * T
 	var y := int(b.y) * T
@@ -3204,6 +3271,7 @@ func _draw_farm(b: Dictionary) -> void:
 			var cy := crop.y
 			draw_texture_rect_region(cr, Rect2(cx, cy, 16, 16), Rect2(st * 16 if st < 3 else 32, 0, 16, 16))
 	if not b.done:
+		_seconds_text(Vector2(x + 8, y - 10), float(b.time) * (1 - p))
 		draw_rect(Rect2(x + 4, y - 6, int(b.sx) * T - 8, 4), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(x + 4, y - 6, (int(b.sx) * T - 8) * p, 4), Color(0.95, 0.75, 0.25))
 	if selected.get("kind", "") == "building" and selected.ref == b:
@@ -3342,6 +3410,7 @@ func _draw_building(b: Dictionary) -> void:
 			draw_line(pivot, head, Color("a96638"), 4.0)
 			var crossbar := (head - pivot).normalized().orthogonal() * 7
 			draw_line(head - crossbar, head + crossbar, Color("ffe4ac"), 6.0)
+		_seconds_text(Vector2(bx - 14, by - 13), float(b.upg))
 		var up := 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t))
 		draw_rect(Rect2(bx - 16, by - 8, 32, 4), Color(0, 0, 0, 0.75))
 		draw_rect(Rect2(bx - 16, by - 8, 32.0 * up, 4), Color(0.4, 0.8, 1.0))
@@ -3512,7 +3581,7 @@ func to_dict() -> Dictionary:
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
-		"raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover, "wild_attack_cd": wild_attack_cd}
+		"horse": [horse_pos.x, horse_pos.y], "raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover, "wild_attack_cd": wild_attack_cd}
 
 
 func load_dict(d: Dictionary) -> bool:
@@ -3584,4 +3653,9 @@ func load_dict(d: Dictionary) -> bool:
 		if b.done:
 			_make_light(b)
 	assign_homes()
+	var mount_point: Array = d.get("horse", [0,0])
+	horse_pos = Vector2(mount_point[0],mount_point[1])
+	_pasture()
+	if season() == 3:
+		_update_snow(0)
 	return true

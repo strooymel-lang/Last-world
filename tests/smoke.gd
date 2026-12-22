@@ -252,6 +252,85 @@ func check_rotation_ui(gs) -> void:
 	gs._end_build()
 
 
+func check_frontier() -> void:
+	var w := World.new()
+	add_child(w)
+	w.new_world(784)
+	w.animals.clear()
+	var g = get_node("/root/G")
+	var v: Villager = w.villagers[0]
+	var v2: Villager = w.villagers[1]
+	check("белый конь на доступной суше", w.horse_pos != Vector2.ZERO and w.walkable_px(w.horse_pos) and not w.in_water_px(w.horse_pos))
+	v.prof = "fisher"
+	v.job_locked = true
+	v2.prof = "none"
+	w._auto_assign_jobs()
+	check("автоназначение сохраняет ручной выбор и нанимает свободного",v.prof=="fisher" and v2.prof!="none" and v2.job_wait>0)
+	var old := v2.prof
+	for i in 10:
+		w._auto_assign_jobs()
+	check("профессия не скачет при повторном пересчёте",v2.prof==old)
+	var loc = find_free(w,"barracks",0,[])
+	check("место под казарму",loc!=null)
+	if loc==null:
+		w.queue_free()
+		return
+	var b = w.place_building("barracks",loc,true)
+	w._pasture()
+	var access = w.path_any(v.pos,w.access_cells(b))
+	for actor in [v,v2]:
+		actor.interrupt()
+		actor.prof = "builder"
+		actor.job_locked = true
+		actor.skills.builder = 9.0
+		actor.gdata = {"bid": b.id}
+		actor.pos = access[-1]
+		actor._begin_work("build",999.0,"Строит")
+	w.speed = 3
+	b.prog = 0.0
+	for i in 20:
+		w._sim(0.3)
+	check("два опытных строителя на ×3 — ровно две секунды стройки",absf(b.prog*b.time-2)<0.001,str(b.prog*b.time))
+	b.done = true
+	b.upg = 20.0
+	b.upg_t = 20.0
+	for actor in [v,v2]:
+		actor._begin_work("upgrade",999.0,"Улучшает")
+	for i in 20:
+		w._sim(0.3)
+	check("двойная бригада на ×3 — ровно две секунды улучшения",absf(b.upg-18)<0.001,str(b.upg))
+	v.interrupt()
+	v.prof = "spearman"
+	var started := v._do_job() and v.goal=="tame"
+	check("копейщик идёт к коню",started)
+	if started:
+		for i in 500:
+			v.tick(0.05)
+			if v.mounted:
+				break
+		check("приручение после настоящего пути",v.mounted and w.horse_pos==Vector2.ZERO)
+		var restored := Villager.from_dict(JSON.parse_string(JSON.stringify(v.to_dict())),w)
+		check("конь и профессия сохраняются",restored.mounted and restored.job_locked)
+	var foot := v2.gait
+	v2._stride(Vector2(6,0))
+	check("фаза шага от расстояния",is_equal_approx(v2.gait,fposmod(foot+0.25,1)))
+	w.craft_queue = [{"id":"medicine","name":"Лекарство","left":0.1}]
+	w._sim(0.3)
+	check("количество и остаток после крафта",str(w.chat_log).contains("Лекарство +1 (на складе"))
+	w.time_s = 9.1*g.DAY_LEN
+	w.weather = "clear"
+	w.snow_cover = 0
+	w._update_snow(0.1)
+	check("даже в ясный зимний день лежит снег",w.snow_cover>=0.72)
+	var variants := {}
+	for k in 6:
+		var tree := w._tree_tex(k)
+		variants[tree[0]] = true
+		check("совпадает текстура дерева при падении %d"%k,tree[0]==w._tree_tex(k,false)[0])
+	check("шесть видов деревьев",variants.size()==6)
+	w.queue_free()
+
+
 func check_raid_progress() -> void:
 	var w := World.new()
 	add_child(w)
@@ -1100,5 +1179,6 @@ func _ready() -> void:
 	check_dialogues()
 	check_arrows()
 	check_raid_progress()
+	check_frontier()
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
