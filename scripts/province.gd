@@ -1,6 +1,6 @@
 extends RefCounted
 
-const ATLAS=preload("res://assets/kingdom.webp")
+var atlas:Texture2D=load("res://assets/kingdom.webp")
 const ORES=["rock","iron","coal","gold","copper","emerald"]
 const MONEY=["copper","gold","emerald"]
 const GOODS=["medicine","bread"]
@@ -70,7 +70,7 @@ func sprite(index:int,feet:Vector2,size:Vector2,flip:=false,tint:=Color.WHITE)->
 	if index==14: src=Rect2(627,936,310,300)
 	if index==13: src=Rect2(320,948,285,292)
 	if index==8: src=Rect2(0,627,305,290)
-	w.draw_texture_rect_region(ATLAS,rect,src,tint)
+	w.draw_texture_rect_region(atlas,rect,src,tint)
 
 func foundation(p:Vector2,width:float)->void:
 	var x:=width*0.46

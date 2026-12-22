@@ -214,7 +214,7 @@ func tex(name: String) -> Texture2D:
 		return _tex[name]
 	if name in ["i_gold","i_copper","i_emerald"]:
 		var icon:=AtlasTexture.new()
-		icon.atlas=preload("res://assets/kingdom.webp")
+		icon.atlas=load("res://assets/kingdom.webp")
 		var i:=3+["i_gold","i_copper","i_emerald"].find(name)
 		icon.region=Rect2((i%4)*313,(i/4)*313,313,313)
 		_tex[name]=icon
