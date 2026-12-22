@@ -485,6 +485,8 @@ func _build_ui() -> void:
 	# верхняя панель
 	var top := PanelContainer.new()
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	# Godot 4.3 may keep the initial height of controls before fonts are ready.
+	top.minimum_size_changed.connect(func(): top.offset_bottom = top.get_combined_minimum_size().y)
 	root.add_child(top)
 	var hb := HBoxContainer.new()
 	var inset := MarginContainer.new()
@@ -505,6 +507,7 @@ func _build_ui() -> void:
 		l.text = "0"
 		l.add_theme_font_size_override("font_size", 17)
 		l.custom_minimum_size.x = 72
+		l.max_lines_visible = 1
 		l.clip_text = true
 		item.add_child(l)
 		resources.add_child(item)
@@ -520,6 +523,7 @@ func _build_ui() -> void:
 	for label in [lbl_time, lbl_pop]:
 		label.add_theme_font_size_override("font_size", 16)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.max_lines_visible = 1
 		label.clip_text = true
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		status.add_child(label)

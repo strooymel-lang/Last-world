@@ -981,6 +981,7 @@ func _ready() -> void:
 		var menu_rect: Rect2 = gs.btn_menu.get_global_rect()
 		var speed_rect: Rect2 = gs.btn_speed.get_global_rect()
 		print("HUD ",width," menu=",menu_rect," speed=",speed_rect," time=",gs.lbl_time.size)
+		check("верхняя панель выше уведомлений %d" % width, menu_rect.end.y + 10 <= gs.toast_box.position.y)
 		check("меню и скорость в границах панели %d" % width, menu_rect.end.x <= width - 20 and menu_rect.size.x >= 48 and menu_rect.size.y >= 42 and speed_rect.end.x <= menu_rect.position.x)
 		if width >= 1280:
 			for label in [gs.lbl_time,gs.lbl_pop]:
