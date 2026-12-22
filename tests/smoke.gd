@@ -177,6 +177,81 @@ func check_dialogues() -> void:
 	scene.queue_free()
 
 
+func check_rotation_ui(gs) -> void:
+	var w: World = gs.world
+	var spot = find_free(w, "townhall", 0, [])
+	check("свободная площадка для проверки поворота", spot != null)
+	if spot == null:
+		return
+	var c: Vector2i = spot
+	var buttons = gs.build_bar.get_child(0)
+	var rotate_button: Button = buttons.get_child(1)
+	var confirm: Button = buttons.get_child(2)
+	for kind in ["farm","storage","workshop","barracks","sawmill"]:
+		var b = w.place_building(kind,c,true)
+		b.lvl = 2
+		b.stage = 2
+		b.grow = 17.0
+		b.prog = 0.45
+		var before := w.footprint_cells(b)
+		gs._start_move(b)
+		rotate_button.pressed.emit()
+		check(kind+" кнопка меняет схему на 2×3", w.rot_size(kind,gs.build_rot) == Vector2i(2,3) and w.ghost.cell == c and w.footprint_cells(b)==before)
+		var obstacle = w.place_building("wall",c+Vector2i(0,2),true)
+		confirm.pressed.emit()
+		check(kind+" отказ на занятой клетке не сдвигает здание", w.footprint_cells(b)==before and not w.ghost.is_empty())
+		w.demolish(obstacle)
+		confirm.pressed.emit()
+		var after := w.footprint_cells(b)
+		var valid: bool = after.size()==6 and b.sx==2 and b.sy==3 and w.entrance(b)==c+Vector2i(-1,1)
+		for cell in before+after:
+			var index: int = cell.y*World.W+cell.x
+			var occupied := after.has(cell)
+			valid = valid and w.bgrid[index]==(b.id if occupied else 0) and w.solid[index]==int(occupied and kind!="farm")
+		check(kind+" новые клетки и проходимость совпадают с рамкой",valid and b.lvl==2 and b.stage==2 and b.grow==17.0 and b.prog==0.45)
+		if kind=="farm":
+			var restored := World.new()
+			add_child(restored)
+			var ok := restored.load_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+			var saved = restored.get_building(b.id)
+			check("повёрнутая ферма и урожай после загрузки",ok and saved!=null and restored.footprint_cells(saved)==after and saved.stage==2 and saved.grow==17.0 and saved.rot==1)
+			restored.queue_free()
+		gs._start_move(b)
+		rotate_button.pressed.emit()
+		confirm.pressed.emit()
+		check(kind+" обратный поворот без смещения",w.footprint_cells(b)==before and b.rot==0)
+		w.demolish(b)
+	var site = find_free(w,"house",0,[Vector2i(0,2)])
+	check("две стороны для поворота дома",site!=null)
+	if site!=null:
+		var h = w.place_building("house",site,true)
+		h.lvl = 3
+		var target: Vector2i = site+Vector2i(0,2)
+		gs._start_move(h)
+		rotate_button.pressed.emit()
+		check("дом 180° меняет клетки в предпросмотре",w.ghost.cell==target and h.y==site.y)
+		rotate_button.pressed.emit()
+		check("два нажатия возвращают дом точно назад",w.ghost.cell==site and gs.build_rot==0)
+		rotate_button.pressed.emit()
+		confirm.pressed.emit()
+		check("дом занимает новые клетки с сохранением уровня",h.y==target.y and h.rot==2 and h.lvl==3 and w.can_place("house",site) and not w.can_place("house",target))
+		check("на старом месте дом больше не выбирается", w.pick(w.center_of(site)).get("kind","") != "building")
+		w.demolish(h)
+	var stock := w.stock.duplicate()
+	w.stock.wood = 50
+	w.stock.stone = 20
+	gs._start_build("farm")
+	w.ghost.cell = c
+	rotate_button.pressed.emit()
+	confirm.pressed.emit()
+	var farm = w.get_building(w.bgrid[c.y*World.W+c.x])
+	check("новая ферма ставится вертикально кнопкой",farm!=null and farm.sx==2 and farm.sy==3 and farm.rot==1)
+	if farm!=null:
+		w.demolish(farm)
+	w.stock = stock
+	gs._end_build()
+
+
 func _ready() -> void:
 	seed(777)
 	var g = get_node("/root/G")
@@ -502,22 +577,6 @@ func _ready() -> void:
 			var okl: bool = wm.load_dict(JSON.parse_string(JSON.stringify(sv)))
 			check("после переноса сохранение грузится, дом на новом месте", okl and wm.buildings.has(mid) and int(wm.buildings[mid].x) == far.x)
 		w.demolish(mb)
-	# перенос поля с поворотом меняет размеры
-	var fc2 = find_free(w, "farm", 0, [])
-	if fc2 != null:
-		var fb2 = w.place_building("farm", fc2, true, 0)
-		var front_before := w.entrance(fb2)
-		var flipped := w.move_building(fb2, fc2, 2)
-		check("180° меняет сторону подхода без сдвига основания", flipped and w.entrance(fb2).y < fc2.y and front_before.y > fc2.y and fb2.x == fc2.x and fb2.y == fc2.y)
-		var fsx0: int = int(fb2.sx)
-		var fsy0: int = int(fb2.sy)
-		var fok: bool = w.move_building(fb2, fc2, 1)
-		if fok:
-			check("перенос поля с поворотом меняет размер 3x2 на 2x3", int(fb2.sx) == fsy0 and int(fb2.sy) == fsx0 and int(fb2.rot) == 1, "%dx%d" % [int(fb2.sx), int(fb2.sy)])
-		else:
-			print("INFO  поворот поля на месте невозможен на этой карте, проверка пропущена")
-		w.demolish(fb2)
-
 	print("PHASE воины")
 	# --- профессии воинов: дальность и урон различаются; звери в тесте не двигаются, ходит только житель
 	check("таблица воинов: три профессии и подписи", g.WARRIOR.size() == 3 and g.PROF_NAME.has("swordsman") and g.PROF_NAME.has("spearman") and g.PROF_NAME.has("archer") and g.PROF_ORDER.has("archer"))
@@ -787,6 +846,7 @@ func _ready() -> void:
 	add_child(gs)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	check_rotation_ui(gs)
 	var fire = gs.world.nearest_building_of(gs.world.center_of(gs.world.spawn_cell), ["campfire"])
 	gs.world.selected = {"kind": "building", "ref": fire}
 	gs._show_card()

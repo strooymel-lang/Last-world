@@ -498,8 +498,13 @@ func access_cells(b: Dictionary) -> Array:
 
 
 func entrance(b: Dictionary) -> Vector2i:
-	var north := int(b.get("rot", 0)) >= 2
-	return Vector2i(int(b.x) + int(b.sx) / 2, int(b.y) + (-1 if north else int(b.sy)))
+	var c := Vector2i(int(b.x), int(b.y))
+	var size := Vector2i(int(b.sx), int(b.sy))
+	match int(b.get("rot", 0)):
+		1: return c + Vector2i(-1, size.y / 2)
+		2: return c + Vector2i(size.x / 2, -1)
+		3: return c + Vector2i(size.x, size.y / 2)
+	return c + Vector2i(size.x / 2, size.y)
 
 
 func work_path(pos: Vector2, b: Dictionary) -> Variant:
@@ -2721,9 +2726,14 @@ func _draw() -> void:
 					draw_texture_rect_region(tuft, Rect2(x * T + (hh >> 3) % 16, y * T + 6 + (hh >> 6) % 14, 16, 16), Rect2((hh % 4) * 16, 0, 16, 16))
 				elif t == G.T_GRASS and hh % 100 < flowers:
 					draw_texture_rect_region(flow, Rect2(x * T + (hh >> 3) % 16, y * T + 6 + (hh >> 6) % 14, 16, 16), Rect2((hh % 4) * 16, 0, 16, 16))
+	# При переносе оставляем контур старого места. Карта меняется только после подтверждения.
+	var moving := int(ghost.get("move", -1))
+	if buildings.has(moving):
+		var original: Dictionary = buildings[moving]
+		draw_rect(Rect2(original.x*T, original.y*T, original.sx*T, original.sy*T), Color("ffc77a"), false, 1.5)
 	# --- фермы лежат на земле
 	for b in buildings.values():
-		if b.type == "farm" and b.x <= x1 and b.x + b.sx >= x0 and b.y <= y1 and b.y + b.sy >= y0:
+		if b.id != moving and b.type == "farm" and b.x <= x1 and b.x + b.sx >= x0 and b.y <= y1 and b.y + b.sy >= y0:
 			_draw_farm(b)
 	# --- сортировка по строкам
 	var rows_n := y1 - y0 + 1
@@ -2742,7 +2752,7 @@ func _draw() -> void:
 		if c.y >= y0 and c.y <= y1 and revealed[c.y * W + c.x] == 1:
 			buckets[c.y - y0].append([a.pos.y, 1, a])
 	for b in buildings.values():
-		if b.type == "farm":
+		if b.id == moving or b.type == "farm":
 			continue
 		var br := int(b.y) + int(b.sy) - 1
 		if br >= y0 and br <= y1 and int(b.x) <= x1 + 2 and int(b.x) + int(b.sx) >= x0 - 2:
@@ -3064,18 +3074,40 @@ func _draw_farm(b: Dictionary) -> void:
 		if st == 1 and float(b.grow) > 30.0:
 			st = 1
 		for k in 8:
-			var cx := x + 14 + (k % 4) * 20
-			var cy := y + 24 + (k / 4) * 26
-			if frot % 2 == 1:
-				# грядки повёрнуты: колосья стоят вдоль вертикальных борозд
-				cx = x + 64 - (22 + (k / 4) * 24) - 8
-				cy = y + 4 + (k % 4) * 22
+			var local := Vector2(18 + (k % 4)*20, 18 + (k / 4)*27) - Vector2(48,32)
+			var crop := Vector2(x + int(b.sx)*T/2, y + int(b.sy)*T/2) + local.rotated(frot*PI/2).round() - Vector2(8,8)
+			var cx := crop.x
+			var cy := crop.y
 			draw_texture_rect_region(cr, Rect2(cx, cy, 16, 16), Rect2(st * 16 if st < 3 else 32, 0, 16, 16))
 	if not b.done:
 		draw_rect(Rect2(x + 4, y - 6, int(b.sx) * T - 8, 4), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(x + 4, y - 6, (int(b.sx) * T - 8) * p, 4), Color(0.95, 0.75, 0.25))
 	if selected.get("kind", "") == "building" and selected.ref == b:
 		draw_rect(Rect2(x, y, int(b.sx) * T, int(b.sy) * T), Color(1, 0.9, 0.3), false, 2.0)
+
+
+# Продольный корпус: удлиняем кровлю, оставляем фасад вертикальным.
+# Один и тот же контур для эскиза, стройки, улучшений и готового здания.
+func _long_building(key: String, kind: String, level: int, tex: Texture2D, feet: Vector2, flip: bool, progress: float, mod: Color) -> void:
+	var source := tex
+	if G.settings.detail == 3 and camera.zoom.x >= 0.85 and kind in SettlementArt.TYPES:
+		source = facades.texture(key, kind, level, tex)
+	var scale_px := float(source.get_width()) / tex.get_width()
+	var height := tex.get_height()
+	var split := height - (42 if kind == "sawmill" else 48)
+	var width := T*2
+	var visible_height := maxf(2.0, (height+T)*progress)
+	draw_set_transform(feet.round(),0,Vector2(-1 if flip else 1,1))
+	# Повторяем только ряды черепицы, чтобы двери и окна не вытягивались.
+	for j in 6:
+		var start := 0 if j==0 else (split if j==5 else split-8)
+		var stop := height if j==5 else split
+		var bottom := 0 if j==5 else split-height-(4-j)*8
+		var shown := minf(stop-start, visible_height + bottom)
+		if shown > 0:
+			var src := Rect2(0,(stop-shown)*scale_px,tex.get_width()*scale_px,shown*scale_px)
+			draw_texture_rect_region(source,Rect2(-width/2,bottom-shown,width,shown),src,mod)
+	draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
 
 
 func _draw_building(b: Dictionary) -> void:
@@ -3098,12 +3130,17 @@ func _draw_building(b: Dictionary) -> void:
 	if b.type == "campfire":
 		fw = 32
 	var done: bool = b.done
+	var longitudinal: bool = b.sx < b.sy
+	if longitudinal:
+		fh += T
 	if done:
 		var fr := 0
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		if G.settings.detail == 3 and camera.zoom.x >= 0.85 and b.type in SettlementArt.TYPES:
+		if longitudinal:
+			_long_building(tex_name,b.type,blv,tex,Vector2(bx,by),bflip,1.0,Color.WHITE)
+		elif G.settings.detail == 3 and camera.zoom.x >= 0.85 and b.type in SettlementArt.TYPES:
 			var rich := facades.texture(tex_name, b.type, blv, tex)
 			draw_set_transform(Vector2(bx,by), 0, Vector2(-1 if bflip else 1,1))
 			draw_texture_rect(rich,Rect2(-fw*0.5,-fh,fw,fh),false)
@@ -3136,7 +3173,10 @@ func _draw_building(b: Dictionary) -> void:
 		var shown := maxf(2.0, fh * p)
 		var src := Rect2(0, fh - shown, fw, shown)
 		var bc := Vector2(bx, by).round()
-		draw_texture_rect_region(tex, Rect2(bc + Vector2(-fw * 0.5, -shown), Vector2(fw, shown)), src, Color(1, 1, 1, 0.95))
+		if longitudinal:
+			_long_building(tex_name,b.type,blv,tex,bc,bflip,p,Color(1,1,1,0.95))
+		else:
+			_spr(tex,src,bc,bflip,Color(1,1,1,0.95))
 		var sc: Texture2D = G.tex("b_scaffold")
 		var sw: float = maxf(int(b.sx) * T, 32)
 		var sh: float = maxf(fh * 0.85, 32.0)
@@ -3204,16 +3244,20 @@ func _draw_overlay() -> void:
 				draw_rect(Rect2((c.x + dx) * T, (c.y + dy) * T, T, T), col)
 		if t == "tower":
 			_draw_range(Vector2((c.x + 0.5) * T, (c.y - 1) * T), tower_range_px(1), Color(1.0, 0.4, 0.25))
+		var level := 1
 		var preview := ("b_wall_m%d" % wall_mask(c)) if t == "wall" else str(info.tex)
 		if ghost.has("move"):
 			var original = get_building(int(ghost.move))
 			if original != null and original.lvl > 1 and UPG_TEX.has(t):
-				preview += "_%d" % int(original.lvl)
+				level = int(original.lvl)
+				preview += "_%d" % level
 		var tex: Texture2D = G.tex(preview)
 		var fw: int = 32 if t == "campfire" else tex.get_width()
 		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
 		if t == "farm":
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
+		elif sx < sy:
+			_long_building(preview,t,level,tex,bc,grot>=2,1.0,Color(1,1,1,0.65))
 		else:
 			_spr(tex, Rect2(0, 0, fw, tex.get_height()), bc, grot >= 2 and t != "wall" and t != "campfire", Color(1, 1, 1, 0.65))
 		# Рамка поверх крыши и стрелка стороны подхода.
@@ -3225,9 +3269,10 @@ func _draw_overlay() -> void:
 				draw_rect(r, Color(edge, 0.45), false, 1.0)
 		draw_rect(Rect2(Vector2(c) * T, Vector2(sx, sy) * T), edge, false, 2.0)
 		if t != "wall":
-			var sign_y := -1.0 if grot >= 2 else 1.0
-			var mid := Vector2(bc.x, (c.y + (0 if grot >= 2 else sy)) * T)
-			draw_colored_polygon(PackedVector2Array([mid + Vector2(-7, 0), mid + Vector2(7, 0), mid + Vector2(0, sign_y * 9)]), edge)
+			var direction: Vector2 = [Vector2.DOWN,Vector2.LEFT,Vector2.UP,Vector2.RIGHT][grot]
+			var mid := (Vector2(c)+Vector2(gs)*0.5+direction*Vector2(gs)*0.5)*T
+			var side := direction.orthogonal()*7
+			draw_colored_polygon(PackedVector2Array([mid-side,mid+side,mid+direction*9]),edge)
 
 
 # =================================================================== выбор объектов
@@ -3260,7 +3305,20 @@ func pick(wp: Vector2) -> Dictionary:
 		var c2 := cell_of(wp + Vector2(0, T * k))
 		var id := bgrid[c2.y * W + c2.x]
 		if id > 0 and buildings.has(id):
-			return {"kind": "building", "ref": buildings[id]}
+			var hit: Dictionary = buildings[id]
+			if k > 0:
+				# Выше основания выбирается только выступающая часть крыши.
+				if hit.type == "farm" or hit.type == "campfire":
+					continue
+				var key: String = G.BUILD[hit.type].tex
+				if hit.type == "wall":
+					key = "b_wall_m%d" % wall_mask(c2)
+				if hit.type in UPG_TEX and int(hit.lvl) > 1:
+					key += "_%d" % mini(3,int(hit.lvl))
+				var height := G.tex(key).get_height() + (T if hit.sy > hit.sx else 0)
+				if wp.y < (hit.y + hit.sy)*T - height - 2:
+					continue
+			return {"kind": "building", "ref": hit}
 	for k in 2:
 		var c3 := cell_of(wp + Vector2(0, T * k))
 		var o = objs[c3.y * W + c3.x]

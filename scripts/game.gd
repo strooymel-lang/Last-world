@@ -866,13 +866,20 @@ func _rotate_build() -> void:
 	if t == "wall":
 		_toast("Забор сам соединяется с соседними заборами")
 		return
-	var old := world.rot_size(t, build_rot)
-	build_rot = (build_rot + 2) % 4
-	var nw := world.rot_size(t, build_rot)
-	var c: Vector2i = world.ghost.cell
-	world.ghost.cell = Vector2i(c.x + (old.x - nw.x) / 2, c.y + (old.y - nw.y) / 2)
+	var size_before := world.rot_size(t, build_rot)
+	if size_before.x == size_before.y:
+		# Разворот вокруг середины передней кромки переносит квадрат на другую сторону.
+		var shift := size_before.y if build_rot < 2 else -size_before.y
+		world.ghost.cell += Vector2i(0, shift)
+		build_rot = (build_rot + 2) % 4
+	else:
+		# У прямоугольника два положения. Сохраняем опорную клетку и старые пары 2/3.
+		build_rot = build_rot ^ 1
 	world.ghost.rot = build_rot
-	_toast("Поворот: %d°" % (build_rot * 90))
+	world.ghost.ok = false
+	world.queue_redraw()
+	var footprint := world.rot_size(t, build_rot)
+	_toast("%s · %d×%d · %s" % [G.BUILD[t].name, footprint.x, footprint.y, ["вход снизу", "вход слева", "вход сверху", "вход справа"][build_rot]])
 
 
 func _place_ghost() -> void:
