@@ -474,7 +474,7 @@ func _build_ui() -> void:
 	if world.stronghold!=null:
 		var dragon:=preload("res://scripts/dragon.gd").new()
 		dragon.world=world
-		layer.add_child(dragon)
+		world.add_child(dragon)
 	layer.add_child(root)
 
 	touch = Control.new()

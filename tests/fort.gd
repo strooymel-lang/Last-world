@@ -140,3 +140,45 @@ static func run(root) -> void:
 	intro._process(0.35)
 	root.check("Обе строки плавно исчезают",intro.author.modulate.a>0 and intro.author.modulate.a<1 and intro.author.modulate.a==intro.get_node("Credit").modulate.a)
 	intro.free()
+	var sky:=World.new()
+	root.add_child(sky)
+	var lens:=Camera2D.new()
+	sky.add_child(lens)
+	sky.camera=lens
+	lens.zoom=Vector2(2,2)
+	lens.position=Vector2(1900,1900)
+	lens.make_current()
+	lens.force_update_scroll()
+	var dragon=preload("res://scripts/dragon.gd").new()
+	dragon.world=sky
+	sky.add_child(dragon)
+	dragon._process(0.01)
+	var span:float=dragon.extent.x
+	root.check("Дракон начинает за правым краем",dragon.position.x-dragon.scale.x*768>dragon.origin.x+span*0.5)
+	dragon._process(2.29)
+	var pos:Vector2=dragon.position
+	var screen:Vector2=dragon.get_global_transform_with_canvas().origin
+	lens.position.x+=120
+	lens.force_update_scroll()
+	dragon._process(0.0)
+	root.check("Панорама сдвигает дракона на экране, маршрут остаётся в мире",dragon.position.is_equal_approx(pos) and absf(dragon.get_global_transform_with_canvas().origin.x-screen.x+240)<1)
+	root.check("Длина дракона близка к ширине экрана",is_equal_approx(dragon.scale.x*1536/span,0.96))
+	root.check("Рык один раз за пролёт",dragon.sounded and not dragon.ROAR.loop and dragon.ROAR.get_length()>2.9)
+	root.check("Крылья используют общую геометрию",dragon.get_child(0).mesh==dragon.get_child(2).mesh and dragon.get_child(0).texture==dragon.get_child(1).texture)
+	sky.frozen=true
+	dragon._process(1)
+	root.check("Пауза останавливает полёт",dragon.position.is_equal_approx(pos))
+	sky.frozen=false
+	dragon._process(1.94)
+	root.check("Хвост ушёл полностью до затухания",dragon.visible and dragon.modulate.a>0.99 and dragon.position.x+768*dragon.scale.x<dragon.origin.x-span*0.5)
+	dragon._process(0.45)
+	root.check("После пролёта дракон и рык выключены",not dragon.visible and not dragon.call_player.playing)
+	dragon.clock=dragon.INTERVAL
+	dragon._process(0.01)
+	lens.zoom=Vector2.ONE*0.55
+	lens.force_update_scroll()
+	dragon._process(4.7)
+	root.check("После отдаления хвост остаётся видимым",dragon.visible and dragon.modulate.a==1.0)
+	dragon._process(4.0)
+	root.check("При дальнем обзоре пролёт завершается за краем",not dragon.visible)
+	sky.free()

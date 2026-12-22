@@ -1,61 +1,132 @@
 extends Node2D
-var menu:=false
-var clock:=0.0
+
+const SKIN := preload("res://assets/dragon_flight.webp")
+const FLIGHT := preload("res://scripts/dragon_flight.gdshader")
+const ROAR := preload("res://assets/dragon_roar.ogg")
+const PASS_TIME := 4.6
+const INTERVAL := 178.0
+var menu := false
+var clock := 0.0
 var world
-func _process(dt:float)->void:
-	if world!=null and (world.frozen or world.speed<=0): return
-	clock+=dt
-	var period:=26.0 if menu else 178.0
-	var t:=fmod(clock,period)
-	visible=t<16
-	if not visible: return
-	var screen:=get_viewport_rect().size
-	var u:=t/16
-	var near:=sin(PI*u)
-	position=screen*Vector2(1.26-1.52*u,0.22+near*0.12+sin(u*TAU)*0.06)
-	scale=Vector2.ONE*screen.x/1280*(0.52+near*(0.95 if menu else 1.34))
-	modulate=Color(1,1,1,smoothstep(0,0.16,near)*(0.92 if menu else 0.79))
-	rotation=0.06*cos(u*TAU)
-	queue_redraw()
+var origin := Vector2.ZERO
+var extent := Vector2.ZERO
+var started := false
+var sounded := false
+var materials: Array[ShaderMaterial] = []
+var call_player := AudioStreamPlayer2D.new()
 
-func patch(points:Array,c:String)->void:
-	draw_colored_polygon(PackedVector2Array(points),Color(c))
+func _ready() -> void:
+	visible = false
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	name = "SkyDragon"
+	var wing := surface(true)
+	part(wing,-1.0,Color("886274"))
+	part(surface(false),0.0,Color.WHITE)
+	part(wing,1.0,Color.WHITE)
+	if not menu:
+		z_index = 5
+		call_player.stream = ROAR
+		call_player.position = Vector2(-693,-33)
+		add_child(call_player)
+	else:
+		call_player.free()
 
-func wing(far:bool)->void:
-	var lift:=sin(clock*3.6+(0.23 if far else 0.0))
-	var root:=Vector2(1,-6)
-	var elbow:=Vector2(-18,-53-34*lift)
-	var tip:=Vector2(22,-86-68*lift)
-	var last:=elbow
-	for i in range(5):
-		var rib:=tip+Vector2(i*22,i*(12+6*lift))
-		var web:=(last+rib)*0.5+Vector2(-8,12)
-		patch([root,last,web],"5a1e30" if far else "b43123")
-		patch([root,web,rib],"6c2632" if far else "e46828")
-		draw_line(root,rib,Color("592029"),2)
-		last=rib
-	draw_polyline(PackedVector2Array([root,elbow,tip]),Color("621925"),6)
-	draw_polyline(PackedVector2Array([root,elbow,tip]),Color("ee8734"),2)
+# Construct once. The wings share geometry, texture and shader code.
+func surface(is_wing: bool) -> ArrayMesh:
+	var xy := PackedVector2Array()
+	var uv := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var cols := 24 if is_wing else 40
+	var rows := 10
+	for y in range(rows+1):
+		for x in range(cols+1):
+			var u := float(x)/cols
+			var v := float(y)/rows
+			var texel := Vector2(u*1536.0, v*570.0 if is_wing else 590.0+v*360.0)
+			uv.append(texel / Vector2(1536,1024))
+			if is_wing:
+				xy.append(Vector2(-333,-3) + (texel-Vector2(68,477))*Vector2(0.63,0.79))
+			else:
+				xy.append(texel-Vector2(768,780))
+			if x<cols and y<rows:
+				var a := y*(cols+1)+x
+				var b := a+cols+1
+				indices.append_array(PackedInt32Array([a,b,a+1,a+1,b,b+1]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = xy
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	mesh.custom_aabb = AABB(Vector3(-810,-590,-1),Vector3(1700,1090,2))
+	return mesh
 
-func _draw()->void:
-	wing(true)
-	var prev:=Vector2(17,1)
-	for i in range(1,19):
-		var next:=Vector2(17+i*7,1+sin(clock*2-i*0.31)*i*0.94)
-		draw_line(prev,next,Color("81232a"),18-i*0.9)
-		draw_line(prev+Vector2(0,4),next+Vector2(0,4),Color("e88338"),5-i*0.23)
-		if i%2: patch([prev,next,prev+Vector2(6,-15+i*0.6)],"507c52")
-		prev=next
-	for x in [-25,16]:
-		var ankle:=Vector2(x+10,22+sin(clock*3.6)*3)
-		draw_line(Vector2(x,0),ankle,Color("641924"),8)
-		draw_line(ankle,ankle+Vector2(-11,2),Color("cf7635"),3)
-	patch([Vector2(-70,-14),Vector2(-33,-8),Vector2(4,-20),Vector2(41,1),Vector2(-9,17),Vector2(-47,6)],"8c2326")
-	patch([Vector2(-69,-7),Vector2(-17,8),Vector2(38,1),Vector2(-9,17),Vector2(-48,6)],"ed8737")
-	for x in range(-65,-17,8):
-		patch([Vector2(x,-6),Vector2(x+10,-5),Vector2(x+12,-23)],"386f50")
-	patch([Vector2(-98,-12),Vector2(-85,-14),Vector2(-74,-26),Vector2(-50,-14),Vector2(-70,-2),Vector2(-95,-4)],"b43724")
-	patch([Vector2(-78,-21),Vector2(-47,-34),Vector2(-68,-16)],"edb966")
-	draw_line(Vector2(-94,-7),Vector2(-72,-8),Color("380f22"),2)
-	draw_circle(Vector2(-79,-15),2.8,Color("b4fc61"))
-	wing(false)
+func part(geometry:ArrayMesh, side:float, tint:Color) -> void:
+	var piece := MeshInstance2D.new()
+	var mat := ShaderMaterial.new()
+	mat.shader = FLIGHT
+	mat.set_shader_parameter("wing",side)
+	materials.append(mat)
+	piece.mesh = geometry
+	piece.texture = SKIN
+	piece.material = mat
+	piece.self_modulate = tint
+	add_child(piece)
+
+func begin_pass() -> void:
+	# Sample the view once. World movement and subsequent camera pans are independent.
+	extent = get_viewport_rect().size
+	origin = extent*0.5
+	if not menu:
+		extent /= world.camera.zoom
+		origin = world.camera.get_screen_center_position()
+		call_player.max_distance = extent.x * 1.3
+	started = true
+	sounded = false
+	visible = true
+
+func _process(dt:float) -> void:
+	if not menu:
+		var paused:bool = world.frozen or world.speed<=0
+		if call_player.stream_paused!=paused: call_player.stream_paused=paused
+		if paused: return
+	clock += dt
+	var duration := 8.5 if menu else PASS_TIME
+	var t := fmod(clock,26.0 if menu else INTERVAL)
+	if not started:
+		if t >= duration: return
+		begin_pass()
+	var progress := t/duration
+	var u := minf(1.0,progress)
+	var phase := t * (4.25 if menu else 6.6)
+	var near := sin(PI*u)
+	var width := (0.53 if menu else 0.96) * extent.x
+	scale = Vector2.ONE * width / 1536.0 * (0.82 + 0.18*near)
+	var run := extent.x * (0.87 if menu else 1.12)
+	position = origin + Vector2(lerpf(run,-run,progress),extent.y*((-0.24 if menu else 0.055)+0.065*sin(u*TAU)) + width*0.012*sin(phase-0.8))
+	rotation = -0.045*cos(u*TAU) - 0.012*sin(phase)
+	# If the player zooms out or follows the tail, keep flying past the original frame.
+	if t >= duration:
+		var left := 0.0
+		if not menu:
+			left = world.camera.get_screen_center_position().x - get_viewport_rect().size.x / (2.0 * world.camera.zoom.x)
+		if menu or position.x + scale.x * 920.0 < left:
+			started = false
+			visible = false
+			if not menu: call_player.stop()
+			return
+	modulate.a = smoothstep(0.0,0.055,u)
+	if menu: modulate.a *= 0.88*(1.0-smoothstep(0.945,1.0,u))
+	var cry := 0.0
+	if not menu:
+		cry = smoothstep(0.92,1.33,t)*(1.0-smoothstep(2.35,3.35,t))
+		if t>=0.92 and not sounded:
+			sounded = true
+			if G.settings.sfx>0 and t<3.9:
+				call_player.play(t-0.92)
+		if call_player.playing:
+			call_player.volume_db = linear_to_db(maxf(0.0001,G.settings.sfx*0.74))
+	for mat in materials:
+		mat.set_shader_parameter("phase",phase)
+		mat.set_shader_parameter("voice",cry)
