@@ -7,6 +7,7 @@ var edit_row:=HBoxContainer.new()
 var edit_name:=LineEdit.new()
 var edit_label:=Label.new()
 var edit_slot:=-1
+var original_name:=""
 var save_name:Button
 
 func mode_name(data:Dictionary)->String:
@@ -154,7 +155,7 @@ func refresh() -> void:
 			stats.add_theme_color_override("font_color",Color("c6bfaf"))
 			stats.text="День %d   ·   Жителей %d"%[1+int(float(d.time)/G.DAY_LEN),d.people]
 			details.add_child(stats)
-		button(row,"Войти",open_world.bind(i)).disabled=d.is_empty() or edit_slot>=0
+		button(row,"Войти",open_world.bind(i)).disabled=d.is_empty()
 		button(row,"Переименовать",begin_name.bind(i)).disabled=d.is_empty() or edit_slot>=0
 		button(row,"Удалить",erase_world.bind(i)).disabled=edit_slot>=0
 	slot.select(G.active_slot)
@@ -166,7 +167,8 @@ func begin_name(i:int)->void:
 	edit_slot=i
 	message.text=""
 	edit_label.text="%02d   %s   "%[i+1,mode_name(saved)]
-	edit_name.text=str(saved.get("title","Прежний мир"))
+	original_name=str(saved.get("title","Прежний мир"))
+	edit_name.text=original_name
 	save_name.disabled=edit_name.text.strip_edges().is_empty()
 	new_row.hide()
 	edit_row.show()
@@ -227,10 +229,19 @@ func create_world() -> void:
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
 
 func open_world(i: int) -> void:
-	if G.read_slot(i).is_empty(): return
+	if edit_slot>=0 and edit_name.text.strip_edges()!=original_name:
+		ask("Войти без сохранения нового названия? Прогресс останется в сохранении.",enter_saved.bind(i))
+		return
+	enter_saved(i)
+
+func enter_saved(i:int)->void:
+	if G.read_slot(i).is_empty():
+		message.text="Не удалось прочитать мир №%d. Файл оставлен без изменений."%(i+1)
+		return
 	G.active_slot=i
 	G.want_continue=true
-	get_tree().change_scene_to_file("res://scenes/game.tscn")
+	if get_tree().change_scene_to_file("res://scenes/game.tscn")!=OK:
+		message.text="Не удалось открыть игру. Сохранение не изменено."
 
 func transfer(upload: bool, approved := false) -> void:
 	if busy: return

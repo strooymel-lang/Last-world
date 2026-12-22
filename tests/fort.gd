@@ -106,6 +106,13 @@ static func run(root) -> void:
 		if G.write_slot(free,JSON.stringify(source)):
 			archive.refresh()
 			archive.begin_name(free)
+			var row=archive.list.get_child(archive.list.get_child_count()-1)
+			var enter=row.get_child(2)
+			root.check("Вход доступен при переименовании",enter.text=="Войти" and not enter.disabled)
+			archive.edit_name.text="Черновик"
+			enter.pressed.emit()
+			root.check("Вход с правкой требует подтверждения и сохраняет исходный мир",archive.confirm.visible and G.read_slot(free).title=="Север")
+			archive.confirm.hide()
 			archive.edit_name.text="   "
 			archive.apply_name()
 			root.check("Пустое имя отклонено",G.read_slot(free).title=="Север")
