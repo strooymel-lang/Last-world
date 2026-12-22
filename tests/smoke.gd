@@ -286,19 +286,29 @@ func check_frontier() -> void:
 		actor.gdata = {"bid": b.id}
 		actor.pos = access[-1]
 		actor._begin_work("build",999.0,"Строит")
-	w.speed = 3
-	b.prog = 0.0
-	for i in 20:
-		w._sim(0.3)
-	check("два опытных строителя на ×3 — ровно две секунды стройки",absf(b.prog*b.time-2)<0.001,str(b.prog*b.time))
+	for rate in [1.0,3.0]:
+		w.speed = rate
+		b.prog = 0.0
+		for i in 10:
+			w._sim(rate*0.1)
+		check("два строителя за секунду на ×%d" % rate,absf(b.prog*b.time-2)<0.001 and w.site_eta(b)==ceili((b.time-2)/2),str(b.prog*b.time))
+	v2.interrupt()
+	v2.timer = 4.0
+	w._sim(0.3)
+	check("уход помощника меняет скорость и оставшееся время",absf(b.prog*b.time-2.1)<0.001 and w.site_eta(b)==ceili(b.time-2.1))
 	b.done = true
 	b.upg = 20.0
 	b.upg_t = 20.0
+	b.upg_stamp = w.time_s
+	check("можно присоединиться к начатому улучшению",w.find_upgrade(v2.pos)==b)
 	for actor in [v,v2]:
 		actor._begin_work("upgrade",999.0,"Улучшает")
-	for i in 20:
-		w._sim(0.3)
-	check("двойная бригада на ×3 — ровно две секунды улучшения",absf(b.upg-18)<0.001,str(b.upg))
+	for rate in [1.0,3.0]:
+		b.upg = 20.0
+		w.speed = rate
+		for i in 10:
+			w._sim(rate*0.1)
+		check("два строителя улучшают на ×%d" % rate,absf(b.upg-18)<0.001 and w.site_eta(b)==9,str(b.upg))
 	v.interrupt()
 	v.prof = "spearman"
 	var started := v._do_job() and v.goal=="tame"
@@ -998,6 +1008,8 @@ func _ready() -> void:
 	# --- стройка при x3 идёт по обычным секундам (прямой вызов рабочего тика)
 	var bsite = wa.place_building("house", find_free(wa, "house", 0, []), true, 0)
 	var bv: Villager = wa.villagers[3]
+	bv.prof = "builder"
+	bv.pos = wa.path_any(bv.pos,wa.access_cells(bsite))[-1]
 	bv.gdata = {"bid": int(bsite.id)}
 	bv.work_kind = "build"
 	bv.state = "work"

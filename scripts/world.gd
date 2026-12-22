@@ -82,17 +82,27 @@ const RAID_DELAY_MAX := 900.0
 var raid_cd := FIRST_RAID_DELAY
 var snow_cover := 0.0
 var horse_pos := Vector2.ZERO
-var site_ticks := {}
-var ticking_workers := false
+var crews := {}
 var art = preload("res://scripts/frontier.gd").new()
 
 
+# One contribution per worker tick. Travelling and idle builders do not count.
 func site_seconds(site: Dictionary, dt: float) -> float:
-	if ticking_workers:
-		if site_ticks.has(site.id):
-			return 0.0
-		site_ticks[site.id] = true
+	crews[site.id] = int(crews.get(site.id, 0)) + 1
 	return real_dt(dt)
+
+
+func site_eta(site: Dictionary) -> int:
+	var remaining := float(site.upg) if site.done else float(site.time) * (1.0 - float(site.prog))
+	return maxi(0, ceili(remaining / maxi(1, int(crews.get(site.id, 0))) - 0.00001))
+
+
+func site_caption(site: Dictionary) -> String:
+	var count := int(crews.get(site.id, 0))
+	var task := "Улучшение" if site.done else "Стройка %d%%" % int(float(site.prog)*100)
+	if count == 0:
+		return task + " · нужен строитель"
+	return "%s · строителей %d · ещё %d с" % [task, count, site_eta(site)]
 
 
 func release_mount(v: Villager) -> void:
@@ -1434,9 +1444,6 @@ func can_afford_upgrade(b: Dictionary) -> bool:
 func pending_hall() -> Variant:
 	for b in buildings.values():
 		if b.type == "townhall" and b.done and float(b.upg) > 0.0:
-			for v in villagers:
-				if v.alive and v.goal == "upgrade" and int(v.gdata.get("bid", -1)) == int(b.id):
-					return null
 			return b
 	return null
 
@@ -1449,7 +1456,7 @@ func find_upgrade(pos: Vector2) -> Variant:
 			continue
 		var d: float = Vector2((int(b.x) + 0.5) * T, (int(b.y) + 0.5) * T).distance_to(pos)
 		if float(b.upg) > 0.0:
-			if time_s - float(b.upg_stamp) > 3.0 and d < bd:
+			if d < bd:
 				bd = d
 				best = b
 			continue
@@ -2283,8 +2290,7 @@ func _sim(dt: float) -> void:
 		temp_mod_t -= dt
 		if temp_mod_t <= 0.0:
 			temp_mod = 0.0
-	site_ticks.clear()
-	ticking_workers = true
+	crews.clear()
 	for v in villagers.duplicate():
 		v.tick(dt)
 		v.reveal_cd -= dt
@@ -2293,7 +2299,6 @@ func _sim(dt: float) -> void:
 			reveal(cell_of(v.pos), 8 if v.prof == "explorer" else 4)
 		if v.hp <= 0.0 and v.alive:
 			_kill_villager(v)
-	ticking_workers = false
 	for a in animals.duplicate():
 		if not a.alive:
 			animals.erase(a)
@@ -3271,7 +3276,7 @@ func _draw_farm(b: Dictionary) -> void:
 			var cy := crop.y
 			draw_texture_rect_region(cr, Rect2(cx, cy, 16, 16), Rect2(st * 16 if st < 3 else 32, 0, 16, 16))
 	if not b.done:
-		_seconds_text(Vector2(x + 8, y - 10), float(b.time) * (1 - p))
+		_seconds_text(Vector2(x + 8, y - 10), site_eta(b))
 		draw_rect(Rect2(x + 4, y - 6, int(b.sx) * T - 8, 4), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(x + 4, y - 6, (int(b.sx) * T - 8) * p, 4), Color(0.95, 0.75, 0.25))
 	if selected.get("kind", "") == "building" and selected.ref == b:
@@ -3396,8 +3401,8 @@ func _draw_building(b: Dictionary) -> void:
 		draw_texture_rect(sc, Rect2(bc + Vector2(-sw * 0.5, -sh), Vector2(sw, sh)), false, Color(1, 1, 1, 0.8))
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32, 4)), Color(0, 0, 0, 0.75))
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32.0 * p, 4)), Color(0.95, 0.75, 0.25))
-		draw_string_outline(font, bc + Vector2(-16, 16), "ещё %d с" % int(ceil(float(b.time) * (1.0 - p))), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
-		draw_string(font, bc + Vector2(-16, 16), "ещё %d с" % int(ceil(float(b.time) * (1.0 - p))), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.7))
+		draw_string_outline(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
+		draw_string(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.7))
 	if done and float(b.upg) > 0.0:
 		var scf: Texture2D = G.tex("b_scaffold")
 		var scw: float = maxf(int(b.sx) * T, 32)
@@ -3410,7 +3415,7 @@ func _draw_building(b: Dictionary) -> void:
 			draw_line(pivot, head, Color("a96638"), 4.0)
 			var crossbar := (head - pivot).normalized().orthogonal() * 7
 			draw_line(head - crossbar, head + crossbar, Color("ffe4ac"), 6.0)
-		_seconds_text(Vector2(bx - 14, by - 13), float(b.upg))
+		_seconds_text(Vector2(bx - 14, by - 13), site_eta(b))
 		var up := 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t))
 		draw_rect(Rect2(bx - 16, by - 8, 32, 4), Color(0, 0, 0, 0.75))
 		draw_rect(Rect2(bx - 16, by - 8, 32.0 * up, 4), Color(0.4, 0.8, 1.0))
@@ -3585,6 +3590,7 @@ func to_dict() -> Dictionary:
 
 
 func load_dict(d: Dictionary) -> bool:
+	crews.clear()
 	seed_val = int(d.seed)
 	rng.seed = seed_val + int(d.time)
 	_alloc()

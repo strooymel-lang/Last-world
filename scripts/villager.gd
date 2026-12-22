@@ -694,18 +694,18 @@ func _job_upgrade(hall_only := false) -> bool:
 	var b = w.pending_hall() if hall_only else w.find_upgrade(pos)
 	if b == null:
 		return false
-	var p = w.work_path(pos, b)
+	var p = _visit(b)
 	if p == null:
 		return false
 	act = "Идёт улучшать: " + str(G.BUILD[b.type].name)
-	return _go(p, "upgrade", {"bid": b.id})
+	return _go(p, "upgrade", {"bid": b.id, "level": int(b.lvl)})
 
 
 func _job_build() -> bool:
 	var b = w.find_site(pos)
 	if b == null:
 		return false
-	var p = w.work_path(pos, b)
+	var p = _visit(b)
 	if p == null:
 		return false
 	act = "Идёт строить"
@@ -812,7 +812,7 @@ func _arrive() -> void:
 				timer = 0.5
 		"upgrade":
 			var ub = w.get_building(int(gdata.bid))
-			if ub == null or not ub.done or not w.begin_upgrade(ub):
+			if ub == null or not ub.done or int(ub.lvl) != int(gdata.get("level", ub.lvl)) or not w.begin_upgrade(ub):
 				_idle(0.3)
 			else:
 				_begin_work("upgrade", 9999.0, "Улучшает: " + str(G.BUILD[ub.type].name))
@@ -897,7 +897,7 @@ func _work(dt: float) -> void:
 	match work_kind:
 		"build":
 			var b = w.get_building(int(gdata.bid))
-			if b == null or b.done:
+			if b == null or b.done or prof != "builder" or not w.access_cells(b).has(cell()):
 				_idle(0.2)
 				return
 			b.prog = float(b.prog) + w.site_seconds(b, dt) / float(b.time)

@@ -31,6 +31,7 @@ var chat_ver_shown := -1
 var chat_rich: RichTextLabel
 var toast_box: VBoxContainer
 var card_level := 0
+var crew_label: Label
 var card: PanelContainer
 var card_box: VBoxContainer
 var bottom_bar: PanelContainer
@@ -1181,6 +1182,7 @@ func _show_map() -> void:
 
 # =================================================================== карточка выбранного
 func _show_card() -> void:
+	crew_label = null
 	for c in card_box.get_children():
 		c.queue_free()
 		card_box.remove_child(c)
@@ -1222,11 +1224,9 @@ func _show_card() -> void:
 			card_level = int(b.lvl) if b.done else 0
 			title.text = str(info.name) + (" · Ур. %d" % card_level if b.done else "")
 			var txt: String = str(info.desc)
-			if not b.done:
-				txt += "\nСтроится: %d%% (нужен строитель)" % int(float(b.prog) * 100.0)
-			elif b.type == "farm":
+			if b.done and b.type == "farm":
 				txt += "\n" + ["Поле пустое — нужен фермер", "Растёт: %d%%" % int(float(b.grow) / 60.0 * 100.0), "Урожай созрел!"][int(b.stage)]
-			elif b.type == "house":
+			elif b.done and b.type == "house":
 				var n := 0
 				for v2 in world.villagers:
 					if v2.home == b.id:
@@ -1239,19 +1239,15 @@ func _show_card() -> void:
 			if b.type == "townhall" and b.done:
 				txt += "\nНе атакует. Даёт уровни развития и открывает новые здания."
 				var nl: int = int(b.lvl) + 1
-				if float(b.upg) > 0.0:
-					txt += "\nУлучшение: ещё %d с (нужен строитель)" % int(ceil(float(b.upg)))
-				elif G.HALL_UP.has(nl):
+				if float(b.upg) <= 0.0 and G.HALL_UP.has(nl):
 					var hu: Dictionary = G.HALL_UP[nl]
 					txt += "\nДо ур. %d: %s, жителей %d" % [nl, _cost_text(hu.cost), int(hu.pop)]
 					card_box.add_child(_btn("Улучшить Ратушу", func():
 						var r: String = world.start_hall_upgrade(b)
 						_toast(r if r != "" else "Улучшение началось")
 						_show_card()))
-			if b.done and World.UPGRADABLE.has(b.type):
-				if float(b.upg) > 0.0:
-					txt += "\nУлучшение: ещё %d с" % int(ceil(float(b.upg)))
-				elif int(b.lvl) < world.max_bld_level():
+			if b.done and World.UPGRADABLE.has(b.type) and float(b.upg) <= 0.0:
+				if int(b.lvl) < world.max_bld_level():
 					txt += "\nУлучшение: %s (строитель сделает сам)" % _cost_text(world.upgrade_cost(b))
 					card_box.add_child(_btn("Улучшить в первую очередь", func():
 						b.pri = true
@@ -1262,6 +1258,12 @@ func _show_card() -> void:
 					else:
 						txt += "\nДля уровня %d нужна Ратуша ур. %d" % [int(b.lvl) + 1, int(b.lvl) + 1]
 			body.text = txt
+			if not b.done or float(b.upg)>0:
+				crew_label = Label.new()
+				crew_label.add_theme_font_size_override("font_size", 16)
+				crew_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				crew_label.text = world.site_caption(b)
+				card_box.add_child(crew_label)
 			card_box.add_child(_btn("Перенести", _start_move.bind(b)))
 			if b.done:
 				card_box.add_child(_btn("Снести (вернёт половину)", _demolish.bind(b)))
@@ -1335,6 +1337,12 @@ func _process(delta: float) -> void:
 		ui_t = 0.25
 		_update_hud()
 		_refresh_detail()
+		if card.visible and world.selected.get("kind") == "building":
+			var site: Dictionary = world.selected.ref
+			if (not site.done or float(site.upg)>0) != (crew_label != null):
+				_show_card()
+			elif crew_label != null:
+				crew_label.text = world.site_caption(site)
 	if panel_kind == "chat" and chat_ver_shown != world.chat_ver:
 		_refresh_chat()
 	if panel_kind == "hints" and hint_ver_shown != world.hint_ver:
