@@ -2,7 +2,8 @@ extends ColorRect
 
 const MENU := preload("res://scenes/menu.tscn")
 const SOUND := preload("res://assets/arkada.ogg")
-const DURATION := 2.65
+const DURATION := 5.0
+const FADE_START := 4.45
 const GOLD := Color("f2bc66")
 var leaving := false
 var elapsed := 0.0
@@ -12,6 +13,7 @@ var chime := AudioStreamPlayer.new()
 
 func _ready() -> void:
 	author.modulate.a = 0.0
+	$Credit.modulate.a = 0.0
 	author.pivot_offset = author.size * 0.5
 	shine.shader = preload("res://scripts/author.gdshader")
 	author.material = shine
@@ -27,15 +29,16 @@ func _process(dt: float) -> void:
 		finish()
 		return
 	var reveal := smoothstep(0.42, 1.15, elapsed)
-	author.modulate.a = reveal * (1.0 - smoothstep(2.08, DURATION, elapsed))
+	author.modulate.a = reveal * (1.0 - smoothstep(FADE_START, DURATION, elapsed))
+	$Credit.modulate.a = author.modulate.a
 	author.scale = Vector2.ONE * lerpf(0.93, 1.0, reveal)
 	shine.set_shader_parameter("width", size.x)
 	shine.set_shader_parameter("sweep", lerpf(-235.0, 235.0, smoothstep(0.58, 1.74, elapsed)))
 	queue_redraw()
 
 func _draw() -> void:
-	var p := size * 0.5 - Vector2(0, 46)
-	var fade := 1.0 - smoothstep(2.08, DURATION, elapsed)
+	var p := size * 0.5 - Vector2(0, 65)
+	var fade := 1.0 - smoothstep(FADE_START, DURATION, elapsed)
 	var pulse := exp(-maxf(0.0, elapsed - 0.54) * 5.0) * smoothstep(0.40, 0.54, elapsed)
 	var form := smoothstep(0.04, 0.54, elapsed)
 	var open := smoothstep(0.54, 1.07, elapsed)

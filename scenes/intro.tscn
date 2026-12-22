@@ -19,9 +19,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -280.0
-offset_top = 1.0
+offset_top = 20.0
 offset_right = 280.0
-offset_bottom = 77.0
+offset_bottom = 96.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
@@ -30,3 +30,24 @@ theme_override_font_sizes/normal_font_size = 48
 bbcode_enabled = true
 text = "[center][color=#f4f0e9]ARKADA[/color][color=#e5b462]_[/color][color=#f4f0e9]Play[/color][/center]"
 scroll_active = false
+
+[node name="Credit" type="Label" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -140.0
+offset_top = -19.0
+offset_right = 140.0
+offset_bottom = 17.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture_filter = 2
+theme_override_colors/font_color = Color(0.949, 0.737, 0.4, 1)
+theme_override_font_sizes/font_size = 23
+text = "АВТОР"
+horizontal_alignment = 1
+vertical_alignment = 1
