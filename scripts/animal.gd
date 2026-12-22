@@ -24,6 +24,7 @@ const STATS := {
 
 var kind := "deer"
 var pos := Vector2.ZERO
+var velocity := Vector2.ZERO
 var hp := 30.0
 var maxhp := 30.0
 var face := 1

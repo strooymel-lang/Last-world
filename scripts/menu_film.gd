@@ -1,6 +1,7 @@
 extends RefCounted
 # Небольшая постановка на игровых спрайтах, без запуска симуляции и чтения сохранения.
 const TITLES := ["Стройка у леса", "Ночная стража", "Байки рыбака", "Тропа к руинам"]
+const Flight = preload("res://scripts/flight.gd")
 const SHOT := 9.0
 var c: Control
 var t := 0.0
@@ -19,6 +20,17 @@ func _init() -> void:
 
 
 func _sprite(name: String, x: float, y: float, w := 0, h := 0, frame := 0, row := 0, tint := Color.WHITE, flip := false) -> void:
+	if G.ultra != null and name.begins_with("b_"):
+		var kind := name.get_slice("_",1)
+		if G.Ultra.ART.has(kind):
+			var index: int = 1 if name=="b_house_2" else G.Ultra.ART[kind]
+			var dim := G.tex(name).get_size()
+			if kind=="house":
+				dim.y = 50
+			elif kind=="campfire":
+				dim = Vector2(32,39)
+			G.ultra.sprite(c,index,Vector2(x,y),dim,flip,tint)
+			return
 	var tex: Texture2D = G.tex(name)
 	if w == 0:
 		w = tex.get_width()
@@ -29,11 +41,18 @@ func _sprite(name: String, x: float, y: float, w := 0, h := 0, frame := 0, row :
 func _person(job: String, x: float, y: float, row: int, moving := true, right := false) -> void:
 	c.draw_circle(Vector2(x, y), 5, Color(0, 0, 0, 0.28))
 	var frame := int(t * 8) % 4 if moving else 0
+	if G.ultra != null:
+		var role := job.get_slice("_",0)
+		if shot==1 and job=="guard_1":
+			role = "archer"
+		var action := 1 if row==3 else (0 if row==2 else 3)
+		G.ultra.person(c,role,Vector2(x,y+2),2 if role=="archer" else action,int(t*6)%4 if role=="archer" else frame,not right)
+		return
 	_sprite("ch_" + job, x, y + 1, 16, 24, frame, row, Color.WHITE, right)
 
 
 func _light(x: float, y: float, radius: float, tint: Color) -> void:
-	c.draw_texture_rect(G.tex("fx_light"), Rect2(x - radius, y - radius, radius * 2, radius * 2), false, tint)
+	c.draw_texture_rect(G.tex("glow"), Rect2(x - radius, y - radius, radius * 2, radius * 2), false, tint)
 
 
 func _land() -> void:
@@ -100,8 +119,7 @@ func _raid() -> void:
 		if u >= 0 and u <= 1:
 			var a := Vector2(-70, -69) if i%2 == 0 else Vector2(-39, 7)
 			var b := Vector2(28, y-9)
-			var tip := a.lerp(b, u) + Vector2.UP * (18 * sin(u*PI))
-			c.draw_line(tip, tip - (b-a).normalized()*16, Color("ffda91"), 1.6)
+			Flight.draw(c,a,b,u*0.43,0.43)
 		elif elapsed >= 3.0 and elapsed < 3.22:
 			c.draw_circle(Vector2(28,y-9), 6.0, Color(1,0.8,0.4,0.6))
 

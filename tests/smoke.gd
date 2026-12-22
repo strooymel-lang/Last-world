@@ -252,6 +252,44 @@ func check_rotation_ui(gs) -> void:
 	gs._end_build()
 
 
+func check_arrows() -> void:
+	var w := World.new()
+	add_child(w)
+	w.new_world(784)
+	w.animals.clear()
+	w.villagers.clear()
+	var c = find_free(w,"tower",0,[])
+	check("место для проверки вышки",c!=null)
+	if c==null:
+		w.queue_free()
+		return
+	var tower = w.place_building("tower",c,true)
+	tower.done = true
+	tower.lvl = 2
+	var start := w.tower_center(tower)
+	var wolf = w.spawn_animal("wolf",start+Vector2(107,20))
+	w._sim(0.02)
+	check("вышка выпускает стрелу без мгновенного урона",w.shots.size()==1 and wolf.hp==wolf.maxhp)
+	if not w.shots.is_empty():
+		var arrow: Dictionary = w.shots[0]
+		var middle := World.Flight.point(arrow.a,arrow.b,arrow.duration*0.5,arrow.duration)
+		check("траектория выше прямой",middle.y<(arrow.a.y+arrow.b.y)*0.5)
+		w.frozen = true
+		w._process(1.0)
+		check("пауза замораживает полёт",arrow.elapsed==0 and wolf.hp==wolf.maxhp)
+		w._advance_arrows(arrow.duration)
+		w._advance_arrows(1.0)
+		check("стрела наносит урон вышки ровно один раз",wolf.hp==wolf.maxhp-22.0 and w.shots.is_empty())
+		wolf.velocity = Vector2(50,0)
+		w._launch_arrow(start,wolf,10)
+		check("упреждение по скорости",w.shots[0].b.x>wolf.pos.x)
+		wolf.pos.y += 100
+		wolf.velocity = Vector2.ZERO
+		w._advance_arrows(1.0)
+		check("ушедшая в сторону цель не получает урон",wolf.hp==wolf.maxhp-22.0)
+	w.queue_free()
+
+
 func _ready() -> void:
 	seed(777)
 	var g = get_node("/root/G")
@@ -603,7 +641,7 @@ func _ready() -> void:
 		wv._hunt(0.1)
 		if pr == "archer" and expect_hit:
 			check("стрела в полёте до попадания", an.hp == an.maxhp and not w.shots.is_empty())
-		w._update_visuals(0.35)
+		w._advance_arrows(0.35)
 		var hit: bool = an.hp < an.maxhp
 		check("%s бьёт с %d px: ожидалось %s" % [pr, int(dd), "попадание" if expect_hit else "нет попадания"], hit == expect_hit, "hp=%.1f/%.1f dist=%.0f" % [an.hp, an.maxhp, an.pos.distance_to(wv.pos)])
 		an.alive = false
@@ -619,7 +657,7 @@ func _ready() -> void:
 		an2.hp = an2.maxhp
 		wv._start_hunt(an2)
 		wv._hunt(0.1)
-		w._update_visuals(0.35)
+		w._advance_arrows(0.35)
 		dmg_by[pr] = an2.maxhp - an2.hp
 		an2.alive = false
 		w.animals.erase(an2)
@@ -889,8 +927,26 @@ func _ready() -> void:
 	var old_options: Dictionary = g.settings.duplicate()
 	g.choose_profile(0)
 	check("экономия отключает свет и снижает FPS", Engine.max_fps == 30 and gs.world.lights.is_empty() and gs.rain_count == 0)
+	for quality in [0,1,2]:
+		g.choose_profile(quality)
+		check("старые персонажи на профиле %d" % quality,g.ultra==null)
 	g.choose_profile(3)
 	check("ультра включает шейдер, тайлы и освещение", gs.world.material != null and gs.world.hd_tiles.size() == 8 and not gs.world.lights.is_empty() and Engine.max_fps == 60)
+	check("атласы Ультра",g.ultra!=null and g.ultra.people.get_size()==Vector2(320,2240) and g.ultra.village.get_size()==Vector2(576,544))
+	var sprite_img: Image = g.ultra.people.get_image()
+	var occupied := 0
+	for row in 35:
+		for frame in 4:
+			if sprite_img.get_region(Rect2i(frame*80,row*64,80,64)).get_used_rect().get_area()>300:
+				occupied+=1
+	check("140 кадров профессий",occupied==140)
+	var glow: Image = g.tex("glow").get_image()
+	check("свет затухает в прозрачность",glow.get_pixel(0,0).a==0 and glow.get_pixel(47,47).a>0.95 and glow.get_pixel(0,48).a==0)
+	g.settings.light = 2
+	g.apply_settings()
+	check("без ультра-освещения возвращается старый вид",g.ultra==null)
+	g.choose_profile(3)
+	await get_tree().process_frame
 	gs.warmup = 0.0
 	gs.world.speed = 1.0
 	gs.world.frozen = false
@@ -908,12 +964,18 @@ func _ready() -> void:
 	var menu = load("res://scenes/menu.tscn").instantiate()
 	add_child(menu)
 	menu.set_process(false)
+	g.choose_profile(3)
 	for shot in 4:
 		menu.t = 9.0 * shot + 3.0
 		menu.queue_redraw()
 		await get_tree().process_frame
 		await get_tree().process_frame
 		check("сцена меню %d" % (shot + 1), menu.film.shot == shot)
+	var display: Font = menu.btn_new.get_theme_font("font")
+	check("кириллица в шрифте меню",display.has_char("Я".unicode_at(0)) and display.has_char("ё".unicode_at(0)))
+	check("меню помещается",menu.box.position.y+menu.box.size.y<=menu.size.y and menu.box.size.x<=600)
+	g.settings = old_options
+	g.apply_settings()
 	menu.settings_panel.show()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -921,5 +983,6 @@ func _ready() -> void:
 	menu.queue_free()
 
 	check_dialogues()
+	check_arrows()
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

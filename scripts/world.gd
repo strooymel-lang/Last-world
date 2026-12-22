@@ -63,6 +63,7 @@ var bank_cells: Array = []
 var poi: Array = []
 var lights := {}
 var fxs: Array = []
+const Flight = preload("res://scripts/flight.gd")
 var shots: Array = []
 var stumps: Array = []
 var avoid := {}
@@ -1988,14 +1989,40 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 
 
 func fire_arrow(archer, target, dmg: float) -> void:
-	# Стрела видна отдельным снарядом; попадание обрабатывается после короткого полёта.
+	_launch_arrow(archer.pos + Vector2(0,-13),target,dmg,archer)
+
+
+func _launch_arrow(start: Vector2, target, damage: float, owner = null) -> void:
 	if target == null or not target.alive:
 		return
-	var start: Vector2 = archer.pos + Vector2(0.0, -13.0)
-	var finish: Vector2 = target.pos + Vector2(0.0, -7.0)
-	var travel := clampf(start.distance_to(finish) / 620.0, 0.10, 0.32)
-	shots.append({"a": start, "b": finish, "t": travel, "arrow": true, "target": target, "damage": dmg, "owner": archer})
-	sfx_at(archer.pos, "sword", -0.25)
+	var aim: Vector2 = target.pos + Vector2(0,-7)
+	var velocity: Vector2 = target.velocity.limit_length(110.0)
+	var duration := clampf(start.distance_to(aim)/530.0,0.16,0.66)
+	for i in 2:
+		duration = clampf(start.distance_to(aim+velocity*duration)/530.0,0.16,0.66)
+	shots.append({"a":start,"b":aim+velocity*duration,"elapsed":0.0,"duration":duration,
+		"target":target,"damage":damage,"owner":owner})
+	sfx_at(start,"bow")
+
+
+func _advance_arrows(dt: float, count := -1) -> void:
+	if count < 0:
+		count = shots.size()
+	for i in range(count-1,-1,-1):
+		var s: Dictionary = shots[i]
+		s.elapsed += dt
+		if s.elapsed < s.duration:
+			continue
+		shots.remove_at(i)
+		var target = s.target
+		if not target.alive:
+			continue
+		# На длинном кадре проверяем положение в момент прилёта.
+		var impact: Vector2 = target.pos + Vector2(0,-7) - target.velocity*(s.elapsed-s.duration)
+		var radius := maxf(10.0,float(Animal.STATS[target.kind].fw)*0.52)
+		if impact.distance_squared_to(s.b) <= radius*radius:
+			sfx_at(impact,"arrowhit")
+			hit_animal(target,s.damage,s.owner if s.owner != null and s.owner.alive else null)
 
 
 func hit_animal(a, dmg: float, by) -> void:
@@ -2180,6 +2207,7 @@ func _separate_villagers() -> void:
 
 
 func _sim(dt: float) -> void:
+	var in_flight := shots.size()
 	time_s += dt
 	_update_fireworks(real_dt(dt))
 	_update_chat(dt)
@@ -2199,9 +2227,15 @@ func _sim(dt: float) -> void:
 		if v.hp <= 0.0 and v.alive:
 			_kill_villager(v)
 	for a in animals.duplicate():
-		a.tick(dt)
 		if not a.alive:
 			animals.erase(a)
+			continue
+		var previous: Vector2 = a.pos
+		a.tick(dt)
+		a.velocity = (a.pos-previous)/maxf(dt,0.0001)
+		if not a.alive:
+			animals.erase(a)
+	_advance_arrows(dt,in_flight)
 	_separate_villagers()
 	# ратуша развивается автоматически, когда поселение доросло и накопило ресурсы.
 	# Это открывает следующие уровни для домов и остальных построек.
@@ -2232,8 +2266,7 @@ func _sim(dt: float) -> void:
 				var tg = nearest_hostile(tp, tower_range_px(int(b.lvl)))
 				if tg != null:
 					b.cd = 1.5
-					shots.append({"a": tp, "b": tg.pos, "t": 0.15})
-					hit_animal(tg, tower_damage(int(b.lvl)), null)
+					_launch_arrow(tp,tg,tower_damage(int(b.lvl)))
 		elif b.done and b.type == "farm" and int(b.stage) == 1:
 			var gm := 1.0
 			if weather == "rain":
@@ -2570,14 +2603,6 @@ func _update_visuals(delta: float) -> void:
 		f.t = float(f.t) - delta
 		f.p = f.p + Vector2(0, -14.0 * delta)
 	fxs = fxs.filter(func(f): return float(f.t) > 0.0)
-	for s in shots:
-		s.t = float(s.t) - delta
-		if bool(s.get("arrow", false)) and float(s.t) <= 0.0:
-			var target = s.get("target")
-			var owner = s.get("owner")
-			if target != null and target.alive:
-				hit_animal(target, float(s.damage), owner)
-	shots = shots.filter(func(s): return float(s.t) > 0.0)
 	for fl in falls:
 		fl.t = float(fl.t) + delta
 	falls = falls.filter(func(fl): return float(fl.t) < 1.4)
@@ -2745,11 +2770,11 @@ func _draw() -> void:
 		if v.inside:
 			continue
 		var r := int(v.pos.y / T)
-		if r >= y0 and r <= y1:
+		if r >= y0 and r <= y1 and v.pos.x >= (x0-1)*T and v.pos.x <= (x1+2)*T:
 			buckets[r - y0].append([v.pos.y, 0, v])
 	for a in animals:
 		var c := cell_of(a.pos)
-		if c.y >= y0 and c.y <= y1 and revealed[c.y * W + c.x] == 1:
+		if c.x >= x0 and c.x <= x1 and c.y >= y0 and c.y <= y1 and revealed[c.y * W + c.x] == 1:
 			buckets[c.y - y0].append([a.pos.y, 1, a])
 	for b in buildings.values():
 		if b.id == moving or b.type == "farm":
@@ -2876,9 +2901,42 @@ func _draw_obj(o: Dictionary) -> void:
 	var mod := Color.WHITE
 	if (t == "ruin" or t == "cave") and int(o.amt) <= 0:
 		mod = Color(0.75, 0.75, 0.8)
-	_spr(tex, Rect2(fr * fw, 0, fw, fh), bc, false, mod)
+	if G.ultra != null and (t=="tree" or (t=="bush" and fr==0)):
+		var idx := (9 if int(o.v)<3 else 10) if t=="tree" else 11
+		var dims := Vector2(32,66) if idx==9 else (Vector2(42,54) if idx==10 else Vector2(29,23))
+		G.ultra.sprite(self,idx,bc,dims,int(o.v)%2==0,Color(1.16,1.12,1.04) if idx==9 else Color.WHITE)
+	else:
+		_spr(tex, Rect2(fr * fw, 0, fw, fh), bc, false, mod)
 	if selected.get("kind", "") == "obj" and selected.ref == o:
 		draw_arc(bc + Vector2(0, -12), 15.0, 0.0, TAU, 20, Color(1, 0.9, 0.3), 2.0)
+
+
+func _draw_ultra_person(v: Villager, sc: Vector2i) -> void:
+	var action := 3 if v.dir==0 else (4 if v.dir==1 else 0)
+	var phase := sc.x
+	var left := v.dir==2
+	if sc.y==3:
+		action = 2 if v.state=="hunt" else 1
+	if v.state=="hunt" and v.prof=="archer" and v.atk_cd>0.7:
+		action = 2
+		phase = clampi(int((1.3-v.atk_cd)*8),0,3)
+	if v.state=="walk" and v.prof=="builder" and v.goal in ["build","upgrade"]:
+		action = 2
+	if v.state=="sleep":
+		draw_set_transform(v.pos,PI/2,Vector2.ONE)
+		G.ultra.person(self,v.prof,Vector2(0,13),3,0,false)
+		draw_set_transform(Vector2.ZERO)
+		draw_string(font,v.pos+Vector2(5,-14),"z",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("c6eaff"))
+	elif v.state=="talk":
+		var angle := anim_t*(11 if v.say_t>0 else 4)+v.id
+		draw_set_transform(v.pos+Vector2(0,2),0.05*sin(angle),Vector2(1,1-0.046*absf(sin(angle))))
+		G.ultra.person(self,v.prof,Vector2.ZERO,action,0,left)
+		draw_set_transform(Vector2.ZERO)
+	else:
+		var wet := in_water_px(v.pos)
+		G.ultra.person(self,v.prof,v.pos+Vector2(0,2),action,phase,left,wet)
+		if wet:
+			_swim_ripples(v.pos,v.swim,v.id,-34.0)
 
 
 func _draw_villager(v: Villager) -> void:
@@ -2886,32 +2944,35 @@ func _draw_villager(v: Villager) -> void:
 	var sc := v.sprite_cell()
 	if G.settings.motion == 0:
 		sc.x = sc.x & 2
-	var tex: Texture2D = G.tex("ch_%s_%d" % [G.prof_sprite(v.prof), v.hair])
-	var tint: Color = G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE
-	if v.state == "sleep":
-		draw_set_transform(v.pos + Vector2(0, 2), PI * 0.5, Vector2.ONE)
-		draw_texture_rect_region(tex, Rect2(Vector2(-8, -20), Vector2(16, 24)), Rect2(0, 0, 16, 24))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		draw_string(font, v.pos + Vector2(4, -14), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.9, 1))
+	if G.ultra != null:
+		_draw_ultra_person(v,sc)
 	else:
-		if v.state == "talk":
-			var speaking := v.say_t > 0.0
-			var phase := anim_t * (11.0 if speaking else 4.5) + v.id
-			var lean := (0.065 if speaking else 0.028) * sin(phase)
-			var nod := (1.5 if speaking else 0.8) * absf(sin(phase * 0.65))
-			draw_set_transform(v.pos + Vector2(0, 3), lean, Vector2(-1 if v.dir == 3 else 1, 1.0 - nod / 24.0))
-			draw_texture_rect_region(tex, Rect2(-8, -24, 16, 24), Rect2(0, sc.y * 24, 16, 24), tint)
+		var tex: Texture2D = G.tex("ch_%s_%d" % [G.prof_sprite(v.prof), v.hair])
+		var tint: Color = G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE
+		if v.state == "sleep":
+			draw_set_transform(v.pos + Vector2(0, 2), PI * 0.5, Vector2.ONE)
+			draw_texture_rect_region(tex, Rect2(Vector2(-8, -20), Vector2(16, 24)), Rect2(0, 0, 16, 24))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		elif in_water_px(v.pos):
-			_draw_swimmer(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos, v.dir == 3 and sc.y == 2, tint, float(v.swim), int(v.id), -34.0)
+			draw_string(font, v.pos + Vector2(4, -14), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.9, 1))
 		else:
-			_spr(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos + Vector2(0, 3), v.dir == 3 and sc.y == 2, tint)
-		if v.state == "work" and v.work_kind == "farm_plant":
-			var sdir := -1.0 if v.dir == 2 else 1.0
-			for k in 5:
-				var ph := fmod(anim_t * 1.8 + float(k) * 0.2, 1.0)
-				var sp := v.pos + Vector2(sdir * (5.0 + ph * 15.0), -13.0 + ph * 17.0 - sin(ph * PI) * 9.0)
-				draw_circle(sp, 1.3, Color(0.88, 0.72, 0.36, 1.0 - ph * 0.7))
+			if v.state == "talk":
+				var speaking := v.say_t > 0.0
+				var phase := anim_t * (11.0 if speaking else 4.5) + v.id
+				var lean := (0.065 if speaking else 0.028) * sin(phase)
+				var nod := (1.5 if speaking else 0.8) * absf(sin(phase * 0.65))
+				draw_set_transform(v.pos + Vector2(0, 3), lean, Vector2(-1 if v.dir == 3 else 1, 1.0 - nod / 24.0))
+				draw_texture_rect_region(tex, Rect2(-8, -24, 16, 24), Rect2(0, sc.y * 24, 16, 24), tint)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			elif in_water_px(v.pos):
+				_draw_swimmer(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos, v.dir == 3 and sc.y == 2, tint, float(v.swim), int(v.id), -34.0)
+			else:
+				_spr(tex, Rect2(sc.x * 16, sc.y * 24, 16, 24), v.pos + Vector2(0, 3), v.dir == 3 and sc.y == 2, tint)
+	if v.state == "work" and v.work_kind == "farm_plant":
+		var sdir := -1.0 if v.dir == 2 else 1.0
+		for k in 5:
+			var ph := fmod(anim_t * 1.8 + float(k) * 0.2, 1.0)
+			var sp := v.pos + Vector2(sdir * (5.0 + ph * 15.0), -13.0 + ph * 17.0 - sin(ph * PI) * 9.0)
+			draw_circle(sp, 1.3, Color(0.88, 0.72, 0.36, 1.0 - ph * 0.7))
 	if selected.get("kind", "") == "villager" and selected.ref == v:
 		draw_arc(v.pos + Vector2(0, -6), 12.0, 0.0, TAU, 18, Color(1, 0.9, 0.3), 2.0)
 		draw_string_outline(font, v.pos + Vector2(-24, -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
@@ -3022,6 +3083,10 @@ func _draw_swimmer(tex: Texture2D, src: Rect2, pos: Vector2, flip: bool, tint: C
 	var keep := src.size.y * 0.78
 	var csrc := Rect2(src.position, Vector2(src.size.x, keep))
 	_spr(tex, csrc, pos + Vector2(0, 3.0 - (src.size.y - keep) + bob), flip, tint * Color(0.82, 0.92, 1.0))
+	_swim_ripples(pos,meter,sid,bar_y)
+
+
+func _swim_ripples(pos: Vector2, meter: float, sid: int, bar_y: float) -> void:
 	draw_set_transform(pos + Vector2(0, 2), 0.0, Vector2(1, 0.38))
 	for k in 2:
 		var ph := fmod(anim_t * 0.9 + float(k) * 0.5 + float(sid) * 0.13, 1.0)
@@ -3138,7 +3203,28 @@ func _draw_building(b: Dictionary) -> void:
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		if longitudinal:
+		if G.ultra != null and G.Ultra.ART.has(b.type) and cf_lit:
+			var index: int = blv-1 if b.type=="house" else G.Ultra.ART[b.type]
+			var dims := Vector2(int(b.sx)*T,fh)
+			if b.type=="house":
+				dims.y = [49,51,58][blv-1]
+			elif b.type=="campfire":
+				dims.y = 39
+			var color := Color.WHITE if blv==1 or b.type=="house" else Color(1.0,1.0,0.93 if blv==2 else 0.83)
+			G.ultra.sprite(self,index,Vector2(bx,by),dims,bflip,color)
+			if b.type=="campfire":
+				var radius := 9.0+sin(anim_t*9.0+b.id)*1.5
+				draw_texture_rect(G.tex("glow"),Rect2(bx-radius,by-8-radius,radius*2,radius*2),false,Color(1,0.71,0.22,0.55))
+			if b.type=="house" and camera.zoom.x>=0.85:
+				if night_f > 0.05:
+					for dx in [-19,19]:
+						draw_texture_rect(G.tex("glow"),Rect2(bx+dx-16,by-31,32,32),false,Color(1,0.53,0.12,0.46*night_f))
+				if G.settings.motion>1 and blv!=2:
+					for j in 4:
+						var u := fmod(anim_t*0.33+j*0.25+b.id*0.37,1.0)
+						var x := (14 if blv==3 else 10)*(-1 if bflip else 1)
+						draw_circle(Vector2(bx+x+sin(u*5+anim_t)*2+u*7,by-dims.y-u*23),1.5+u*4,Color(0.88,0.86,0.84,0.27*(1-u)))
+		elif longitudinal:
 			_long_building(tex_name,b.type,blv,tex,Vector2(bx,by),bflip,1.0,Color.WHITE)
 		elif G.settings.detail == 3 and camera.zoom.x >= 0.85 and b.type in SettlementArt.TYPES:
 			var rich := facades.texture(tex_name, b.type, blv, tex)
@@ -3153,7 +3239,7 @@ func _draw_building(b: Dictionary) -> void:
 						draw_circle(puff,2+phase*5,Color(0.83,0.83,0.86,0.29*(1-phase)))
 			if night_f > 0.05 and G.settings.light >= 2 and b.type == "house":
 				for dx in [-20,17]:
-					draw_texture_rect(G.tex("fx_light"),Rect2(dx-16,-34,32,32),false,Color(1,0.53,0.12,0.55*night_f))
+					draw_texture_rect(G.tex("glow"),Rect2(dx-16,-34,32,32),false,Color(1,0.53,0.12,0.55*night_f))
 			draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
 		else:
 			_spr(tex, Rect2(fr * fw, 0, fw, fh), Vector2(bx, by), bflip, Color.WHITE if cf_lit else Color(0.42, 0.4, 0.45))
@@ -3208,18 +3294,7 @@ func _draw_building(b: Dictionary) -> void:
 
 func _draw_overlay() -> void:
 	for s in shots:
-		var a: Vector2 = s.a
-		var b: Vector2 = s.b
-		if bool(s.get("arrow", false)):
-			var d := b - a
-			var tip := a.lerp(b, clampf(1.0 - float(s.t) / 0.32, 0.0, 1.0))
-			var tail := tip - d.normalized() * 13.0
-			draw_line(tail, tip, Color(0.86, 0.68, 0.38, 1.0), 2.2)
-			var side := d.normalized().orthogonal() * 3.5
-			draw_line(tip, tip - d.normalized() * 6.0 + side, Color(0.95, 0.9, 0.72), 1.5)
-			draw_line(tip, tip - d.normalized() * 6.0 - side, Color(0.95, 0.9, 0.72), 1.5)
-		else:
-			draw_line(a, b, Color(1, 0.9, 0.5, 0.9), 2.0)
+		Flight.draw(self,s.a,s.b,s.elapsed,s.duration)
 	for f in fxs:
 		var c: Color = f.c
 		c.a = clampf(float(f.t) * 1.5, 0.0, 1.0)
@@ -3256,6 +3331,14 @@ func _draw_overlay() -> void:
 		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
 		if t == "farm":
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
+		elif G.ultra != null and G.Ultra.ART.has(t):
+			var idx: int = level-1 if t=="house" else G.Ultra.ART[t]
+			var height: int = tex.get_height() + (T if sy>sx else 0)
+			if t=="house":
+				height = [49,51,58][level-1]
+			elif t=="campfire":
+				height = 39
+			G.ultra.sprite(self,idx,bc,Vector2(sx*T,height),grot>=2,Color(1,1,1,0.65))
 		elif sx < sy:
 			_long_building(preview,t,level,tex,bc,grot>=2,1.0,Color(1,1,1,0.65))
 		else:

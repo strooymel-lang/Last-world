@@ -10,30 +10,103 @@ var new_armed := false
 var btn_new: Button
 
 
+const DISPLAY := preload("res://assets/type/CormorantBold.ttf")
+
+
+func _style_action(button: Button, main: bool) -> void:
+	button.custom_minimum_size.y = 64
+	button.add_theme_font_override("font",DISPLAY)
+	button.add_theme_font_size_override("font_size",32)
+	button.add_theme_color_override("font_color",Color("ffe6ae") if main else Color("f0dfbd"))
+	button.add_theme_color_override("font_hover_color",Color("fff2d2"))
+	button.add_theme_color_override("font_disabled_color",Color("a69a87"))
+	button.add_theme_color_override("font_outline_color",Color("100b09"))
+	button.add_theme_constant_override("outline_size",3)
+	for key in ["normal","hover","pressed","disabled","focus"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("49231eeb") if main else Color("111923ef")
+		style.border_color = Color("d1a263") if main else Color("8e724a")
+		match key:
+			"hover":
+				style.bg_color = Color("543228fa")
+				style.border_color = Color("ffdc91")
+			"pressed":
+				style.bg_color = Color("271912")
+				style.border_color = Color("f4c16e")
+			"disabled":
+				style.border_color = Color("554c41")
+				style.bg_color = Color("141418ca")
+			"focus":
+				style.draw_center = false
+				style.border_color = Color("fad391")
+		style.set_border_width_all(1)
+		style.corner_radius_top_left = 14
+		style.corner_radius_bottom_right = 14
+		style.corner_radius_top_right = 3
+		style.corner_radius_bottom_left = 3
+		style.set_content_margin_all(5)
+		if key!="focus":
+			style.shadow_size = 4
+			style.shadow_color = Color("05060aa8")
+		button.add_theme_stylebox_override(key,style)
+	button.draw.connect(_ornament.bind(button,main))
+
+
+func _ornament(button: Button, main: bool) -> void:
+	var color := Color("e9be78") if main or button.is_hovered() else Color("b19667")
+	if button.disabled:
+		color = Color("756959")
+	var middle := button.size.y/2
+	for side in [-1,1]:
+		var inward := Vector2(-side,0)
+		var p := Vector2(29 if side<0 else button.size.x-29,middle)
+		button.draw_line(p+inward*11,p+inward*55,Color(color,0.48),1.0)
+		button.draw_line(p-inward*10,p-inward*21,color,1.0)
+		button.draw_polyline(PackedVector2Array([p+Vector2.UP*12,p+inward*7,p+Vector2.DOWN*12,p-inward*7,p+Vector2.UP*12]),color,1.3,true)
+		button.draw_colored_polygon(PackedVector2Array([p+Vector2.UP*6,p+inward*3,p+Vector2.DOWN*6,p-inward*3]),color)
+		for dy in [-1,1]:
+			var edge := p+Vector2(0,dy*(middle-5))
+			button.draw_line(edge,edge+inward*80,Color(color,0.44),1)
+			button.draw_line(edge,edge-inward*12-Vector2(0,dy*7),color,1)
+
+
 func _ready() -> void:
 	theme = G.make_theme()
 	get_tree().set_auto_accept_quit(true)
 	box = VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	box.position = Vector2(70, 70)
-	box.custom_minimum_size = Vector2(380, 0)
+	box.position = Vector2(56, 42)
+	box.custom_minimum_size = Vector2(506, 0)
+	box.add_theme_constant_override("separation",9)
 	add_child(box)
 	var title := Label.new()
 	title.text = "ПОСЛЕДНИЙ МИР"
-	title.add_theme_font_size_override("font_size", 54)
+	title.add_theme_font_override("font", DISPLAY)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 53)
+	title.add_theme_color_override("font_shadow_color",Color("37150c"))
+	title.add_theme_constant_override("shadow_offset_y",4)
 	title.add_theme_color_override("font_color", Color(0.95, 0.78, 0.45))
 	title.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.02))
 	title.add_theme_constant_override("outline_size", 10)
 	box.add_child(title)
 	var sub := Label.new()
 	sub.text = "Выживание · Строительство · Исследование"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_color_override("font_color",Color("cbb58c"))
 	sub.add_theme_font_size_override("font_size", 18)
 	box.add_child(sub)
 	var sp := Control.new()
-	sp.custom_minimum_size = Vector2(0, 18)
+	sp.custom_minimum_size = Vector2(0, 19)
+	sp.draw.connect(func():
+		var mid := sp.size/2
+		for side in [-1,1]:
+			sp.draw_line(mid+Vector2(14*side,0),mid+Vector2(181*side,0),Color("9e804e"),1)
+			sp.draw_circle(mid+Vector2(15*side,0),2,Color("ffd08a"))
+		sp.draw_colored_polygon(PackedVector2Array([mid+Vector2(0,-9),mid+Vector2(5,0),mid+Vector2(0,9),mid-Vector2(5,0)]),Color("ffcb76")))
 	box.add_child(sp)
 	var b1 := Button.new()
-	b1.text = "Продолжить"
+	b1.text = "Продолжить игру"
 	b1.disabled = not G.has_save()
 	b1.custom_minimum_size = Vector2(0, 54)
 	b1.pressed.connect(func():
@@ -59,6 +132,8 @@ func _ready() -> void:
 	b4.custom_minimum_size = Vector2(0, 54)
 	b4.pressed.connect(func(): get_tree().quit())
 	box.add_child(b4)
+	for button in [b1,btn_new,b3,b4]:
+		_style_action(button,button == (btn_new if b1.disabled else b1))
 
 	settings_panel = PanelContainer.new()
 	settings_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -85,7 +160,8 @@ func _on_new() -> void:
 	G.sfx("click")
 	if G.has_save() and not new_armed:
 		new_armed = true
-		btn_new.text = "Нажмите ещё раз: сохранение будет стёрто"
+		btn_new.add_theme_font_size_override("font_size",22)
+		btn_new.text = "Стереть сохранение и начать заново?"
 		return
 	G.delete_save()
 	G.want_continue = false

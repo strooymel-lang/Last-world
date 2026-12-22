@@ -241,7 +241,16 @@ var _active_knob: ImageTexture
 var _settings_dirty := false
 
 
+const Ultra = preload("res://scripts/ultra.gd")
+var ultra: Ultra
+
+
 func apply_settings() -> void:
+	if settings.quality == 3 and settings.detail == 3 and settings.light == 3:
+		if ultra == null:
+			ultra = Ultra.new()
+	else:
+		ultra = null
 	settings.low_gfx = int(settings.light) == 0
 	Engine.max_fps = FPS[int(settings.frames)]
 	graphics_changed.emit()
