@@ -20,9 +20,7 @@ static func run(root)->void:
 	root.check("Отдельная текстура, одинаковая разметка кадров",p.skin(v)!=male and p.skin(v).get_size()==male.get_size())
 	for ore in p.MONEY:
 		root.check("В крепости есть "+ore,w.find_resource(ore,v.pos,v.id)!=null)
-	var peak=p.data.peaks[0]
-	var top:=w.center_of(Vector2i(peak[0],peak[1]))
-	root.check("Перепад высот",p.height_at(top)>20 and p.height_at(top+Vector2(88,0))==0)
+	root.check("Холмов и гор нет",not p.data.has("peaks"))
 	root.check("Тропинки между постройками",not p.roads.is_empty())
 	p.tick(2)
 	var site=null

@@ -10,7 +10,6 @@ var data:Dictionary={}
 var roads:Array=[]
 var route_key:=""
 var interval:=0.0
-var heights:Dictionary={}
 var skins:Dictionary={}
 var market=null
 var lightning:=0.0
@@ -23,23 +22,14 @@ func setup(world,saved:Dictionary)->void:
 	lightning=0
 	bursts.clear()
 	data=saved.duplicate(true)
-	heights.clear()
 	roads.clear()
 	route_key=""
 	interval=0
 	market=null
-	if not data.has("peaks"):
-		data={"peaks":[],"progress":0.0,"danger":215.0,"rebuild":[],"trades":0}
+	if not data.has("progress"):
+		data={"progress":0.0,"danger":215.0,"rebuild":[],"trades":0}
 		var gen:=RandomNumberGenerator.new()
 		gen.seed=w.seed_val^9325
-		for i in 800:
-			var c:Vector2i=w.spawn_cell+Vector2i(gen.randi_range(-43,43),gen.randi_range(-43,43))
-			if not w._cell_free(c.x,c.y) or c.distance_to(w.spawn_cell)<8: continue
-			if w.buildings.values().any(func(b):return c.distance_to(Vector2i(b.x,b.y))<5): continue
-			if w.target_cells(c).any(func(n):return w.in_water_px(w.center_of(n))): continue
-			if data.peaks.any(func(p):return c.distance_to(Vector2i(p[0],p[1]))<6): continue
-			data.peaks.append([c.x,c.y,i%2])
-			if data.peaks.size()==33: break
 		for i in 42:
 			for j in 60:
 				var r:=10 if i<9 else (13 if w.stronghold!=null else 39)
@@ -55,21 +45,9 @@ func setup(world,saved:Dictionary)->void:
 	if not data.has("fauna"):
 		restock()
 		data.fauna=true
-	for peak in data.peaks:
-		var c:=Vector2i(peak[0],peak[1])
-		for y in range(-3,4):
-			for x in range(-3,4): heights[c+Vector2i(x,y)]=peak
+	# холмы и горы убраны; в старых сохранениях их список просто стирается
+	data.erase("peaks")
 	routes()
-
-func height_at(p:Vector2)->float:
-	if heights.is_empty(): return 0
-	var peak=heights.get(w.cell_of(p))
-	if peak==null or w.in_water_px(p): return 0
-	var d:Vector2=(p-w.center_of(Vector2i(peak[0],peak[1])))/Vector2(78,61)
-	return (1-smoothstep(0.0,1.0,d.length()))*(40 if peak[2]==0 else 23)
-
-func climb(p:Vector2,target:Vector2)->float:
-	return clampf(1.0-(height_at(p.move_toward(target,6))-height_at(p))*0.11,0.42,1.08)
 
 func sprite(index:int,feet:Vector2,size:Vector2,flip:=false,tint:=Color.WHITE)->void:
 	var rect:=Rect2(feet-Vector2(size.x/2,size.y),size)
@@ -118,10 +96,6 @@ func routes()->void:
 
 func ground(view:Rect2i)->void:
 	if w==null: return
-	for peak in data.peaks:
-		var c:=Vector2i(peak[0],peak[1])
-		if not view.grow(3).has_point(c) or w.revealed[c.y*w.W+c.x]==0: continue
-		sprite(6+int(peak[2]),w.center_of(c)+Vector2(0,48),Vector2(166,142 if peak[2]==0 else 112),false,Color.WHITE.lerp(Color("c9dafa"),w.snow_cover))
 	var alpha:float=0.74-w.snow_cover*0.49
 	for i in mini(roads.size(),int(data.progress)):
 		var edge:Array=roads[i]

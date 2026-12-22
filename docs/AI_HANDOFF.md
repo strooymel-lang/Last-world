@@ -2,6 +2,10 @@
 
 Правила сотрудничества: см. `/AI_COLLAB.md`. Статусы проверки: `АВТОТЕСТ` (есть PASS в CI), `ТЕЛЕФОН` (подтвердил пользователь), `НЕ ПРОВЕРЕНО` (только собирается).
 
+## Холмы и горы убраны (ветка `testing`)
+- Просьба пользователя. Удалены рисование гор и холмов (`province.ground`), подъём фигур и замедление на склонах (`height_at`, `climb`). В старых сохранениях `peaks` стирается при загрузке. НЕ ПРОВЕРЕНО на телефоне.
+- Для ChatGPT: не возвращать без просьбы пользователя.
+
 ## build-76 · Крепость и архив миров
 
 Продолжение build-75 из testing. [APK](https://github.com/strooymel-lang/Last-world/releases/download/build-76/LastWorld.apk) · [CI](https://github.com/strooymel-lang/Last-world/actions/runs/51057612254) · a1c2ee8. Godot 4.3, 314 PASS, 0 FAIL, код возврата 0.

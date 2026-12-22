@@ -338,7 +338,6 @@ func _move(dt: float) -> bool:
 		sp *= 1.25
 	if w.in_deep_px(pos):
 		sp *= 0.85 if state == "hunt" else 0.5
-	sp*=w.province.climb(pos,tgt)
 	var stp := sp * dt * (1.38 if mounted else 1.0)
 	var before := pos
 	if (path_i < path.size() - 1 or goal=="gather") and not w.walkable_px(tgt):

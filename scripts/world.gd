@@ -3867,7 +3867,7 @@ func pick(wp: Vector2) -> Dictionary:
 	for v in villagers:
 		if v.inside:
 			continue
-		var d: float = (v.pos-Vector2(0,province.height_at(v.pos))).distance_to(wp + Vector2(0, 8))
+		var d: float = v.pos.distance_to(wp + Vector2(0, 8))
 		if d < bd:
 			bd = d
 			best = v
@@ -3880,7 +3880,7 @@ func pick(wp: Vector2) -> Dictionary:
 		var c := cell_of(a.pos)
 		if revealed[c.y * W + c.x] == 0:
 			continue
-		var d2: float = (a.pos-Vector2(0,province.height_at(a.pos))).distance_to(wp + Vector2(0, 8))
+		var d2: float = a.pos.distance_to(wp + Vector2(0, 8))
 		if d2 < bd:
 			bd = d2
 			best = a
@@ -4049,12 +4049,11 @@ func load_dict(d: Dictionary) -> bool:
 func _combat_sprite(unit,human:bool)->void:
 	var offset:=2.7*sin(unit.flinch*PI/0.17) if unit.flinch>0 else 0.0
 	var original:Vector2=unit.pos
-	unit.pos.y-=province.height_at(original)
 	unit.pos.x+=offset*unit.recoil
 	if human: _draw_villager(unit)
 	else: _draw_animal(unit)
 	unit.pos=original
-	var p:=original+Vector2(0,-11-province.height_at(original))
+	var p:=original+Vector2(0,-11)
 	if offset>0.01:
 		var flash:=Color(1,0.84,0.55,offset*0.31)
 		draw_circle(p,7,Color(flash,flash.a*0.33))
