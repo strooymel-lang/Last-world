@@ -3056,7 +3056,13 @@ func _draw() -> void:
 func _tree_tex(v: int, dead := false) -> Array:
 	if dead:
 		return [G.tex("o_dead"),40,56,v%2]
-	return [art.plant(v%6,snow_cover>=0.55),64,80,0]
+	if G.ultra != null:
+		return [art.plant(v%6,snow_cover>=0.55),64,80,0]
+	# ниже Ультра - деревья из первых версий
+	var k := v%6
+	if k < 3:
+		return [G.tex("o_pine"),40,64,k]
+	return [G.tex("o_oak"),48,64,k-3]
 
 
 func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:

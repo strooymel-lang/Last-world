@@ -156,6 +156,12 @@ func plant(index: int, snowy: bool) -> Texture2D:
 	textures[key] = ImageTexture.create_from_image(region)
 	return textures[key]
 
+func neck_xform(p: Vector2,side: float,bob: float,graze: float) -> Transform2D:
+	# сначала поворот шеи вокруг её основания, потом отражение коня: иначе голова отрывается, когда он смотрит влево
+	var pivot := Vector2(8,-17)
+	var base := Transform2D(Vector2(side,0),Vector2(0,1),p-Vector2(0,bob))
+	return base*Transform2D(0.0,pivot)*Transform2D(graze,Vector2.ZERO)*Transform2D(0.0,-pivot)
+
 func horse(c: CanvasItem,p: Vector2,side: float,phase: float,rider: bool,attack: float,rest: float = 0.0) -> void:
 	c.draw_set_transform(p,0,Vector2(side,1))
 	var bob := absf(sin(phase))*1.6
@@ -185,8 +191,7 @@ func horse(c: CanvasItem,p: Vector2,side: float,phase: float,rider: bool,attack:
 	c.draw_line(Vector2(-12,-20),Vector2(-8,-22),Color.WHITE,2)
 	c.draw_line(Vector2(11,-21),Vector2(13,-16),Color.WHITE,2)
 	c.draw_line(Vector2(-16,-17),Vector2(-19,-13),Color("e3e5ec"),2)
-	var pivot := Vector2(8,-17)
-	c.draw_set_transform(p+Vector2(0,-bob)+(pivot-pivot.rotated(graze))*Vector2(side,1),graze*side,Vector2(side,1))
+	c.draw_set_transform_matrix(neck_xform(p,side,bob,graze))
 	c.draw_line(Vector2(8,-17),Vector2(15,-30),coat,9)
 	c.draw_line(Vector2(7,-21),Vector2(13,-31),shade,3)
 	for j in 4:

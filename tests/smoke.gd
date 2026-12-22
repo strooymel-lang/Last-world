@@ -515,6 +515,36 @@ func check_arrows() -> void:
 	w.queue_free()
 
 
+func check_horse_and_trees() -> void:
+	print("PHASE конь и деревья по настройкам")
+	var g = get_node("/root/G")
+	var w := World.new()
+	add_child(w)
+	w.new_world(4242)
+	var ok := true
+	var pivot := Vector2(8,-17)
+	var p := Vector2(500,300)
+	for side in [-1.0,1.0]:
+		for graze in [0.0,0.45,0.88]:
+			var xf: Transform2D = w.art.neck_xform(p,side,0.0,graze)
+			var base_pt: Vector2 = xf*pivot
+			var head: Vector2 = xf*Vector2(16,-29)
+			ok = ok and base_pt.distance_to(p+Vector2(pivot.x*side,pivot.y)) < 0.01
+			ok = ok and absf(head.distance_to(base_pt)-Vector2(8,-12).length()) < 0.01 and (head.x-p.x)*side > 0.0
+	check("конь: шея крепится к телу в обе стороны и при пастьбе", ok)
+	var saved: Dictionary = g.settings.duplicate()
+	g.choose_profile(1)
+	var low: Array = w._tree_tex(0)
+	var low_oak: Array = w._tree_tex(4)
+	g.choose_profile(3)
+	var high: Array = w._tree_tex(0)
+	g.settings = saved
+	g.apply_settings()
+	check("деревья: ниже Ультра старые (сосна и дуб)", int(low[1]) == 40 and int(low_oak[1]) == 48 and int(low_oak[3]) == 1)
+	check("деревья: на Ультра новые", int(high[1]) == 64 and int(high[2]) == 80)
+	w.queue_free()
+
+
 func _ready() -> void:
 	seed(777)
 	var g = get_node("/root/G")
@@ -1290,5 +1320,6 @@ func _ready() -> void:
 	check_raid_progress()
 	check_frontier()
 	check_fieldwork()
+	check_horse_and_trees()
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
