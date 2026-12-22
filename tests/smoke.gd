@@ -1391,6 +1391,31 @@ func _ready() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	check("8 ползунков и компактная панель", menu.settings_panel.find_children("*","HSlider",true,false).size() == 8 and menu.settings_panel.size.y <= 576)
+	var fps_slider=menu.settings_panel.find_child("frames",true,false)
+	var original_settings:Dictionary=g.settings.duplicate(true)
+	var initial_fps:=Engine.max_fps
+	fps_slider.drag_started.emit()
+	fps_slider.value=0.31
+	fps_slider.value=1.21
+	check("Плавный ход FPS без изменения частоты до отпускания",is_equal_approx(fps_slider.value,1.21) and Engine.max_fps==initial_fps)
+	fps_slider.drag_ended.emit(true)
+	check("При отпускании выбрано 45 FPS",Engine.max_fps==45 and g.settings.frames==1 and fps_slider.value>1.0)
+	await get_tree().create_timer(0.28).timeout
+	check("Бегунок плавно дошёл до деления",is_equal_approx(fps_slider.value,1.0))
+	fps_slider.sync_profile(2.0)
+	fps_slider.drag_started.emit()
+	fps_slider.value=0.43
+	await get_tree().create_timer(0.22).timeout
+	check("Новый жест отменяет движение от профиля",is_equal_approx(fps_slider.value,0.43))
+	fps_slider.drag_ended.emit(true)
+	var music_slider=menu.settings_panel.find_child("music",true,false)
+	music_slider.drag_started.emit()
+	music_slider.value=0.373
+	check("Плавная громкость без шага 5%",is_equal_approx(g.settings.music,0.373))
+	music_slider.drag_ended.emit(true)
+	g.settings=original_settings
+	g.apply_settings()
+	g.save_settings()
 	menu.queue_free()
 
 	check_dialogues()

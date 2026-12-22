@@ -387,12 +387,12 @@ func _settings_row(box: Control, key: String, caption: String, values: Array, re
 	label.custom_minimum_size.x = 160
 	label.add_theme_font_size_override("font_size",18)
 	row.add_child(label)
-	var slider := HSlider.new()
+	var slider := preload("res://scripts/settings_slider.gd").new()
 	slider.name = key
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.custom_minimum_size = Vector2(175,42)
 	slider.max_value = 1 if values.is_empty() else values.size()-1
-	slider.step = 0.05 if values.is_empty() else 1.0
+	slider.step = 0.001 if values.is_empty() else 1.0
 	slider.value = float(settings[key])
 	slider.scrollable = false
 	slider.add_theme_icon_override("grabber",_knob)
@@ -413,18 +413,29 @@ func _settings_row(box: Control, key: String, caption: String, values: Array, re
 	readout.add_theme_font_size_override("font_size",17)
 	row.add_child(readout)
 	var display := func(v: float):
-		readout.text = ("%d%%" % roundi(v*100)) if values.is_empty() else str(values[int(v)])
+		readout.text = ("%d%%" % roundi(v*100)) if values.is_empty() else str(values[roundi(v)])
+	var commit := func(v: float):
+		var level := roundi(v)
+		if int(settings[key]) != level:
+			settings[key] = level
+			reset.call()
+			apply_settings()
+			_settings_dirty = true
 	display.call(slider.value)
+	slider.profile_preview.connect(display)
 	slider.value_changed.connect(func(v: float):
 		display.call(v)
 		if values.is_empty():
 			settings[key] = v
-		elif int(settings[key]) != int(v):
-			settings[key] = int(v)
-			reset.call()
-			apply_settings()
-		_settings_dirty = true)
-	slider.drag_ended.connect(func(_changed): save_settings())
+			_settings_dirty = true
+		elif not slider.tracking:
+			slider.stop_glide()
+			commit.call(v))
+	slider.drag_ended.connect(func(_changed):
+		if not values.is_empty():
+			commit.call(slider.value)
+			slider.settle(roundf(slider.value))
+		save_settings())
 	return slider
 
 
@@ -467,7 +478,7 @@ func build_settings_box(parent: Control) -> void:
 		button.pressed.connect(func():
 			choose_profile(i)
 			for r in sliders:
-				r.value = settings[str(r.name)]
+				r.sync_profile(float(settings[str(r.name)]))
 			save_settings())
 		profiles.add_child(button)
 	var box := VBoxContainer.new()
