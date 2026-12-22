@@ -76,7 +76,13 @@ var ghost := {}
 var selected := {}
 var event_t := 80.0
 var respawn_t := 60.0
-var raid_cd := 330.0
+const FIRST_RAID_DELAY := 720.0
+const RAID_DELAY_MIN := 600.0
+const RAID_DELAY_MAX := 900.0
+var raid_cd := FIRST_RAID_DELAY
+var snow_cover := 0.0
+var memorials: Array = []
+var wild_attack_cd := 0.0
 var raid_on := false
 var raid_t := 0.0
 var raid_wave := 0
@@ -1971,8 +1977,19 @@ func find_prey(pos: Vector2) -> Variant:
 	return best
 
 
+func can_wild_attack(a: Animal) -> bool:
+	# The first minutes let a new settlement establish itself.
+	if time_s < G.DAY_LEN or raid_on:
+		return false
+	return a.pos.distance_to(settlement_center()) > 120.0 or day_num() >= 3
+
+
 func hurt_villager(v, dmg: float, src: String, att = null) -> void:
+	if not v.alive or v.hp <= 0.0:
+		return
 	v.hp -= dmg
+	if att != null and not att.raider:
+		wild_attack_cd = 2.5
 	if att != null and att.alive:
 		for g in villagers:
 			if g != v and g.alive and g.state != "hunt" and g.state != "sleep" and g.hp > Villager.MAXHP * 0.4:
@@ -1983,7 +2000,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 					g.help_call(att, v)
 	v.death_cause = "нападения (%s)" % src
 	fx_text(v.pos, "-%d" % int(dmg), Color(1, 0.4, 0.35))
-	sfx_at(v.pos, "hurt_f" if v.female else "hurt_m")
+	sfx_at(v.pos, ("hurt_f" if v.female else "hurt_m") + str(rng.randi_range(1, 3)), float(v.vpitch))
 	if v.state != "hunt":
 		v.interrupt()
 
@@ -2211,6 +2228,8 @@ func _sim(dt: float) -> void:
 	time_s += dt
 	_update_fireworks(real_dt(dt))
 	_update_chat(dt)
+	wild_attack_cd = maxf(0.0, wild_attack_cd - real_dt(dt))
+	_update_snow(dt)
 	warn_cd = maxf(0.0, warn_cd - dt)
 	upg_cd = maxf(0.0, upg_cd - dt)
 	_update_weather(dt)
@@ -2334,10 +2353,19 @@ func _kill_villager(v) -> void:
 		if int(b.tender) == v.id:
 			b.tender = 0
 	villagers.erase(v)
+	memorials.append({"p": v.pos, "t": 10.0, "sprite": "ch_%s_%d" % [G.prof_sprite(v.prof), v.hair]})
+	sfx_at(v.pos, "memorial")
 	dead_count += 1
 	msg("%s погиб от %s." % [v.vname, v.death_cause])
 	if villagers.is_empty():
 		game_over.emit()
+
+
+func _update_snow(dt: float) -> void:
+	if weather == "snow":
+		snow_cover = move_toward(snow_cover, 1.0, dt / 95.0)
+	elif ambient_temp() > 1.0:
+		snow_cover = move_toward(snow_cover, 0.0, dt / 180.0)
 
 
 func _update_weather(dt: float) -> void:
@@ -2402,10 +2430,10 @@ func nearest_raider(p: Vector2) -> Variant:
 
 func _raid_tick(dt: float) -> void:
 	if raid_on:
-		raid_t += dt
+		raid_t += real_dt(dt)
 		if raiders_alive() == 0:
 			raid_on = false
-			raid_cd = randf_range(G.DAY_LEN * 0.9, G.DAY_LEN * 1.4)
+			raid_cd = randf_range(RAID_DELAY_MIN, RAID_DELAY_MAX)
 			msg("ПОБЕДА! Волна отбита, звери побеждены.")
 			banner.emit("ПОБЕДА! ВОЛНА ОТБИТА", "win")
 			G.sfx("victory")
@@ -2419,14 +2447,14 @@ func _raid_tick(dt: float) -> void:
 					a.target = a.rhome
 					a.timer = 0.0
 			raid_on = false
-			raid_cd = randf_range(G.DAY_LEN * 0.9, G.DAY_LEN * 1.4)
+			raid_cd = randf_range(RAID_DELAY_MIN, RAID_DELAY_MAX)
 			msg("Уцелевшие звери отступили.")
 			banner.emit("Звери отступили", "win")
 			_raid_cleanup(false)
 		return
 	if villagers.is_empty():
 		return
-	raid_cd -= dt
+	raid_cd -= real_dt(dt)
 	if raid_cd <= 0.0:
 		_start_raid()
 
@@ -2471,6 +2499,7 @@ func _start_raid() -> void:
 		n = randi_range(31, 40)
 	else:
 		n = randi_range(41, 50)
+	n = mini(n, clampi(ceili(villagers.size() * 0.33) + raid_wave - 1, 2, 50))
 	var kinds: Array = []
 	var bears := 0
 	for i in n:
@@ -2541,7 +2570,7 @@ func _events(dt: float) -> void:
 			else:
 				msg("Мимо прошёл странник, но свободных домов нет. Постройте больше домов.")
 		1:
-			if is_night() or rng.randf() < 0.4:
+			if day_num() >= 3 and not raid_on and wild_attack_cd <= 0.0 and rng.randf() < 0.12:
 				var bc := base_center()
 				var ang := rng.randf() * TAU
 				var c2 := Vector2i(int(bc.x + cos(ang) * 22), int(bc.y + sin(ang) * 22))
@@ -2549,11 +2578,12 @@ func _events(dt: float) -> void:
 				var made := 0
 				for k in 12:
 					var cc := c2 + Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3))
-					if in_map(cc) and solid[cc.y * W + cc.x] == 0 and made < 3:
+					if in_map(cc) and solid[cc.y * W + cc.x] == 0 and tiles[cc.y * W + cc.x] > G.T_SHALLOW and made < 1:
 						spawn_animal("wolf", center_of(cc))
 						made += 1
 				if made > 0:
-					msg("Стая волков бродит у границ посёлка!")
+					msg("Волк бродит у границ посёлка!")
+					wild_attack_cd = 120.0
 			else:
 				msg("Вдали слышен волчий вой.")
 		2:
@@ -2599,6 +2629,9 @@ func _respawn_animals() -> void:
 
 
 func _update_visuals(delta: float) -> void:
+	for m in memorials:
+		m.t = float(m.t) - delta
+	memorials = memorials.filter(func(m): return float(m.t) > 0.0)
 	for f in fxs:
 		f.t = float(f.t) - delta
 		f.p = f.p + Vector2(0, -14.0 * delta)
@@ -2731,6 +2764,9 @@ func _draw() -> void:
 	var flowers := 13 if detail == 1 else 23
 	var tuft: Texture2D = G.tex("d_tuft")
 	var flow: Texture2D = G.tex("d_flowers")
+	var snow_tex: Texture2D = G.tex("t_snow") if snow_cover > 0.001 else null
+	var drift_tex: Texture2D = G.tex("d_snowdrift") if snow_cover > 0.25 else null
+	var man_tex: Texture2D = G.tex("d_snowman") if snow_cover > 0.60 else null
 	# --- земля
 	for y in range(y0, y1 + 1):
 		for x in range(x0, x1 + 1):
@@ -2745,12 +2781,20 @@ func _draw() -> void:
 				draw_texture_rect_region(hd_tiles[t], Rect2(x*T,y*T,T,T),Rect2(v*64,0,64,64))
 			else:
 				draw_texture_rect_region(tile_tex[t], Rect2(x*T,y*T,T,T),Rect2(v*32,0,32,32))
-			if detail > 0 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
+			if snow_cover < 0.55 and detail > 0 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < 9:
 					draw_texture_rect_region(tuft, Rect2(x * T + (hh >> 3) % 16, y * T + 6 + (hh >> 6) % 14, 16, 16), Rect2((hh % 4) * 16, 0, 16, 16))
 				elif t == G.T_GRASS and hh % 100 < flowers:
 					draw_texture_rect_region(flow, Rect2(x * T + (hh >> 3) % 16, y * T + 6 + (hh >> 6) % 14, 16, 16), Rect2((hh % 4) * 16, 0, 16, 16))
+			if snow_tex != null and t > G.T_SHALLOW:
+				var hs := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
+				draw_texture_rect_region(snow_tex, Rect2(x * T, y * T, T, T), Rect2((hs % 4) * T, 0, T, T), Color(1, 1, 1, snow_cover))
+				if bgrid[i] == 0 and objs[i] == null:
+					if drift_tex != null and hs % 100 < 12:
+						_spr(drift_tex, Rect2(0, 0, 32, 16), center_of(Vector2i(x, y)) + Vector2(0, 10), hs % 2 == 0, Color(1, 1, 1, clampf((snow_cover - 0.25) * 2.0, 0.0, 1.0)))
+					if man_tex != null and hs % 131 == 0 and Vector2(Vector2i(x, y) - spawn_cell).length() < 10.0:
+						_spr(man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
 	# При переносе оставляем контур старого места. Карта меняется только после подтверждения.
 	var moving := int(ghost.get("move", -1))
 	if buildings.has(moving):
@@ -2805,6 +2849,21 @@ func _draw() -> void:
 					3:
 						_draw_obj(it[2])
 	_draw_falls()
+	# A quiet, purely symbolic memorial; no extra PointLight2D slots.
+	for m in memorials:
+		var mp: Vector2 = m.p
+		var alpha := clampf(float(m.t) / 3.0, 0.0, 1.0)
+		var age := 10.0 - float(m.t)
+		if m.has("sprite"):
+			draw_set_transform(mp, PI * 0.5, Vector2.ONE)
+			draw_texture_rect_region(G.tex(str(m.sprite)), Rect2(-8,-12,16,24), Rect2(0,0,16,24), Color(0.86,0.9,1,alpha))
+			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		for j in 5:
+			var haze := Vector2(sin(age + j * 3.1) * 9, -age * 0.7 + j - 2)
+			draw_circle(mp + haze, 4 + age * 0.45, Color(0.8,0.9,1,0.14 * alpha * smoothstep(5.0,8.0,age)))
+		for k in range(4, 0, -1):
+			draw_circle(mp + Vector2(0, -age * 1.5), float(k) * 4.0, Color(0.95, 0.87, 0.65, alpha * 0.055))
+		draw_circle(mp + Vector2(0, -age * 1.5), 2.0, Color(1.0, 0.95, 0.8, alpha * 0.7))
 	# --- туман войны
 	var fog := Color(0.015, 0.02, 0.03, 1.0)
 	for y in range(y0, y1 + 1):
@@ -3103,13 +3162,13 @@ func _draw_animal(a: Animal) -> void:
 	var fw: int = int(st.fw)
 	var fh: int = int(st.fh)
 	_shadow(a.pos + Vector2(0, 2), fw * 0.35)
-	var fr := int(a.frame) % 4 if a.moving else 0
-	if G.settings.motion == 0:
-		fr = fr & 2
+	var fr := 1 + int(a.frame) % Animal.WALK_FRAMES if a.moving else 0
+	if G.settings.motion == 0 and fr > 0:
+		fr = 1 + ((fr - 1) & 6)
 	if in_water_px(a.pos):
 		_draw_swimmer(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(0, 1), a.face == -1, Color.WHITE, float(a.swim), int(a.get_instance_id() % 97), -fh - 6.0)
 	else:
-		_spr(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(0, 4), a.face == -1)
+		_spr(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(float(a.face) * sin(a.attack_pose / 0.18 * PI) * 1.5, 1), a.face == -1)
 	if a.hp < a.maxhp:
 		draw_rect(Rect2(a.pos + Vector2(-9, -fh - 2), Vector2(18, 2)), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(a.pos + Vector2(-9, -fh - 2), Vector2(18.0 * a.hp / a.maxhp, 2)), Color(0.85, 0.25, 0.2))
@@ -3453,7 +3512,7 @@ func to_dict() -> Dictionary:
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
-		"raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd}
+		"raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover, "wild_attack_cd": wild_attack_cd}
 
 
 func load_dict(d: Dictionary) -> bool:
@@ -3469,6 +3528,9 @@ func load_dict(d: Dictionary) -> bool:
 	time_s = float(d.time)
 	weather = str(d.weather)
 	weather_t = float(d.weather_t)
+	snow_cover = clampf(float(d.get("snow_cover", 0.0)), 0.0, 1.0)
+	wild_attack_cd = maxf(0.0, float(d.get("wild_attack_cd", 0.0)))
+	memorials.clear()
 	stock = {}
 	for k in d.stock:
 		stock[str(k)] = int(d.stock[k])
@@ -3515,7 +3577,9 @@ func load_dict(d: Dictionary) -> bool:
 	# состояние волн: у старых сохранений этих ключей нет, тогда остаются значения по умолчанию
 	raid_wave = int(d.get("raid_wave", 0))
 	raid_t = float(d.get("raid_t", 0.0))
-	raid_cd = float(d.get("raid_cd", 330.0))
+	raid_cd = float(d.get("raid_cd", FIRST_RAID_DELAY))
+	if not bool(d.get("raid_real_time", false)) and not raid_on:
+		raid_cd = maxf(raid_cd, FIRST_RAID_DELAY if raid_wave == 0 else RAID_DELAY_MIN)
 	for b in buildings.values():
 		if b.done:
 			_make_light(b)

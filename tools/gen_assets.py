@@ -748,16 +748,26 @@ def make_chars():
 
 
 # ---------------- животные ----------------
+def gait_leg(img, x, y, ground, f, leg, col, width=2, swing=3):
+    # f=0 is stationary. For animated frames, diagonal pairs have opposite phases.
+    phase = 0.0 if f == 0 else (f - 1) / 8 * math.tau + (math.pi if leg in (1, 2) else 0.0)
+    dx = 0 if f == 0 else round(math.sin(phase) * swing)
+    lift = 0 if f == 0 else round(max(0, math.cos(phase)) * 2)
+    knee = (x + round(dx * 0.35), (y + ground) // 2 - lift // 2)
+    foot = (x + dx, ground - lift)
+    line(img, (x, y), knee, col, width)
+    line(img, knee, foot, col, width)
+    rect(img, foot[0], foot[1], foot[0] + width - 1, foot[1], col)
+
+
 def animal_frame(kind, f):
     rng = random.Random(1000)
     if kind == "deer":
         img = new(32, 28)
-        step = [0, 2, 0, -2][f]
-        shadow(img, 15, 25, 11, 2, 70)
+        step = 0 if f == 0 else round(math.sin((f - 1) / 8 * math.tau) * 2)
         body = [C('#3a2418'), C('#5a3a22'), C('#7a5230'), C('#9a6a3c')]
-        for lx in (9, 12, 19, 22):
-            off = step if lx in (9, 19) else -step
-            rect(img, lx, 17, lx + 1, 24 + (1 if off > 0 else 0), body[0])
+        for j, lx in enumerate((9, 12, 19, 22)):
+            gait_leg(img, lx, 17, 25, f, j, body[0], 2, 3)
         blob(img, 16, 15, 10, 5.5, body, rng)
         blob(img, 25, 9, 3.4, 3, body, rng)
         rect(img, 22, 10, 24, 14, body[1])
@@ -768,12 +778,10 @@ def animal_frame(kind, f):
         return outline(img)
     if kind == "wolf":
         img = new(32, 22)
-        step = [0, 2, 0, -2][f]
-        shadow(img, 15, 19, 11, 2, 70)
+        step = 0 if f == 0 else round(math.sin((f - 1) / 8 * math.tau) * 2)
         body = [C('#16161c'), C('#2a2a34'), C('#44454f'), C('#686a76')]
-        for lx in (8, 11, 19, 22):
-            off = step if lx in (8, 19) else -step
-            rect(img, lx, 12, lx + 1, 18 + (1 if off > 0 else 0), body[0])
+        for j, lx in enumerate((8, 11, 19, 22)):
+            gait_leg(img, lx, 12, 19, f, j, body[0], 2, 3)
         blob(img, 15, 11, 10, 5, body, rng)
         blob(img, 25, 8, 4, 3.4, body, rng)
         fill_poly(img, [(24, 6), (25, 2), (27, 6)], lambda x, y: body[1])
@@ -783,12 +791,10 @@ def animal_frame(kind, f):
         return outline(img)
     if kind == "bear":
         img = new(40, 30)
-        step = [0, 2, 0, -2][f]
-        shadow(img, 19, 27, 15, 3, 80)
+        step = 0 if f == 0 else round(math.sin((f - 1) / 8 * math.tau) * 2)
         body = [C('#1c120c'), C('#38241a'), C('#583a28'), C('#7a5238')]
-        for lx in (9, 14, 24, 29):
-            off = step if lx in (9, 24) else -step
-            rect(img, lx, 18, lx + 3, 25 + (1 if off > 0 else 0), body[0])
+        for j, lx in enumerate((9, 14, 24, 29)):
+            gait_leg(img, lx, 18, 27, f, j, body[0], 3, 3)
         blob(img, 19, 15, 14, 9, body, rng)
         blob(img, 31, 12, 6, 5.5, body, rng)
         rect(img, 33, 12, 37, 15, C('#8a6a4a'))
@@ -798,12 +804,10 @@ def animal_frame(kind, f):
         return outline(img)
     if kind == "boar":
         img = new(32, 22)
-        step = [0, 2, 0, -2][f]
-        shadow(img, 15, 19, 11, 2, 70)
+        step = 0 if f == 0 else round(math.sin((f - 1) / 8 * math.tau) * 2)
         body = [C('#1e1612'), C('#3a2a20'), C('#5a4232'), C('#7a5e48')]
-        for lx in (8, 11, 20, 23):
-            off = step if lx in (8, 20) else -step
-            rect(img, lx, 13, lx + 1, 18 + (1 if off > 0 else 0), body[0])
+        for j, lx in enumerate((8, 11, 20, 23)):
+            gait_leg(img, lx, 13, 19, f, j, body[0], 2, 2)
         blob(img, 15, 11, 10, 6, body, rng)
         blob(img, 25, 11, 4.5, 4, body, rng)
         rect(img, 28, 11, 30, 13, C('#8a6a5a'))
@@ -816,12 +820,10 @@ def animal_frame(kind, f):
         return outline(img)
     if kind == "fox":
         img = new(28, 16)
-        step = [0, 2, 0, -2][f]
-        shadow(img, 13, 14, 9, 2, 60)
+        step = 0 if f == 0 else round(math.sin((f - 1) / 8 * math.tau) * 2)
         body = [C('#6a2a0c'), C('#a84a14'), C('#d8681c'), C('#f08a34')]
-        for lx in (7, 9, 16, 18):
-            off = step if lx in (7, 16) else -step
-            rect(img, lx, 9, lx, 13 + (1 if off > 0 else 0), C('#2a1208'))
+        for j, lx in enumerate((7, 9, 16, 18)):
+            gait_leg(img, lx, 9, 14, f, j, C('#2a1208'), 1, 2)
         blob(img, 12, 8, 7, 3.6, body, rng)
         blob(img, 20, 6, 3.2, 2.8, body, rng)
         fill_poly(img, [(19, 4), (20, 0), (22, 4)], lambda x, y: body[1])
@@ -834,13 +836,11 @@ def animal_frame(kind, f):
     if kind == "sheep" or kind == "ram":
         big = kind == "ram"
         img = new(28 if big else 24, 22 if big else 20)
-        step = [0, 2, 0, -2][f]
+        step = 0 if f == 0 else round(math.sin((f - 1) / 8 * math.tau) * 2)
         wool = [C('#8e8a80'), C('#b4b0a4'), C('#d0ccc0'), C('#ece8dc')] if big else [C('#a8a8a0'), C('#cfcfc6'), C('#e8e8e0'), C('#fafaf4')]
         cx = 13 if big else 12
-        shadow(img, cx, 20 if big else 18, 9, 2, 60)
-        for lx in (cx - 5, cx - 3, cx + 3, cx + 5):
-            off = step if lx in (cx - 5, cx + 3) else -step
-            rect(img, lx, 14 if big else 13, lx, (19 if big else 17) + (1 if off > 0 else 0), C('#2a2420'))
+        for j, lx in enumerate((cx - 5, cx - 3, cx + 3, cx + 5)):
+            gait_leg(img, lx, 14 if big else 13, 20 if big else 18, f, j, C('#2a2420'), 1, 2)
         blob(img, cx, 12 if big else 10, 8.5 if big else 7.5, 6 if big else 5.5, wool, rng, noise=0.3)
         head = [C('#201a16'), C('#3a302a'), C('#524438'), C('#6a5848')]
         blob(img, cx + 8, 11 if big else 9, 3.6 if big else 3, 3.2 if big else 2.8, head, rng)
@@ -850,7 +850,7 @@ def animal_frame(kind, f):
                 line(img, (x0, y0), (x1, y1), C('#cdbf9f'), 1)
         return outline(img)
     img = new(16, 12)
-    hop = [0, -2, -1, 0][f]
+    hop = 0 if f == 0 else -round(max(0, math.sin((f - 1) / 8 * math.tau)))
     body = [C('#3a3028'), C('#6a5a48'), C('#8a7a64'), C('#b0a088')]
     blob(img, 7, 8 + hop, 5, 3.4, body, rng)
     blob(img, 12, 6 + hop, 2.6, 2.4, body, rng)
@@ -862,7 +862,42 @@ def animal_frame(kind, f):
 
 def make_animals():
     for k in ("deer", "wolf", "bear", "rabbit", "boar", "fox", "sheep", "ram"):
-        save(strip([animal_frame(k, f) for f in range(4)]), "a_" + k)
+        save(strip([animal_frame(k, f) for f in range(9)]), "a_" + k)
+
+
+def make_winter():
+    tiles = []
+    for v in range(4):
+        rng = random.Random(901 + v)
+        img = Image.new("RGBA", (32, 32), C('#cbdce3'))
+        d = ImageDraw.Draw(img)
+        for _ in range(40):
+            x, y = rng.randrange(32), rng.randrange(32)
+            col = rng.choice([C('#b8ccd7'), C('#e6edf0'), C('#d6e5ea')])
+            d.line([(x, y), (min(31, x + rng.randrange(1, 5)), y)], fill=col)
+        tiles.append(img)
+    save(strip(tiles), "t_snow")
+    img = new(32, 16)
+    d = ImageDraw.Draw(img)
+    d.ellipse([1, 6, 30, 15], fill=C('#92afc1', 135))
+    d.polygon([(1, 11), (6, 8), (12, 2), (19, 1), (25, 5), (31, 11), (26, 14), (8, 14)], fill=C('#b5cdd9'))
+    d.polygon([(4, 10), (12, 3), (19, 2), (24, 6), (17, 7), (12, 10)], fill=C('#edf4f7'))
+    save(img, "d_snowdrift")
+    img = new(24, 28)
+    d = ImageDraw.Draw(img)
+    d.ellipse([2, 23, 22, 27], fill=C('#8aaabd', 145))
+    d.ellipse([4, 13, 20, 26], fill=C('#abc4d3'))
+    d.ellipse([5, 13, 17, 24], fill=C('#e6eff2'))
+    d.ellipse([7, 5, 17, 15], fill=C('#c2d4e0'))
+    d.ellipse([7, 5, 15, 13], fill=C('#f3f6f7'))
+    d.line([(6, 16), (1, 11)], fill=C('#78503a'), width=2)
+    d.line([(19, 15), (23, 10)], fill=C('#78503a'), width=2)
+    d.rectangle([8, 3, 16, 5], fill=C('#414453'))
+    d.rectangle([10, 1, 14, 4], fill=C('#414453'))
+    d.line([(8, 14), (16, 14), (16, 19)], fill=C('#a6433f'), width=2)
+    d.point([(11, 8), (15, 8), (12, 19), (12, 23)], fill=C('#3d4652'))
+    d.polygon([(13, 10), (17, 10), (13, 12)], fill=C('#dc9148'))
+    save(img, "d_snowman")
 
 
 def make_ui_icons():
@@ -1273,7 +1308,8 @@ def make_misc():
     d.rectangle([84, 118, 112, 160], fill=C('#46301f'))
     d.polygon([(76, 120), (98, 94), (120, 120)], fill=C('#7c3320'))
     d.rectangle([94, 132, 102, 160], fill=C('#e8b84a'))
-    img.save(os.path.join(HERE, "..", "icon.png"))
+    if not os.path.exists(os.path.join(HERE, "..", "icon.png")):
+        img.save(os.path.join(HERE, "..", "icon.png"))
 
 
 def lerp(a, b, t):
@@ -1383,5 +1419,5 @@ if __name__ == "__main__":
             globals()[fn]()
         raise SystemExit
     make_terrain(); make_trees(); make_rocks(); make_plants(); make_ruins()
-    make_buildings(); make_upgrades(); make_chars(); make_animals(); make_icons(); make_misc(); make_glove()
+    make_buildings(); make_upgrades(); make_chars(); make_animals(); make_winter(); make_icons(); make_misc(); make_glove()
     print("assets:", len(os.listdir(OUT)))

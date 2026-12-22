@@ -16,14 +16,15 @@ const STATS := {
 		"dmg": 6.0, "cd": 1.8, "aggr": "Бодается, если напасть", "snd": "sheep", "hurt_snd": "sheep", "death_snd": "sheep", "hurt_pitch": 0.78, "death_pitch": 0.72, "prey": [], "retal": true, "tame": true},
 	"boar": {"name": "Кабан", "hp": 65.0, "speed": 44.0, "hostile": false, "meat": 7, "tex": "a_boar", "fw": 32, "fh": 22,
 		"dmg": 9.0, "cd": 1.6, "aggr": "Опасен, если напасть", "snd": "grunt", "hurt_snd": "grunt", "death_snd": "grunt", "hurt_pitch": 0.92, "death_pitch": 0.78, "prey": [], "retal": true},
-	"wolf": {"name": "Волк", "hp": 45.0, "speed": 58.0, "hostile": true, "meat": 3, "tex": "a_wolf", "fw": 32, "fh": 22,
+	"wolf": {"name": "Волк", "hp": 45.0, "speed": 46.0, "hostile": true, "meat": 3, "tex": "a_wolf", "fw": 32, "fh": 22,
 		"dmg": 5.0, "cd": 1.6, "aggro": 95.0, "aggr": "Хищник, стайный", "snd": "growl", "hurt_snd": "growl", "death_snd": "howl", "hurt_pitch": 0.88, "death_pitch": 0.92, "prey": ["deer", "rabbit", "sheep"], "limit": 16.0},
-	"bear": {"name": "Медведь", "hp": 110.0, "speed": 46.0, "hostile": true, "meat": 10, "tex": "a_bear", "fw": 40, "fh": 30,
+	"bear": {"name": "Медведь", "hp": 110.0, "speed": 38.0, "hostile": true, "meat": 10, "tex": "a_bear", "fw": 40, "fh": 30,
 		"dmg": 12.0, "cd": 1.9, "aggro": 80.0, "aggr": "Хищник, одиночка", "snd": "growl", "hurt_snd": "growl", "death_snd": "growl", "hurt_pitch": 0.68, "death_pitch": 0.62, "prey": ["ram", "sheep", "deer"], "limit": 30.0},
 }
 
 var kind := "deer"
 var pos := Vector2.ZERO
+var gait_velocity := Vector2.ZERO
 var velocity := Vector2.ZERO
 var hp := 30.0
 var maxhp := 30.0
@@ -36,6 +37,11 @@ var state := "wander"
 var atk_cd := 0.0
 var alive := true
 var moving := false
+var step_requested := false
+var attack_pose := 0.0
+const ACCEL := 95.0
+const BRAKE := 150.0
+const WALK_FRAMES := 8
 var w
 var stam := 100.0
 var rest_t := 0.0
@@ -101,6 +107,19 @@ func _pack() -> int:
 
 
 func tick(dt: float) -> void:
+	if not alive:
+		return
+	# X3 still accelerates the economy, but creatures move at most 1.5x normal speed.
+	var motion_dt := dt / maxf(1.0, w.speed / 1.5)
+	step_requested = false
+	attack_pose = maxf(0.0, attack_pose - motion_dt)
+	_tick_ai(motion_dt)
+	if not step_requested and alive:
+		_move_towards(Vector2.ZERO, motion_dt)
+	moving = gait_velocity.length() > 1.0
+
+
+func _tick_ai(dt: float) -> void:
 	var st: Dictionary = STATS[kind]
 	atk_cd = maxf(0.0, atk_cd - dt)
 	rest_t = maxf(0.0, rest_t - dt)
@@ -109,7 +128,7 @@ func tick(dt: float) -> void:
 	threat_t -= dt
 	moving = false
 	var spd: float = float(st.speed)
-	stam = minf(100.0, stam + dt * 12.0)
+	stam = minf(100.0, stam + dt * (3.0 if state == "flee" else 12.0))
 	if _swim_tick(spd, dt):
 		return
 	# После первого контакта зверь коротко остаётся на месте в боевой фазе,
@@ -117,14 +136,14 @@ func tick(dt: float) -> void:
 	if panic_t > 0.0:
 		panic_t = maxf(0.0, panic_t - dt)
 		state = "chase"
-		frame += dt * 9.0
+		attack_pose = minf(0.18, panic_t)
 		if panic_t > 0.0:
 			return
 	if raider:
 		_raid_ai(st, spd, dt)
 		return
 	# --- опасные хищники против жителей (редко и с отдыхом)
-	if hostile() and rest_t <= 0.0 and hp > maxhp * 0.35:
+	if hostile() and rest_t <= 0.0 and hp > maxhp * 0.35 and w.can_wild_attack(self):
 		var night_mul: float = 1.25 if w.night_f > 0.5 else 1.0
 		var v = w.nearest_villager(pos, float(st.aggro) * night_mul)
 		if v != null:
@@ -136,7 +155,6 @@ func tick(dt: float) -> void:
 				var away0: Vector2 = pos - v.pos
 				if away0.length() < 85.0:
 					_step(away0.normalized(), spd * 0.7, dt)
-					frame += dt * 6.0
 				state = "stalk"
 				return
 	elif hostile() and hp <= maxhp * 0.35:
@@ -145,7 +163,6 @@ func tick(dt: float) -> void:
 			var run_k := 0.8 if stam > 0.0 else 0.45
 			stam = maxf(-20.0, stam - dt * 14.0)
 			_step((pos - vv.pos).normalized(), spd * run_k, dt)
-			frame += dt * 9.0
 			state = "flee"
 			return
 	# --- звери, которые дают сдачи
@@ -174,27 +191,25 @@ func tick(dt: float) -> void:
 				panic_source = source
 				panic_t = 0.8
 				state = "chase"
-				frame += dt * 9.0
+				attack_pose = minf(0.18, panic_t)
 				return
 			var away: Vector2 = pos - tp
-			var run := 1.5 if stam > 0.0 else 0.65
+			var run := 1.22 if stam > 0.0 else 0.55
 			stam = maxf(-20.0, stam - dt * 22.0)
 			_step(away.normalized(), spd * run, dt)
-			frame += dt * (12.0 if stam > 0.0 else 6.0)
 			state = "flee" if stam > 0.0 else "tired"
 			return
 	# --- хищник охотится на подходящую добычу
 	var prey: Array = st.prey
 	if not prey.is_empty() and rest_t <= 0.0:
-		if (prey_ref == null or not prey_ref.alive) and scan_t <= 0.0:
+		if (prey_ref == null or not prey_ref.alive or prey_ref.pos.distance_to(home) >= 260.0) and scan_t <= 0.0:
 			scan_t = randf_range(1.5, 2.5)
 			prey_ref = _find_prey(prey, 150.0)
-		if prey_ref != null and prey_ref.alive:
+		if prey_ref != null and prey_ref.alive and prey_ref.pos.distance_to(home) < 260.0:
 			var dd0: Vector2 = prey_ref.pos - pos
 			var dist0 := dd0.length()
 			if dist0 > 13.0:
 				_step(dd0 / maxf(dist0, 0.01), spd * 1.1, dt)
-				frame += dt * 9.0
 				state = "stalk"
 				return
 			elif atk_cd <= 0.0:
@@ -223,8 +238,7 @@ func tick(dt: float) -> void:
 			timer = randf_range(1.5, 4.0)
 	var dd: Vector2 = target - pos
 	if dd.length() > 3.0:
-		_step(dd.normalized(), spd * 0.45, dt)
-		frame += dt * 5.0
+		_step(dd.normalized(), minf(spd * 0.45, dd.length() * 2.0), dt)
 		state = "wander"
 	else:
 		state = "rest"
@@ -246,7 +260,6 @@ func _swim_tick(spd: float, dt: float) -> bool:
 			return true
 	if w.in_water_px(pos) and swim < 35.0:
 		if _swim_to_shore(spd, dt):
-			frame += dt * 7.0
 			state = "flee"
 			return true
 	else:
@@ -309,7 +322,6 @@ func _raid_walk(dest: Vector2, speed: float, dt: float) -> void:
 			_step(dd.normalized(), speed, dt)
 	else:
 		_step((dest - pos).normalized(), speed, dt)
-	frame += dt * 9.0
 
 
 func _raid_ai(st: Dictionary, spd: float, dt: float) -> void:
@@ -333,21 +345,21 @@ func _fight(v, st: Dictionary, spd: float, dt: float) -> bool:
 	var d: Vector2 = v.pos - pos
 	var dist := d.length()
 	if dist > 17.0:
-		_step(d / maxf(dist, 0.01), spd * 1.05, dt)
-	elif atk_cd <= 0.0:
-		atk_cd = float(st.cd)
+		_step(d / maxf(dist, 0.01), minf(spd * 0.9, (dist - 12.0) * 3.0), dt)
+	elif atk_cd <= 0.0 and (raider or w.wild_attack_cd <= 0.0):
+		atk_cd = float(st.cd) * (1.2 if raider else 1.7)
+		attack_pose = 0.18
 		var dm := float(st.dmg)
 		w.hurt_villager(v, dm, st.name, self)
 		w.sfx_at(pos, str(st.snd))
 		dealt += dm
 		if dealt >= float(st.get("limit", 20.0)) and not raider:
 			dealt = 0.0
-			rest_t = 35.0
+			rest_t = 110.0
 			foe = null
 			angry_t = 0.0
 			target = home + Vector2(randf_range(-120, 120), randf_range(-120, 120))
 			timer = 4.0
-	frame += dt * 9.0
 	return true
 
 
@@ -378,28 +390,44 @@ func _find_threat(r: float) -> Variant:
 
 
 func _step(dirv: Vector2, speed: float, dt: float) -> bool:
-	if dirv.length() < 0.01:
-		return false
+	step_requested = true
 	if w.in_deep_px(pos):
 		speed *= 0.55
 	elif w.is_shallow_px(pos):
 		speed *= 0.8
-	var np := pos + dirv * speed * dt
-	var moved := true
-	if w.walkable_px(np):
-		pos = np
-	elif w.walkable_px(Vector2(np.x, pos.y)):
-		pos.x = np.x
-	elif w.walkable_px(Vector2(pos.x, np.y)):
-		pos.y = np.y
-	else:
-		timer = 0.0
-		target = home
-		moved = false
-	if absf(dirv.x) > 0.1:
-		face = 1 if dirv.x > 0.0 else -1
-	moving = true
-	return moved
+	speed *= lerpf(1.0, 0.8, float(w.snow_cover))
+	return _move_towards(dirv.normalized() * speed, dt)
+
+
+func _move_towards(desired: Vector2, dt: float) -> bool:
+	var before := pos
+	var remaining := dt
+	while remaining > 0.00001:
+		var h := minf(remaining, 0.04)
+		remaining -= h
+		gait_velocity = gait_velocity.move_toward(desired, (BRAKE if desired.length_squared() < gait_velocity.length_squared() else ACCEL) * h)
+		var np := pos + gait_velocity * h
+		if w.walkable_px(np):
+			pos = np
+		elif w.walkable_px(Vector2(np.x, pos.y)):
+			pos.x = np.x
+			gait_velocity.y = 0.0
+		elif w.walkable_px(Vector2(pos.x, np.y)):
+			pos.y = np.y
+			gait_velocity.x = 0.0
+		else:
+			gait_velocity = Vector2.ZERO
+			target = home
+			timer = 0.0
+			break
+	var travel := pos - before
+	if absf(travel.x) > maxf(0.3, absf(travel.y) * 0.35):
+		face = 1 if travel.x > 0.0 else -1
+	# A gait cycle covers a fixed distance. Idle/blocked animals never "walk" in place.
+	var stride := maxf(7.0, float(STATS[kind].fw) * 0.48)
+	frame = fmod(frame + travel.length() * WALK_FRAMES / stride, float(WALK_FRAMES))
+	moving = travel.length_squared() > 0.00001
+	return moving
 
 
 func hurt(dmg: float, by) -> void:
@@ -418,7 +446,7 @@ func hurt(dmg: float, by) -> void:
 
 
 func to_dict() -> Dictionary:
-	return {"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y}
+	return {"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y, "rest": rest_t, "dealt": dealt}
 
 
 static func from_dict(d: Dictionary, world) -> Animal:
@@ -427,5 +455,7 @@ static func from_dict(d: Dictionary, world) -> Animal:
 	a.hp = float(d.hp)
 	a.home = Vector2(float(d.hx), float(d.hy))
 	a.raider = bool(d.get("rd", false))
+	a.rest_t = maxf(0.0, float(d.get("rest", 0.0)))
+	a.dealt = maxf(0.0, float(d.get("dealt", 0.0)))
 	a.rhome = Vector2(float(d.get("rx", d.hx)), float(d.get("ry", d.hy)))
 	return a

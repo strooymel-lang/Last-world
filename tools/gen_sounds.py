@@ -301,18 +301,23 @@ FORM = {"a": (800, 1200, 2600), "e": (500, 1900, 2600), "i": (320, 2300, 3000), 
 def syllable(f0, vowel, dur, rng, drift=0.0):
     n = int(SR * dur)
     t = np.arange(n) / SR
-    f = f0 * (1 + drift * (t / dur - 0.5)) * (1 + 0.012 * np.sin(2 * np.pi * 5 * t))
-    ph = np.cumsum(f) / SR
-    src = 2 * (ph % 1.0) - 1
-    src = src - np.mean(src)
-    X = np.fft.rfft(src)
+    u = t / dur
+    f = f0 * (1 + drift * (u - 0.5) + 0.06 * np.sin(np.pi * u)) * (1 + 0.013 * np.sin(2 * np.pi * 4.7 * t))
+    f *= 1 + rng.normal(0, 0.006, n)
+    ph = np.cumsum(f) / SR % 1.0
+    # smooth asymmetric glottal waveform instead of a harsh saw.
+    src = np.where(ph < 0.56, np.sin(np.pi * ph / 0.56) ** 2, 0.0)
+    src = np.gradient(src)
+    src -= src.mean()
     fr = np.fft.rfftfreq(n, 1.0 / SR)
     F = FORM[vowel]
-    H = 0.03 + sum(a * np.exp(-((fr - fc) / bw) ** 2) for fc, bw, a in zip(F, (120, 160, 220), (1.0, 0.6, 0.3)))
-    y = np.fft.irfft(X * H, n)
-    y += bandnoise(dur, 1500, 5000, 0.0, int(rng.integers(0, 1 << 30)))[:n] * 0.02
-    e = np.minimum(t / 0.02, 1) * np.minimum((dur - t) / 0.04, 1) * (0.7 + 0.3 * np.sin(np.pi * t / dur))
-    return y * e
+    H = 0.025 + sum(a * np.exp(-((fr - fc) / bw) ** 2) for fc, bw, a in zip(F, (145, 210, 290), (1.0, 0.58, 0.22)))
+    voice = np.fft.irfft(np.fft.rfft(src) * H, n)
+    voice /= np.max(np.abs(voice)) + 1e-9
+    breath = bandnoise(dur, 900, 4500, 0.6, int(rng.integers(0, 1 << 30)))[:n]
+    breath /= np.max(np.abs(breath)) + 1e-9
+    envelope = np.minimum(t / 0.026, 1) * np.minimum((dur - t) / 0.045, 1) * (0.55 + 0.45 * np.sin(np.pi * u))
+    return (voice * 0.9 + breath * 0.055) * envelope
 
 
 def voice(f0, seed, nsyl, vowels="aeoiu"):
@@ -398,11 +403,16 @@ def make_voices():
     wav("s_vf_sigh", sigh(351), 0.35)
     wav("s_vm_angry", voice_c(95, 99, 4, "ao", "e"), 0.65)
     wav("s_vf_angry", voice_c(190, 100, 4, "ae", "e"), 0.65)
-    for tag, f0 in (("m", 120), ("f", 230)):
-        rng = np.random.default_rng(101)
-        x = syllable(f0, "a", 0.3, rng, -0.35)
-        x = np.concatenate([syllable(f0 * 1.1, "o", 0.08, rng), x])
-        wav("s_hurt_%s" % tag, x / (np.max(np.abs(x)) + 1e-9), 0.6)
+    # Brief, non-graphic reaction cues, not prolonged screams.
+    for tag, f0 in (("m", 155), ("f", 280)):
+        for i, (vowel, dur, contour) in enumerate((("a", .23, -.28), ("e", .19, -.12), ("a", .26, -.4)), 1):
+            rng = np.random.default_rng(800 + i + (0 if tag == "m" else 10))
+            x = syllable(f0 * (0.98 + 0.04 * i), vowel, dur, rng, contour)
+            wav("s_hurt_%s%d" % (tag, i), fade(x / (np.max(np.abs(x)) + 1e-9), .01, .04), .55)
+    # A soft bell with a slowly fading tail.
+    t = tt(2.4)
+    x = sum(a * np.sin(2 * np.pi * f * t) * np.exp(-t / decay) for f, a, decay in ((330, .46, 1.1), (661, .23, .75), (984, .11, .42), (1532, .06, .3)))
+    wav("s_memorial", fade(x, .012, .3), .48)
 
 
 # ---------------------------------------------------------------- музыка

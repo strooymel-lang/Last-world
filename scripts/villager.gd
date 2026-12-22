@@ -304,7 +304,7 @@ func _move(dt: float) -> bool:
 		dir = 3 if d.x > 0.0 else 2
 	elif dist > 0.01:
 		dir = 0 if d.y > 0.0 else 1
-	frame += dt * 8.0
+	frame += w.real_dt(dt) * 8.0
 	return path_i >= path.size()
 
 
@@ -843,7 +843,7 @@ func _begin_gather() -> void:
 
 # ------------------------------------------------------------------ работа
 func _work(dt: float) -> void:
-	frame += dt * 6.0
+	frame += w.real_dt(dt) * 6.0
 	snd_t -= dt
 	match work_kind:
 		"build":
@@ -1105,7 +1105,7 @@ func _steer(dv: Vector2, dt: float) -> bool:
 		dir = 3 if dv.x > 0.0 else 2
 	else:
 		dir = 0 if dv.y > 0.0 else 1
-	frame += dt * 8.0
+	frame += w.real_dt(dt) * 8.0
 	return true
 
 
@@ -1175,7 +1175,7 @@ func _hunt(dt: float) -> void:
 	else:
 		chase_stall = 0.0
 		best_distance = INF
-		frame += dt * 4.0
+		frame += w.real_dt(dt) * 4.0
 		if absf(d.x) > absf(d.y):
 			dir = 3 if d.x > 0.0 else 2
 		else:

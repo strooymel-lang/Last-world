@@ -419,7 +419,7 @@ func _ready() -> void:
 	w.raid_cd = 0.0
 	w._raid_tick(0.1)
 	var n0: int = w.raiders_alive()
-	check("волна началась: 5–50 зверей", w.raid_on and n0 >= 5 and n0 <= 50, "raid_on=%s n=%d" % [str(w.raid_on), n0])
+	check("волна началась: размер зависит от населения", w.raid_on and n0 >= 2 and n0 <= 6, "raid_on=%s n=%d" % [str(w.raid_on), n0])
 	var d0 := avg_dist(w)
 	var reacted := false
 	var hunted := false
@@ -521,12 +521,14 @@ func _ready() -> void:
 	old.erase("raid_wave")
 	old.erase("raid_t")
 	old.erase("raid_cd")
+	old.erase("raid_real_time")
+	old.erase("snow_cover")
 	var w4 := World.new()
 	add_child(w4)
 	var loaded4: bool = w4.load_dict(old)
 	check("старое сохранение без ключей волн загружается", loaded4)
 	if loaded4:
-		check("старое сохранение: значения по умолчанию (волна 0, таймер 0, кулдаун 330)", w4.raid_wave == 0 and w4.raid_t == 0.0 and w4.raid_cd == 330.0, "%d %.1f %.1f" % [w4.raid_wave, w4.raid_t, w4.raid_cd])
+		check("старое сохранение: значения по умолчанию (волна 0, таймер 0, кулдаун 720)", w4.raid_wave == 0 and w4.raid_t == 0.0 and w4.raid_cd == World.FIRST_RAID_DELAY, "%d %.1f %.1f" % [w4.raid_wave, w4.raid_t, w4.raid_cd])
 
 	print("PHASE отмена стройки")
 	# После случайной волны выживших может не быть. Для стройки нужен отдельный посёлок.
@@ -694,7 +696,35 @@ func _ready() -> void:
 	check("подсказка идёт в отдельный чат советов, а не в общий", str(last_hint.t) == "проверка подсказки" and not in_chat and wa.hint_unread >= 1)
 	wa.speed = 3.0
 	check("стройка не ускоряется от x3 (real_dt)", absf(wa.real_dt(3.0) - 1.0) < 0.0001, "%.3f" % wa.real_dt(3.0))
+	wa.raid_on = false
+	wa.raid_cd = 720.0
+	wa._raid_tick(3.0)
+	check("волны: x3 не ускоряет таймер", absf(wa.raid_cd - 719.0) < 0.0001)
 	wa.speed = 1.0
+	wa.snow_cover = 0.0
+	wa.weather = "snow"
+	wa._update_snow(47.5)
+	check("снег накапливается постепенно", absf(wa.snow_cover - 0.5) < 0.001)
+	check("снег сохраняется", absf(float(wa.to_dict().snow_cover) - 0.5) < 0.001)
+	wa.weather = "clear"
+	wa.time_s = 0.0
+	wa._update_snow(45.0)
+	check("снег тает в тёплую погоду", wa.snow_cover < 0.5)
+	wa.snow_cover = 0.0
+	check("зимние ассеты и новые звуки", ResourceLoader.exists("res://assets/t_snow.png") and ResourceLoader.exists("res://assets/d_snowman.png") and ResourceLoader.exists("res://assets/d_snowdrift.png") and ResourceLoader.exists("res://assets/s_memorial.wav") and ResourceLoader.exists("res://assets/s_hurt_f2.wav"))
+	var aw: Animal = wa.animals[0]
+	check("ходьба: девять кадров (стойка + восемь шагов)", g.tex(str(Animal.STATS[aw.kind].tex)).get_width() == int(Animal.STATS[aw.kind].fw) * 9)
+	aw.gait_velocity = Vector2.ZERO
+	var ap := aw.pos
+	aw._step(Vector2.RIGHT, 40.0, 0.05)
+	check("движение: плавный разгон", aw.gait_velocity.length() <= Animal.ACCEL * 0.05 + 0.001 and aw.pos.distance_to(ap) < 2.0)
+	aw._move_towards(Vector2.ZERO, 0.1)
+	check("движение: торможение", aw.gait_velocity.length() < 0.001)
+	wa.memorials.append({"p": ap, "t": 10.0})
+	wa._update_visuals(5.0)
+	check("свечение: осталось 5 секунд", absf(float(wa.memorials[0].t) - 5.0) < 0.001)
+	wa._update_visuals(5.0)
+	check("свечение: исчезло через 10 секунд", wa.memorials.is_empty())
 	var kinds_got: Array = []
 	wa.banner.connect(func(_t, k): kinds_got.append(str(k)))
 	wa.raid_cd = 0.0
