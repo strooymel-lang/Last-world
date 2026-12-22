@@ -64,8 +64,15 @@ static func run(root)->void:
 			restored.free()
 			w.raid_on=true
 			root.check(mode+" • при тревоге тропа ждёт",not p.offer_lane(farmer))
-		var tile=p._trail_tile(17,0)
-		root.check(mode+" • мягкая кромка и кеш",tile==p._trail_tile(17,0) and tile.get_image().get_pixel(24,24).a>0.8 and tile.get_image().get_pixel(24,7).a==0)
+		var images:=[]
+		for profile in [0,1,3]:
+			G.choose_profile(profile)
+			var tile=p._trail_tile(17,0)
+			var mid:int=tile.get_width()>>1
+			var img=tile.get_image()
+			root.check(mode+" • кромка и кеш "+str(profile),tile==p._trail_tile(17,0) and img.get_pixel(mid,mid).a>0.8 and img.get_pixel(mid,5).a==0)
+			images.append(img.get_data())
+		root.check(mode+" • три покрытия",images[0]!=images[1] and images[2].size()==4*images[0].size())
 		w.free()
 	G.settings=saved
 	G.apply_settings()

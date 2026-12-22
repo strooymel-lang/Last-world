@@ -24,11 +24,17 @@ static func run(root)->void:
 		root.check("Сытость за 10 секунд",is_equal_approx(v.hunger,88.5))
 		var sheep:=w.spawn_animal("sheep",v.pos+Vector2(96,0))
 		var wolf:=w.spawn_animal("wolf",v.pos)
+		root.check("При достатке охотник не трогает скот",not v._can_hunt(sheep))
+		w.stock={}
+		v.prof="archer"
+		root.check("Лучник в страже",not v._can_hunt(sheep) and v._can_hunt(wolf))
+		v.prof="hunter"
 		root.check("Охотник выбирает скот",not v._can_hunt(wolf) and v._start_hunt(sheep))
 		v._hunt(.1)
-		root.check("Стрела охотника в полёте",w.shots.size()==1 and sheep.hp==sheep.maxhp)
-		w._advance_arrows(.6)
-		root.check("Стрела поражает овцу",sheep.hp<sheep.maxhp)
+		root.check("Охотник сближается без стрел",w.shots.is_empty() and sheep.hp==sheep.maxhp)
+		sheep.pos=v.pos+Vector2(14,0)
+		v._hunt(.1)
+		root.check("Удар кинжалом вблизи",sheep.hp<sheep.maxhp and w.shots.is_empty())
 		v.interrupt()
 		for o in w.objs:
 			if o!=null and o.t=="bush":

@@ -240,7 +240,7 @@ func tick(dt: float) -> void:
 	job_wait = maxf(0.0, job_wait - w.real_dt(dt))
 	var camped:=mount_break(dt)
 	travelling = false
-	say_t = maxf(0.0, say_t - (w.real_dt(dt) if state == "talk" else dt))
+	say_t = maxf(0.0, say_t - (w.real_dt(dt) if state in ["talk","deal"] else dt))
 	chat_cd = maxf(0.0, chat_cd - dt)
 	atk_cd = maxf(0.0, atk_cd - dt)
 	_mood_tick(dt)
@@ -315,7 +315,7 @@ func _needs(dt: float) -> void:
 	if hunger<60 and pocket.get("bread",0)>0:
 		pocket.bread-=1
 		hunger=minf(100,hunger+38)
-	if hp < 80.0 and hp > 0.0 and (pocket.get("medicine",0)>0 or w.get_stock("medicine")>0):
+	if hp > 0.0 and ((hp<120 and pocket.get("medicine",0)>0) or (hp<80 and w.get_stock("medicine")>0)):
 		if pocket.get("medicine",0)>0: pocket.medicine-=1
 		else: w.take_stock("medicine", 1)
 		hp = minf(hp_limit(), hp + 60.0)
@@ -504,9 +504,6 @@ func think() -> void:
 	if not w.raid_on and G.is_fighter(prof) and order.is_empty():
 		var thief=w.province.threat(pos)
 		if thief!=null and _start_hunt(thief): return
-		if prof=="archer" and w.nearest_hostile(pos,300)==null:
-			for bird in w.animals:
-				if bird.kind=="bird" and bird.alive and bird.pos.distance_to(pos)<180 and _start_hunt(bird): return
 	if w.stronghold!=null and G.is_warrior(prof) and order.is_empty() and order_q.is_empty() and thirst>16 and energy>12 and (w.raid_on or not _can_tame()):
 		var intruder=w.nearest_raider(pos)
 		if intruder==null or not w.stronghold.inside(w.cell_of(intruder.pos)):
@@ -531,6 +528,7 @@ func think() -> void:
 	var night: bool = w.is_night()
 	if thirst < 35.0 and _seek_water():
 		return
+	if not w.raid_on and thr==null and w.province.barter.ask(self): return
 	if hunger < 38.0 and _seek_food():
 		return
 	if (energy < 22.0 or (night and energy < 95.0 and prof != "guard" and not G.is_warrior(prof))) and _seek_sleep():
@@ -554,7 +552,6 @@ func think() -> void:
 		return
 	if not G.is_fighter(prof) and _job_fire():
 		return
-	if w.province.shop(self): return
 	if _do_job():
 		return
 	if carry_total() > 0 and _deliver():
@@ -723,6 +720,7 @@ func _do_job() -> bool:
 		"gatherer":
 			return _job_gather(w.rank_needs(["berries", "mushrooms"]))
 		"hunter":
+			if not w.short_of_food(): return false
 			var a = w.find_prey(pos)
 			if a != null:
 				return _start_hunt(a)
@@ -922,8 +920,7 @@ func _arrive() -> void:
 			_face(w.province.lane_end(self))
 			_begin_work("lane",2.8,"Прокладывает тропу")
 		"trade":
-			w.province.exchange(self)
-			_idle(0.5)
+			w.province.barter.arrive(self)
 		"post": _idle(0.01)
 		"tame":
 			if _can_tame() and pos.distance_to(w.horse_pos) < 24:
@@ -1224,7 +1221,7 @@ func _end_farm() -> void:
 func _do_deliver() -> void:
 	for res in carry.keys():
 		var n: int = int(carry[res])
-		if res in w.province.MONEY and n>0:
+		if res in ["gold","emerald"] and n>0:
 			pocket[res]=int(pocket.get(res,0))+1
 			n-=1
 		var added: int = w.add_stock(str(res), n)
@@ -1268,7 +1265,8 @@ func _sleep(dt: float) -> void:
 
 # ------------------------------------------------------------------ охота и бой
 func _can_hunt(a) -> bool:
-	if prof=="hunter" and (a==null or not a.livestock() or w.raid_on): return false
+	if prof=="hunter" and (a==null or not a.livestock() or w.raid_on or not w.short_of_food()): return false
+	if a!=null and a.livestock() and prof!="hunter": return false
 	if a!=null and (a.kind in ["fish","shark","dolphin"] or (a.kind=="bird" and prof!="archer")): return false
 	if a == null or not a.alive or not w.settlement_area_contains(w.cell_of(a.pos)):
 		return false
@@ -1340,7 +1338,7 @@ func _steer(dv: Vector2, dt: float) -> bool:
 
 func _hunt(dt: float) -> void:
 	var a = hunt_target
-	if a == null or not a.alive or (prof=="hunter" and not a.livestock()):
+	if a == null or not a.alive or (prof=="hunter" and (not a.livestock() or not w.short_of_food() or w.raid_on)) or (prof!="hunter" and a.livestock()):
 		hunt_target = null
 		_idle(0.3)
 		return
@@ -1355,7 +1353,7 @@ func _hunt(dt: float) -> void:
 	var d: Vector2 = a.pos - pos
 	var dist := d.length()
 	var reach: float = float(G.WARRIOR[prof].reach) if G.is_warrior(prof) else 24.0
-	if prof=="hunter": reach=150.0
+	if prof=="hunter": reach=18.0
 	if dist > reach:
 		chase_left -= dt
 		chase_stall += dt
@@ -1420,9 +1418,9 @@ func _hunt(dt: float) -> void:
 				atk_cd = float(G.WARRIOR[prof].cd)
 				dmg = float(G.WARRIOR[prof].dmg) + (3 if tools.has("sword") else (2 if tools.has("spear") else 0)) + sk(prof) * 0.4 + (6.0 if mounted else 0.0)
 			if prof=="hunter":
-				atk_cd=1.35
-				dmg=10.0+sk(prof)*0.25
-			if prof in ["archer","hunter"]:
+				atk_cd=0.85
+				dmg=12.0+sk(prof)*0.25
+			if prof=="archer":
 				w.fire_arrow(self, a, dmg)
 			else:
 				w.hit_animal(a, 33 if spartan else dmg, self)

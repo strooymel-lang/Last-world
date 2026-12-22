@@ -23,21 +23,7 @@ static func run(root)->void:
 	root.check("Холмов и гор нет",not p.data.has("peaks"))
 	root.check("Тропинки между постройками",not p.roads.is_empty())
 	p.tick(2)
-	var site=null
-	for b in w.buildings.values():
-		if b.type=="market": site=b
-	root.check("Жители заказали рынок",site!=null and not site.done and not "market" in G.BUILD_ORDER)
-	if site!=null:
-		w.finish_building(site)
-		p.market=site
-		v.pocket={"gold":1}
-		other.pocket={"medicine":2}
-		var going:bool=p.shop(v)
-		root.check("Покупатель идёт на рынок",going and v.goal=="trade")
-		if going:
-			v.pos=v.path[v.path.size()-1]
-			v._arrive()
-			root.check("Обмен без дублирования",v.pocket.get("medicine",0)==1 and other.pocket.medicine==1 and v.pocket.gold==0 and other.pocket.get("gold",0)==1)
+	root.check("Рынок не строится",not "market" in G.BUILD and not w.buildings.values().any(func(b):return b.type=="market"))
 	var swimmer=null
 	var bird=null
 	for a in w.animals:
@@ -87,7 +73,7 @@ static func run(root)->void:
 	var save=JSON.parse_string(JSON.stringify(w.to_dict()))
 	var load_world:=World.new()
 	root.add_child(load_world)
-	root.check("Загрузка рынка, сделок и запасов",G.valid_world(save) and load_world.load_dict(save) and load_world.province.data.trades==1 and load_world.villagers[0].pocket.get("gold",0)==1)
+	root.check("Загрузка сделок и запасов",G.valid_world(save) and load_world.load_dict(save) and load_world.province.data.trades==p.data.trades and load_world.villagers[0].pocket==w.villagers[0].pocket)
 	load_world.free()
 	w.free()
 	var normal:=World.new()

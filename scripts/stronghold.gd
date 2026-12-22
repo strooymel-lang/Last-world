@@ -70,6 +70,7 @@ func start() -> void:
 
 func restore(saved: Dictionary) -> void:
 	data.merge(saved,true)
+	if data.has("gaps"): data.gaps=data.gaps.filter(func(slot):return slot[0]!="market")
 
 func total(kind:String) -> int:
 	var n:=0

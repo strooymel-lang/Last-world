@@ -1,12 +1,12 @@
 extends RefCounted
 # Рисованные здания из assets/town (генератор tools/make_town.py). Файл вдвое крупнее, чем на карте.
-const TYPES=["house","townhall","tower","barracks","workshop","storage","well","mine","sawmill","campfire","market"]
+const TYPES=["house","townhall","tower","barracks","workshop","storage","well","mine","sawmill","campfire"]
 # где на картинке дома труба (доли ширины и высоты), по уровням
 const CHIMNEY=[Vector2(0.36,0.12),Vector2(0.71,0.12),Vector2(0.69,0.07)]
 var cache:Dictionary={}
 
 func tex(kind:String,level:int)->Texture2D:
-	var key:="%s_%d"%[kind,1 if kind=="market" else clampi(level,1,3)]
+	var key:="%s_%d"%[kind,clampi(level,1,3)]
 	if not cache.has(key): cache[key]=load("res://assets/town/%s.png"%key)
 	return cache[key]
 

@@ -1,6 +1,6 @@
 extends RefCounted
 # Семь рядов профессий, по пять действий и четыре фазы каждого.
-const ROLES := {"archer":0,"hunter":0,"farmer":1,"fisher":1,"builder":2,"miner":3,"explorer":4,"gatherer":5,"none":5,"swordsman":6,"guard":6,"spearman":6}
+const ROLES := {"archer":0,"hunter":5,"farmer":1,"fisher":1,"builder":2,"miner":3,"explorer":4,"gatherer":5,"none":5,"swordsman":6,"guard":6,"spearman":6}
 const ART := {"house":0,"townhall":3,"barracks":4,"tower":5,"well":6,"mine":7,"campfire":8}
 const WIDTH := [150,190,180,190,190,48,80,190,76,52,62,106]
 const HEIGHT := [108,118,134,134,118,134,110,120,98,114,82,86]

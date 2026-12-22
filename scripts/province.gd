@@ -3,7 +3,7 @@ extends RefCounted
 var atlas:Texture2D=load("res://assets/kingdom.webp")
 const ORES=["rock","iron","coal","gold","copper","emerald"]
 const MONEY=["copper","gold","emerald"]
-const GOODS=["medicine","bread"]
+var barter:=preload("res://scripts/barter.gd").new()
 const EXTRA=["bird","fish","dolphin","shark","bandit"]
 var w
 var data:Dictionary={}
@@ -17,7 +17,6 @@ var interval:=0.0
 var skins:Dictionary={}
 var eagle:Texture2D=load("res://assets/eagle.png")
 var shark:Texture2D=load("res://assets/shark.png")
-var market=null
 var lightning:=0.0
 var impact:=Vector2.ZERO
 var bursts:Array=[]
@@ -31,7 +30,7 @@ func setup(world,saved:Dictionary)->void:
 	roads.clear()
 	route_key="reset"
 	interval=0
-	market=null
+	barter.setup(w)
 	if not data.has("progress"):
 		data={"progress":0.0,"danger":215.0,"rebuild":[],"trades":0}
 		var gen:=RandomNumberGenerator.new()
@@ -53,6 +52,8 @@ func setup(world,saved:Dictionary)->void:
 		data.fauna=true
 	# холмы и горы убраны; в старых сохранениях их список просто стирается
 	data.erase("peaks")
+	data.rebuild=data.get("rebuild",[]).filter(func(entry):return entry[0]!="market")
+	if not data.has("trades"): data.trades=0
 	routes()
 
 func sprite(index:int,feet:Vector2,size:Vector2,flip:=false,tint:=Color.WHITE)->void:
@@ -215,12 +216,13 @@ func finish_lane(v)->void:
 # Each junction shares its boundary points with adjacent cells. Bend through
 # corners and bake soft dirt, gravel and scattered moss only once per shape.
 func _trail_tile(mask:int,variant:int)->Texture2D:
-	var key:=mask*3+variant
+	var tier:=G.texture_slot()
+	var key:=(tier*256+mask)*3+variant
 	if trail_tiles.has(key): return trail_tiles[key]
 	var ends:=PackedVector2Array()
 	for i in 8:
 		if mask & (1<<i): ends.append(Vector2(DIRECTIONS[i])*16.0)
-	var center:=Vector2(variant-1,sin(key)*2.0)
+	var center:=Vector2(variant-1,sin(mask*3+variant)*2.0)
 	var lines:=[]
 	if ends.size()==2:
 		var prev:=ends[0]
@@ -230,7 +232,8 @@ func _trail_tile(mask:int,variant:int)->Texture2D:
 			prev=point
 	else:
 		for point in ends: lines.append([center,point])
-	var image:=Image.create(48,48,false,Image.FORMAT_RGBA8)
+	var scale_px:=2 if tier==2 else 1
+	var image:=Image.create(48*scale_px,48*scale_px,false,Image.FORMAT_RGBA8)
 	var gen:=RandomNumberGenerator.new()
 	gen.seed=key*513
 	for y in 48:
@@ -239,6 +242,15 @@ func _trail_tile(mask:int,variant:int)->Texture2D:
 			var d:=INF
 			for line in lines:
 				d=minf(d,p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,line[0],line[1])))
+			if tier>0:
+				if d>121: continue
+				var dist:=sqrt(d)
+				for j in scale_px:
+					for i in scale_px:
+						var u:=x*scale_px+i
+						var v:=y*scale_px+j
+						image.set_pixel(u,v,_paving(u,v,dist,tier,gen.randf()))
+				continue
 			if d>64: continue
 			var grit:=gen.randf()
 			var r:=sqrt(d)+0.65*sin(x*0.49+y*0.27)+grit*1.7
@@ -252,6 +264,32 @@ func _trail_tile(mask:int,variant:int)->Texture2D:
 	trail_tiles[key]=ImageTexture.create_from_image(image)
 	return trail_tiles[key]
 
+# Anchor the courses to the grid. Adjacent tiles overlap by 16 world pixels.
+func _paving(x:int,y:int,d:float,tier:int,grain:float)->Color:
+	var k:=2.0 if tier==2 else 1.0
+	var edge:=d+sin((x+y)*PI/(8*k))*0.55+grain*1.6
+	var grass:=Color("777c3d").lerp(Color("c4b865"),grain)
+	var c:=Color("ac774a").lerp(Color("f2d59f"),grain*0.45+0.42)
+	if tier==1:
+		c=c.darkened(0.14*exp(-pow(d-3.0,2)))
+		if grain<0.11: c=Color("a18a70") if grain<0.05 else Color("ffe6b8")
+		c=c.lerp(grass,smoothstep(5,9,edge))
+	else:
+		var row:=y>>3
+		var col:=(x+row*8)>>4
+		var h:=sin((row%8)*14.7+(col%4)*91.3)
+		var a:=float((x+row*8)%16)-7.5
+		var b:=float(y%8)-3.5
+		var rim:=maxf(abs(a)-6.9,abs(b)-3.25)+maxf(0,abs(a)+abs(b)-8.0)*0.46+grain*0.65
+		c=Color("b49b7c").lerp(Color("f2dcb5"),0.48+h*0.25+grain*0.23)
+		if rim>0.8: c=grass.darkened(0.27) if grain<0.42 else Color("82664c")
+		elif rim>0: c=c.lightened(0.35) if b< -2 or a< -6 else c.darkened(0.23)
+		elif grain<0.05: c=c.darkened(0.14)
+		c=c.lerp(Color("cda26b"),smoothstep(5.4,8.2,edge))
+		if edge>6.3 and grain<0.33: c=grass
+	c.a=1.0-smoothstep(6,10.3,edge)
+	return c
+
 func ground(view:Rect2i)->void:
 	if w==null or junctions.is_empty(): return
 	var tone:=Color.WHITE.lerp(Color("c6daeb"),w.snow_cover)
@@ -261,7 +299,7 @@ func ground(view:Rect2i)->void:
 		var index:int=cell.y*w.W+cell.x
 		if w.revealed[index]==0 or w.solid[index]!=0 or w.bgrid[index]!=0: continue
 		var tile:=_trail_tile(junctions[cell],(cell.x+2*cell.y)%3)
-		w.draw_texture(tile,w.center_of(cell)-Vector2(24,24),tone)
+		w.draw_texture_rect(tile,Rect2(w.center_of(cell)-Vector2(24,24),Vector2(48,48)),false,tone)
 
 # Separate, cached sprite sheets with the same frame layout and equipment.
 func skin(v,hd:=false)->Texture2D:
@@ -301,85 +339,53 @@ func skin(v,hd:=false)->Texture2D:
 	return skins[key]
 
 func needs_ore()->bool:
-	return market!=null and w.get_stock("wood")>=4 and w.get_stock("gold")+w.get_stock("copper")+w.get_stock("emerald")<10
+	return w.get_stock("wood")>=4 and w.get_stock("gold")+w.get_stock("emerald")<maxi(10,w.villagers.size())
 
 func tick(dt:float)->void:
 	if w==null or w.villagers.is_empty(): return
 	weather_tick(w.real_dt(dt))
+	barter.tick(w.real_dt(dt))
 	if not w.raid_on: data.danger-=w.real_dt(dt)
 	interval-=dt
 	if interval>0: return
 	interval=6
 	routes()
-	market=w.nearest_building_of(w.center_of(w.spawn_cell),["market"])
 	if w.raid_on: return
 	if data.danger<=0: raid()
 	if w.villagers.any(func(v):return v.alive and v.prof=="builder"):
 		if w.stronghold==null and threat(w.center_of(w.spawn_cell))==null: mend()
-		if market==null and data.rebuild.is_empty() and w.get_stock("wood")>=44 and w.get_stock("stone")>=16 and not w.buildings.values().any(func(b):return b.type=="market"):
-			for i in 80:
-				var c:Vector2i=w.spawn_cell+Vector2i(w.rng.randi_range(-8,7),w.rng.randi_range(-8,7))
-				if c.distance_to(w.spawn_cell)>3 and not w.villagers.any(func(v): return Rect2i(c,Vector2i(2,2)).has_point(v.cell())) and w.place_building("market",c)!=null:
-					w.msg("Жители заложили рынок")
-					break
 	tools()
-	if market!=null: distribute()
+	distribute()
+
+func equip(v)->void:
+	for item in v.WANT_TOOLS.get(v.prof,[]):
+		if v.tools.has(item): continue
+		if w.take_stock(item,1):
+			v.tools[item]=true
+		elif w.craft_queue.is_empty() and w.has_station("workshop") and w.start_craft(item)=="":
+			w.msg("Заказ в мастерской · "+G.RES_NAME[item])
+			return
 
 func tools()->void:
 	for v in w.villagers:
-		for item in v.WANT_TOOLS.get(v.prof,[]):
-			if v.tools.has(item): continue
-			if w.take_stock(item,1):
-				v.tools[item]=true
-			elif w.craft_queue.is_empty() and w.has_station("workshop") and w.start_craft(item)=="":
-				w.msg("Заказ в мастерской · "+G.RES_NAME[item])
-				return
+		if v.alive: equip(v)
 
 func distribute()->void:
+	# Personal reserves come out of actual stocks. Leave emergency supplies public.
 	for v in w.villagers:
-		if currency(v)=="":
-			for coin in MONEY:
-				if w.take_stock(coin,1):
-					v.pocket[coin]=1
-					break
-	for item in GOODS:
-		if w.get_stock(item)<4 or w.villagers.any(func(v):return v.pocket.get(item,0)>1): continue
-		var seller=w.villagers[w.rng.randi()%w.villagers.size()]
-		if w.take_stock(item,2): seller.pocket[item]=int(seller.pocket.get(item,0))+2
-
-func currency(v)->String:
-	for coin in MONEY:
-		if v.pocket.get(coin,0)>0: return coin
-	return ""
-
-func seller_for(v,item):
-	for other in w.villagers:
-		if other!=v and other.alive and other.pocket.get(item,0)>1: return other
-	return null
-
-func shop(v)->bool:
-	if market==null or not w.buildings.has(market.id) or w.raid_on or w.time_s<v.trade_after or currency(v)=="": return false
-	v.trade_after=w.time_s+16
-	for item in GOODS:
-		if v.pocket.get(item,0)>0 or seller_for(v,item)==null: continue
-		if v._go(v._visit(market),"trade",{"bid":market.id,"item":item}):
-			v.act="На рынок · "+G.RES_NAME[item]
-			return true
-	return false
-
-func exchange(v)->void:
-	var b=w.get_building(v.gdata.bid)
-	if b==null or not v.cell() in w.access_cells(b): return
-	var item:String=v.gdata.item
-	var coin:=currency(v)
-	var other=seller_for(v,item)
-	if coin=="" or other==null: return
-	v.pocket[coin]-=1
-	other.pocket[coin]=int(other.pocket.get(coin,0))+1
-	other.pocket[item]-=1
-	v.pocket[item]=int(v.pocket.get(item,0))+1
-	data.trades+=1
-	w.add_chat(v.vname,"Покупка у %s · %s ×1 за %s ×1"%[other.vname,G.RES_NAME[item],G.RES_NAME[coin]])
+		if not v.alive or v.goal=="trade": continue
+		if v.pocket.get("emerald",0)<1 and v.pocket.get("gold",0)<3:
+			if w.take_stock("emerald",1): v.pocket.emerald=1
+			elif w.take_stock("gold",1): v.pocket.gold=int(v.pocket.get("gold",0))+1
+		if v.pocket.get("gold",0)>=3 and v.pocket.get("grain",0)<2 and w.get_stock("grain")>=10 and w.take_stock("grain",2):
+			v.pocket.grain=int(v.pocket.get("grain",0))+2
+	for item in ["medicine","bread","iron"]:
+		if w.get_stock(item)<(6 if item=="iron" else 4): continue
+		if w.villagers.any(func(v):return v.alive and v.pocket.get(item,0)>=2): continue
+		var owners=w.villagers.filter(func(v):return v.alive and v.goal!="trade" and not G.is_fighter(v.prof) and v.pocket.get(item,0)==0)
+		if owners.is_empty(): continue
+		var owner=owners[w.rng.randi()%owners.size()]
+		if w.take_stock(item,2): owner.pocket[item]=2
 
 func restock()->void:
 	if w==null: return
@@ -664,6 +670,7 @@ func weather_tick(dt:float)->void:
 
 func draw_events()->void:
 	if w==null: return
+	barter.draw()
 	for f in data.fires:
 		var p:Vector2=w.center_of(Vector2i(f.x,f.y))
 		var radius:=32+3*sin(w.anim_t*11)

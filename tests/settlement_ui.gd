@@ -80,7 +80,7 @@ static func run(root,gs)->void:
 	for kind in w.tiers.TYPES:
 		for level in range(1,4):
 			loaded=loaded and w.tiers.tex(kind,level)!=null
-	root.check("Рисованные здания всех уровней загружаются",loaded and w.tiers.cache.size()==31)
+	root.check("Рисованные здания всех уровней загружаются",loaded and w.tiers.cache.size()==30)
 
 static func hazards(root)->void:
 	for endless in [false,true]:

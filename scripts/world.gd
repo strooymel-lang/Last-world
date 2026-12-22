@@ -2159,6 +2159,16 @@ func nearest_villager(pos: Vector2, r: float) -> Variant:
 	return best
 
 
+func short_of_food() -> bool:
+	var nutrition:=0.0
+	for item in G.FOOD_VAL:
+		nutrition+=get_stock(item)*float(G.FOOD_VAL[item])
+	for v in villagers:
+		if not v.alive: continue
+		for item in ["bread","meat","grain"]:
+			nutrition+=(int(v.carry.get(item,0))+int(v.pocket.get(item,0)))*float(G.FOOD_VAL[item])
+	return nutrition<60.0*villagers.size()
+
 func find_prey(pos: Vector2) -> Variant:
 	var best = null
 	var bd := 35.0 * T
@@ -2254,7 +2264,8 @@ func _advance_arrows(dt: float, count := -1) -> void:
 
 
 func hit_animal(a, dmg: float, by) -> void:
-	if by!=null and by.prof=="hunter" and not a.livestock(): return
+	if by!=null and by.prof=="hunter" and (not a.livestock() or by.pos.distance_to(a.pos)>19 or not short_of_food()): return
+	if by!=null and by.prof=="archer" and a.livestock(): return
 	if a.kind=="bird" and (by==null or by.prof!="archer"): return
 	var was: bool = a.alive
 	a.flinch=0.17
@@ -2350,6 +2361,7 @@ func _auto_assign_jobs() -> void:
 		desired["gatherer"] = mini(6, int(desired["gatherer"]) + 1)
 	if has_barracks and population >= 4:
 		desired["spearman"] = maxi(1, population / 5)
+		desired["archer"] = maxi(1,population/6)
 	if stronghold!=null: desired=stronghold.roles()
 	var counts := {}
 	for role in desired:
@@ -3330,7 +3342,7 @@ func _draw_ultra_person(v: Villager, sc: Vector2i) -> void:
 	var left := v.dir==2
 	if sc.y==3:
 		action = 2 if v.state=="hunt" else 1
-	if v.state=="hunt" and v.prof in ["archer","hunter"] and v.atk_cd>0.7:
+	if v.state=="hunt" and v.prof=="archer" and v.atk_cd>0.7:
 		action = 2
 		phase = clampi(int((1.3-v.atk_cd)*8),0,3)
 	if v.state=="sleep":
@@ -3720,9 +3732,7 @@ func _draw_building(b: Dictionary) -> void:
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		if b.type=="market" and not G.painted(b.type):
-			province.sprite(14,Vector2(bx,by),Vector2(67,59),bflip)
-		elif G.painted(b.type) and cf_lit:
+		if G.painted(b.type) and cf_lit:
 			tiers.paint(self,b.type,blv,Vector2(bx,by),bflip,longitudinal)
 			if b.type=="house" and G.settings.motion>1 and camera.zoom.x>=0.85:
 				var dims:Vector2=tiers.size(b.type,blv,longitudinal)
@@ -3787,8 +3797,6 @@ func _draw_building(b: Dictionary) -> void:
 		var bc := Vector2(bx, by).round()
 		if G.painted(b.type):
 			tiers.paint(self,b.type,blv,bc,bflip,longitudinal,p,0.95)
-		elif b.type=="market":
-			province.sprite(14,bc,Vector2(67,59),bflip,Color(1,1,1,0.3+0.7*p))
 		elif G.ultra!=null and G.Ultra.ART.has(b.type):
 			var index:int=blv-1 if b.type=="house" else G.Ultra.ART[b.type]
 			G.ultra.sprite(self,index,bc,Vector2(b.sx*T,_art_height(b.type,blv,fh)),bflip,Color(1,1,1,0.95),p)
@@ -3867,8 +3875,6 @@ func _draw_overlay() -> void:
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
 		elif G.painted(t):
 			tiers.paint(self,t,level,bc,grot>=2,sy>sx,1.0,0.72)
-		elif t=="market":
-			province.sprite(14,bc,Vector2(67,59),grot>=2,Color(1,1,1,0.72))
 		elif G.ultra != null and G.Ultra.ART.has(t):
 			var idx: int = level-1 if t=="house" else G.Ultra.ART[t]
 			var height:=_art_height(t,level,tex.get_height() + (T if sy>sx else 0))
@@ -4049,6 +4055,10 @@ func load_dict(d: Dictionary) -> bool:
 				solid[i] = 1
 	buildings = {}
 	for bd in d.b:
+		if bd.type=="market":
+			stock.wood=get_stock("wood")+24
+			stock.stone=get_stock("stone")+8
+			continue
 		var b := {"wounds":float(bd.get("wounds",0)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
 			"tender": 0, "users": 0, "cd": 0.0, "rot": int(bd.get("rot", 0)), "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false, "fuel": float(bd.get("fuel", 100.0))}
@@ -4121,7 +4131,13 @@ func _combat_sprite(unit,human:bool)->void:
 		var phase:float=1.0-unit.swing/0.28
 		var dir:Vector2=unit.aim
 		var hand:=p+dir*5
-		if unit.prof=="archer" or unit.prof=="hunter":
+		if unit.prof=="hunter":
+			var hilt:=hand+dir*(sin(phase*PI)*4)
+			var side:=dir.orthogonal()
+			draw_line(hilt-dir*4,hilt,Color("764423"),2)
+			draw_line(hilt-side*2.8,hilt+side*2.8,Color("f4b750"),1.6)
+			draw_colored_polygon(PackedVector2Array([hilt-side*1.4,hilt+dir*8,hilt+side*1.4]),Color("e0f4ff"))
+		elif unit.prof=="archer":
 			draw_arc(hand,8,dir.angle()-1.2,dir.angle()+1.2,10,Color("d2a057"),1.5)
 			for side in [-1,1]: draw_line(hand+8*dir.rotated(1.2*side),hand-dir*(1-phase)*4,Color.WHITE)
 		elif unit.prof=="spearman" or unit.tools.has("spear"):

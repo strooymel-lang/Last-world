@@ -1247,8 +1247,10 @@ func _show_card() -> void:
 				title.text=world.stronghold.NAMES[a.enemy]
 				body.text="Осада · Здоровье %d / %d"%[ceili(a.hp),int(a.maxhp)]
 				return
-			if not a.kind in ["fish","dolphin","shark"]:
-				card_box.add_child(_btn("Отправить лучника" if a.kind=="bird" else ("Перехватить" if a.kind=="bandit" else "Отправить на охоту"), _order.bind("hunt")))
+			if a.livestock() and not world.short_of_food():
+				body.text+="\nЗапасов достаточно. Охота пока не нужна."
+			elif a.kind!="shark" and (a.livestock() or a.hostile() or a.kind in ["bird","bandit"]):
+				card_box.add_child(_btn("Отправить лучника" if a.kind=="bird" else ("Позвать охотника" if a.livestock() else "Позвать стражу"), _order.bind("hunt")))
 		"building":
 			var b: Dictionary = s.ref
 			var info: Dictionary = G.BUILD[b.type]
@@ -1257,7 +1259,7 @@ func _show_card() -> void:
 			var txt: String = str(info.desc)
 			var fort=world.stronghold
 			var is_gate:bool=fort!=null and b.id==int(fort.data.gate)
-			if b.type=="market": txt+="\nСделок · %d"%int(world.province.data.trades)
+
 			if b.get("wounds",0)>0 and b.type not in ["wall","tower"]:
 				txt+="\nПовреждения · %d"%ceili(b.wounds)
 			if is_gate: title.text="Главные ворота · Ур. %d"%card_level

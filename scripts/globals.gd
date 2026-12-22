@@ -38,11 +38,11 @@ const PROF_NAME := {
 	"explorer": "Исследователь", "gatherer": "Собиратель", "guard": "Стражник", "swordsman": "Мечник", "spearman": "Копейщик", "archer": "Лучник", "none": "Без работы",
 }
 const PROF_DESC := {
-	"builder": "Возводит здания", "hunter": "Стреляет из лука только по овцам и баранам", "farmer": "Сеет и собирает урожай",
+	"builder": "Возводит здания", "hunter": "Охотится с кинжалом на овец и баранов при нехватке еды", "farmer": "Сеет и собирает урожай",
 	"miner": "Рубит лес, добывает камень и руду", "fisher": "Ловит рыбу", "explorer": "Открывает новые земли, ищет руины и пещеры",
 	"gatherer": "Собирает ягоды и грибы", "guard": "Охраняет посёлок (нужна казарма)", "none": "Отдыхает",
 	"swordsman": "Ближний бой, большой урон (нужна казарма)", "spearman": "Бьёт с расстояния копья (нужна казарма)",
-	"archer": "Стреляет издалека, урон небольшой (нужна казарма)",
+	"archer": "Стража · обороняет посёлок из лука (нужна казарма)",
 }
 # Воины: dmg — урон за удар, cd — пауза между ударами (с), reach — дальность удара (px, клетка = 32), tint — оттенок спрайта стражника
 const WARRIOR := {
@@ -85,7 +85,7 @@ const OBJ := {
 const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "farm", "well", "workshop", "sawmill", "mine", "wall", "tower", "barracks"]
 const HALL_UP := {2: {"cost": {"wood": 80, "stone": 50, "plank": 20}, "pop": 6, "time": 45.0}, 3: {"cost": {"wood": 150, "stone": 100, "iron": 15, "plank": 40}, "pop": 10, "time": 70.0}}
 const BUILD := {
-	"market":{"name":"Рынок","desc":"Жители обменивают личные запасы на медь, золото и изумруды.","cost":{"wood":24,"stone":8},"time":25.0,"size":[2,2],"tex":"b_house","solid":true},
+
 	"townhall": {"name": "Ратуша", "desc": "Центр посёлка: уровни развития, новые здания. Одна на посёлок.", "cost": {"wood": 60, "stone": 40, "iron": 4}, "time": 70.0, "size": [3, 3], "tex": "b_townhall", "solid": true},
 	"campfire": {"name": "Костёр", "desc": "Тепло, свет, готовка. Хранит до 60 каждого ресурса.", "cost": {"wood": 5, "stone": 3}, "time": 3.0, "size": [1, 1], "tex": "b_campfire", "solid": false},
 	"house": {"name": "Дом", "desc": "Тёплый сон для 2 жителей.", "cost": {"wood": 20, "stone": 6}, "time": 18.0, "size": [2, 2], "tex": "b_house", "solid": true},
@@ -384,7 +384,7 @@ func valid_world(d) -> bool:
 		if beast.get("enemy","")!="":
 			if not d.get("endless",false) or beast.enemy not in ["bow","pike","rider","giant"]: return false
 	for b in d.b:
-		if not b is Dictionary or not BUILD.has(b.get("type","")): return false
+		if not b is Dictionary or (b.get("type","")!="market" and not BUILD.has(b.get("type",""))): return false
 		if b.get("x",-1)<0 or b.get("y",-1)<0 or b.x+b.get("sx",W+1)>W or b.y+b.get("sy",H+1)>H: return false
 	for o in d.objs:
 		if not o is Array or o.size()<6 or o[0]<0 or o[0]>=W or o[1]<0 or o[1]>=H: return false
