@@ -76,12 +76,11 @@ static func run(root,gs)->void:
 	gs._close_panel()
 	w.frozen=frozen
 	gs.root.size=old_size
-	var loaded:=w.tiers.sheet!=null
+	var loaded:=true
 	for kind in w.tiers.TYPES:
 		for level in range(1,4):
-			var tile:AtlasTexture=w.tiers.tile(kind,level)
-			loaded=loaded and Rect2(Vector2.ZERO,tile.atlas.get_size()).encloses(tile.region)
-	root.check("18 фасадов внутри атласа",loaded and w.tiers.cache.size()==18)
+			loaded=loaded and w.tiers.tex(kind,level)!=null
+	root.check("Рисованные здания всех уровней загружаются",loaded and w.tiers.cache.size()==31)
 
 static func hazards(root)->void:
 	for endless in [false,true]:

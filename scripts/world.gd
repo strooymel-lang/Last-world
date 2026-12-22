@@ -3600,15 +3600,14 @@ func _draw_farm(b: Dictionary) -> void:
 	_farm_tex(x, y, int(b.sx), int(b.sy), frot, Color(1, 1, 1, 0.4 + 0.6 * p))
 	if b.done and int(b.stage) > 0:
 		var cr: Texture2D = G.tex("c_crop")
-		var st := int(b.stage)
-		if st == 1 and float(b.grow) > 30.0:
-			st = 1
+		# зелёные всходы -> крупная зелень -> спелая жёлтая
+		var frame := 2 if int(b.stage) >= 2 else (1 if float(b.grow) >= 30.0 else 0)
 		for k in 8:
 			var local := Vector2(18 + (k % 4)*20, 18 + (k / 4)*27) - Vector2(48,32)
 			var crop := Vector2(x + int(b.sx)*T/2, y + int(b.sy)*T/2) + local.rotated(frot*PI/2).round() - Vector2(8,8)
 			var cx := crop.x
 			var cy := crop.y
-			draw_texture_rect_region(cr, Rect2(cx, cy, 16, 16), Rect2(st * 16 if st < 3 else 32, 0, 16, 16))
+			draw_texture_rect_region(cr, Rect2(cx - 3, cy - 7, 22, 22), Rect2(frame * 96, 0, 96, 96))
 	if not b.done:
 		_seconds_text(Vector2(x + 8, y - 10), site_eta(b))
 		draw_rect(Rect2(x + 4, y - 6, int(b.sx) * T - 8, 4), Color(0, 0, 0, 0.7))
@@ -3669,12 +3668,17 @@ func _draw_building(b: Dictionary) -> void:
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		if b.type not in ["campfire","wall","farm"]:
-			province.foundation(Vector2(bx,by),int(b.sx)*T)
 		if b.type=="market":
 			province.sprite(14,Vector2(bx,by),Vector2(67,59),bflip)
-		elif G.ultra!=null and b.type in tiers.TYPES:
+		elif b.type in tiers.TYPES and cf_lit:
 			tiers.paint(self,b.type,blv,Vector2(bx,by),bflip,longitudinal)
+			if b.type=="house" and G.settings.motion>1 and camera.zoom.x>=0.85:
+				var dims:Vector2=tiers.size(b.type,blv,longitudinal)
+				var spot:Vector2=tiers.CHIMNEY[blv-1]
+				var chimney:=Vector2(bx+(spot.x-0.5)*dims.x*(-1 if bflip else 1),by-dims.y*(1-spot.y))
+				for j in 4:
+					var u:=fmod(anim_t*0.33+j*0.25+b.id*0.37,1.0)
+					draw_circle(chimney+Vector2(sin(u*5+anim_t)*2+u*7,-u*23),1.5+u*4,Color(0.88,0.86,0.84,0.27*(1-u)))
 			if night_f>0.05 and b.type=="house":
 				draw_texture_rect(G.tex("glow"),Rect2(bx-19,by-37,38,38),false,Color(1,0.63,0.16,0.55*night_f))
 		elif G.ultra != null and G.Ultra.ART.has(b.type) and cf_lit:
@@ -3733,7 +3737,7 @@ func _draw_building(b: Dictionary) -> void:
 		var shown := maxf(2.0, fh * p)
 		var src := Rect2(0, fh - shown, fw, shown)
 		var bc := Vector2(bx, by).round()
-		if G.ultra!=null and b.type in tiers.TYPES:
+		if b.type in tiers.TYPES:
 			tiers.paint(self,b.type,blv,bc,bflip,longitudinal,p,0.95)
 		elif longitudinal:
 			_long_building(tex_name,b.type,blv,tex,bc,bflip,p,Color(1,1,1,0.95))
@@ -3808,7 +3812,7 @@ func _draw_overlay() -> void:
 		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
 		if t == "farm":
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
-		elif G.ultra!=null and t in tiers.TYPES:
+		elif t in tiers.TYPES:
 			tiers.paint(self,t,level,bc,grot>=2,sy>sx,1.0,0.72)
 		elif t=="market":
 			province.sprite(14,bc,Vector2(67,59),grot>=2,Color(1,1,1,0.72))
@@ -3901,8 +3905,8 @@ func pick(wp: Vector2) -> Dictionary:
 				if hit.type in UPG_TEX and int(hit.lvl) > 1:
 					key += "_%d" % mini(3,int(hit.lvl))
 				var height := G.tex(key).get_height() + (T if hit.sy > hit.sx else 0)
-				if G.ultra!=null and hit.type in tiers.TYPES:
-					height=87 if hit.sy>hit.sx else tiers.HEIGHT[tiers.TYPES.find(hit.type)]
+				if hit.type in tiers.TYPES:
+					height=tiers.size(hit.type,int(hit.lvl),hit.sy>hit.sx).y
 				if wp.y < (hit.y + hit.sy)*T - height - 2:
 					continue
 			return {"kind": "building", "ref": hit}

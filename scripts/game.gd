@@ -806,7 +806,7 @@ func _show_build() -> void:
 		at.atlas = tx0
 		var fw0: int = 32 if k == "campfire" else tx0.get_width()
 		at.region = Rect2(0, 0, fw0, tx0.get_height())
-		th.texture = world.tiers.tile(k,1) if G.ultra!=null and k in world.tiers.TYPES else at
+		th.texture = world.tiers.tex(k,1) if k in world.tiers.TYPES else at
 		th.custom_minimum_size = Vector2(64, 64)
 		th.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		th.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -1532,9 +1532,9 @@ func _draw_weather() -> void:
 		for i in rain_count:
 			var p: Vector2 = particles[i]
 			var center:=p*s
-			var arm:=Vector2.from_angle(i+world.anim_t*0.56)*(2.8+i%4)
+			var arm:=Vector2.from_angle(i+world.anim_t*0.56)*(1.8+i%3)
 			for k in 3:
-				fx_ctl.draw_line(center-arm,center+arm,Color(0.92,0.97,1,0.86),1.25,true)
+				fx_ctl.draw_line(center-arm,center+arm,Color(0.92,0.97,1,0.4),1.0,true)
 				arm=arm.rotated(PI/3)
 	if flash > 0.0:
 		fx_ctl.draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 1, flash * 0.5))

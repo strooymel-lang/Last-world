@@ -5,7 +5,11 @@ const SIDE=54
 const DIRS=[Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]
 var keys:Array[Button]=[]
 var game
-const POSITIONS=[Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN,Vector2(1,-1),Vector2(-1,-1),Vector2(-1,1),Vector2(1,1)]
+# Кнопки стоят на месте и не прыгают при повороте: крестовина слева, действия справа.
+# Значения - в шагах сетки кнопок от левого и правого нижних углов.
+const CROSS=[Vector2(0,1),Vector2(2,1),Vector2(1,2),Vector2(1,0)]
+const ACTIONS=[Vector2(1,1),Vector2(0,1),Vector2(1,0),Vector2(0,0)]
+const STEP=SIDE+8
 
 func setup(owner_game)->void:
 	game=owner_game
@@ -76,14 +80,10 @@ func sync()->void:
 	visible=not g.is_empty() and not game.holder.visible
 	if not visible: return
 	var footprint:Vector2i=game.world.rot_size(g.type,g.rot)
-	var center:Vector2=game.get_viewport().get_canvas_transform()*((Vector2(g.cell)+Vector2(footprint)*0.5)*32)
-	var radius:Vector2=Vector2(footprint)*16*game.cam.zoom+Vector2(36,36)
-	var limits:=Vector2(size.x/2-36,(size.y-150)*0.5-31)
-	radius=radius.clamp(Vector2(68,66),Vector2(maxf(limits.x,68),maxf(limits.y,66)))
-	var pad:=radius+Vector2(31,31)
-	center=center.clamp(pad+Vector2(0,74),size-pad-Vector2(0,76))
-	for i in keys.size():
-		keys[i].position=(center+POSITIONS[i]*radius-keys[i].size*0.5).round()
+	var base:=size.y-86-SIDE
+	for i in 4:
+		keys[i].position=Vector2(16+CROSS[i].x*STEP,base-CROSS[i].y*STEP).round()
+		keys[i+4].position=Vector2(size.x-16-SIDE-ACTIONS[i].x*STEP,base-ACTIONS[i].y*STEP).round()
 	keys[4].visible=g.type!="wall"
 	keys[5].visible=footprint.x!=footprint.y
 	var permitted:bool=game.world.placement_ok()

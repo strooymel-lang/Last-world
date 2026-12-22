@@ -571,7 +571,7 @@ def make_buildings():
                     img.putpixel((x - 1, 14 - hgt), C('#e8c860'))
                     img.putpixel((x + 1, 14 - hgt + 1), C('#e8c860'))
         frames.append(img)
-    save(strip(frames), "c_crop")
+    pass  # c_crop теперь делает tools/make_town.py
     # колодец
     rng = random.Random(870)
     img = new(32, 40)

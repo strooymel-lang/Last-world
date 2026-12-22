@@ -11,6 +11,8 @@ var roads:Array=[]
 var route_key:=""
 var interval:=0.0
 var skins:Dictionary={}
+var eagle:Texture2D=load("res://assets/eagle.png")
+var shark:Texture2D=load("res://assets/shark.png")
 var market=null
 var lightning:=0.0
 var impact:=Vector2.ZERO
@@ -416,8 +418,30 @@ func draw_creature(a)->void:
 			w.draw_circle(spark+Vector2(1,-3),2,Color("ffed90"))
 			w.draw_arc(end,42,0,TAU,18,Color.ORANGE,1.4)
 	elif a.kind=="bird":
-		w._shadow(p+Vector2(4,10),7)
-		sprite(idx,p+Vector2(0,-3+phase*2),Vector2(width,22+phase*6),a.face>0)
+		# взмахи сменяются планированием, тень живёт своей высотой
+		var t:float=w.anim_t+a.home.x*0.01
+		var glide:=fmod(t,5.0)>3.4
+		var frame:=1 if glide else int(t*11)%8
+		var lift:=sin(t*2.2)*4.0
+		w._shadow(p+Vector2(4,12),9.0-lift*0.5)
+		var rect:=Rect2(p+Vector2(-24,-36+lift),Vector2(48,40))
+		if a.face<0: rect.size.x*=-1
+		w.draw_texture_rect_region(eagle,rect,Rect2(frame*48,0,48,40))
+	elif a.kind=="shark":
+		var t:float=w.anim_t+a.home.y*0.01
+		var frame:=int(t*9)%8
+		if a.attack_pose>0: frame=9 if a.attack_pose<0.09 else 8
+		var at:=p+Vector2(a.face*a.attack_pose*20,sin(t*2.6)*1.6)
+		for i in 3:
+			var u:=fmod(t*0.8+i/3.0,1.0)
+			w.draw_arc(at+Vector2(-a.face*(24+u*22),2),3+u*8,-1.2 if a.face<0 else PI-1.2,1.2 if a.face<0 else PI+1.2,8,Color(0.85,0.95,1,0.6*(1-u)),1.3)
+			w.draw_circle(at+Vector2(a.face*(30+sin(t*3+i)*3),-4-u*14),1.0+i*0.4,Color(0.85,0.95,1,0.55*(1-u)))
+		var side:=-1.0 if a.face<0 else 1.0
+		# верх над водой, брюхо просвечивает сквозь воду
+		for part in [[0,23,1.0],[23,13,0.45]]:
+			var rect:=Rect2(at+Vector2(-32,-24+part[0]),Vector2(64*side,part[1]))
+			w.draw_texture_rect_region(shark,rect,Rect2(frame*64,part[0],64,part[1]),Color(1,1,1,part[2]))
+		w.draw_line(at+Vector2(-22,-1),at+Vector2(24,-1),Color(0.85,0.95,1,0.45),1.2)
 	else:
 		var lift:=5*maxf(0,sin(a.frame*0.34)) if a.kind=="dolphin" else 0.0
 		sprite(idx,p+Vector2(a.face*a.attack_pose*20,6+phase*1.6-lift),Vector2(width,width*0.74),a.face>0,Color(0.78,0.93,1,0.79+lift*0.04))
