@@ -120,3 +120,8 @@ static func run(root) -> void:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(G.slot_path(free)))
 			G.world_title=prior
 	archive.free()
+	var intro=load("res://scenes/intro.tscn").instantiate()
+	root.add_child(intro)
+	root.check("Подпись автора при запуске",intro.get_node("Author").get_parsed_text()=="ARKADA_Play")
+	root.check("Старт без старой заставки",not ProjectSettings.get_setting("application/boot_splash/show_image") and intro.MENU.resource_path=="res://scenes/menu.tscn")
+	intro.free()

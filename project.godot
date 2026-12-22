@@ -6,7 +6,9 @@ config_version=5
 [application]
 
 config/name="Последний мир"
-run/main_scene="res://scenes/menu.tscn"
+run/main_scene="res://scenes/intro.tscn"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.024, 0.028, 0.039, 1)
 config/features=PackedStringArray("4.3", "GL Compatibility")
 config/quit_on_go_back=false
 config/icon="res://icon.png"
