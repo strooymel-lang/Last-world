@@ -750,6 +750,15 @@ func _ready() -> void:
 	add_child(gs)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	var fire = gs.world.nearest_building_of(gs.world.center_of(gs.world.spawn_cell), ["campfire"])
+	gs.world.selected = {"kind": "building", "ref": fire}
+	gs._show_card()
+	check("уровень в заголовке карточки", gs.card_box.get_child(0).get_child(0).text == "Костёр · Ур. 1" and not gs.card_box.get_child(1).text.contains("Уровень:"))
+	gs.world.finish_upgrade(fire)
+	gs._process(0.0)
+	check("открытая карточка обновляет уровень", gs.card_box.get_child(0).get_child(0).text == "Костёр · Ур. 2")
+	gs.world.selected = {}
+	gs._show_card()
 	for i in 40:
 		gs.world.add_chat("Тест", "строка %d для прокрутки панели, достаточно длинная, чтобы занять место на экране" % i)
 	gs._show_chat()

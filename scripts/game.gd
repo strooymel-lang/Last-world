@@ -30,6 +30,7 @@ var p_off: Array = []
 var chat_ver_shown := -1
 var chat_rich: RichTextLabel
 var toast_box: VBoxContainer
+var card_level := 0
 var card: PanelContainer
 var card_box: VBoxContainer
 var bottom_bar: PanelContainer
@@ -1126,7 +1127,8 @@ func _show_card() -> void:
 		"building":
 			var b: Dictionary = s.ref
 			var info: Dictionary = G.BUILD[b.type]
-			title.text = str(info.name) + (" · Ур. %d" % int(b.lvl) if b.done else "")
+			card_level = int(b.lvl) if b.done else 0
+			title.text = str(info.name) + (" · Ур. %d" % card_level if b.done else "")
 			var txt: String = str(info.desc)
 			if not b.done:
 				txt += "\nСтроится: %d%% (нужен строитель)" % int(float(b.prog) * 100.0)
@@ -1144,7 +1146,6 @@ func _show_card() -> void:
 					int(world.tower_damage(tl)), 1.0 / 1.5]
 			if b.type == "townhall" and b.done:
 				txt += "\nНе атакует. Даёт уровни развития и открывает новые здания."
-				txt += "\nУровень: %d" % int(b.lvl)
 				var nl: int = int(b.lvl) + 1
 				if float(b.upg) > 0.0:
 					txt += "\nУлучшение: ещё %d с (нужен строитель)" % int(ceil(float(b.upg)))
@@ -1156,9 +1157,8 @@ func _show_card() -> void:
 						_toast(r if r != "" else "Улучшение началось")
 						_show_card()))
 			if b.done and World.UPGRADABLE.has(b.type):
-				txt += "\nУровень: %d" % int(b.lvl)
 				if float(b.upg) > 0.0:
-					txt += " · улучшается: ещё %d с" % int(ceil(float(b.upg)))
+					txt += "\nУлучшение: ещё %d с" % int(ceil(float(b.upg)))
 				elif int(b.lvl) < world.max_bld_level():
 					txt += "\nУлучшение: %s (строитель сделает сам)" % _cost_text(world.upgrade_cost(b))
 					card_box.add_child(_btn("Улучшить в первую очередь", func():
@@ -1166,7 +1166,7 @@ func _show_card() -> void:
 						_toast("Строитель займётся улучшением"), 0))
 				else:
 					if int(b.lvl) >= 3:
-						txt += " (максимум)"
+						txt += "\nДостигнут максимальный уровень"
 					else:
 						txt += "\nДля уровня %d нужна Ратуша ур. %d" % [int(b.lvl) + 1, int(b.lvl) + 1]
 			body.text = txt
@@ -1260,7 +1260,9 @@ func _process(delta: float) -> void:
 		save_game(true)
 	if world.selected.has("kind") and card.visible:
 		var sk: String = world.selected.kind
-		if sk == "animal" and not world.selected.ref.alive:
+		if sk == "building" and world.selected.ref.done and int(world.selected.ref.lvl) != card_level:
+			_show_card()
+		elif sk == "animal" and not world.selected.ref.alive:
 			world.selected = {}
 			card.visible = false
 		elif sk == "villager" and not world.selected.ref.alive:

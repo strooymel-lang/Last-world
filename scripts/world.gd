@@ -2709,12 +2709,6 @@ func _draw() -> void:
 					n += 1
 				if n > 0:
 					draw_rect(Rect2(x * T, y * T, T, T), Color(0.015, 0.02, 0.03, 0.2 * n))
-	for b in buildings.values():
-		if b.done and b.x >= x0 - 3 and b.x <= x1 and b.y >= y0 - 3 and b.y <= y1:
-			var mark := Vector2(b.x * T + 9, (b.y + b.sy) * T - 10)
-			draw_circle(mark, 8.5, Color("201a18"))
-			draw_arc(mark, 8.0, 0, TAU, 16, Color("edbf70"), 1.0)
-			draw_string(font, mark + Vector2(-8, 4), str(int(b.lvl)), HORIZONTAL_ALIGNMENT_CENTER, 16, 12, Color("fff1c5"))
 	_draw_fireworks()
 	_draw_overlay()
 
