@@ -311,6 +311,23 @@ func check_frontier() -> void:
 		check("два строителя улучшают на ×%d" % rate,absf(b.upg-18)<0.001 and w.site_eta(b)==9,str(b.upg))
 	v.interrupt()
 	v.prof = "spearman"
+	for level in [1,2]:
+		b.lvl = level
+		v._do_job()
+		check("казарма %d — копейщик остаётся пешим" % level,not w.cavalry_unlocked() and v.goal!="tame" and not v.mounted)
+		v.interrupt()
+	w.finish_upgrade(b)
+	check("конница открывается после завершения улучшения",w.cavalry_unlocked() and b.lvl==3)
+	var initial_pos := v.pos
+	v._do_job()
+	v.pos = w.horse_pos
+	v._arrive()
+	b.done = false
+	v._finish_work()
+	check("без готовой казармы приручение отменяется",not v.mounted and w.horse_pos!=Vector2.ZERO)
+	b.done = true
+	v.pos = initial_pos
+	v.interrupt()
 	var started := v._do_job() and v.goal=="tame"
 	check("копейщик идёт к коню",started)
 	if started:
@@ -319,6 +336,7 @@ func check_frontier() -> void:
 			if v.mounted:
 				break
 		check("приручение после настоящего пути",v.mounted and w.horse_pos==Vector2.ZERO)
+		b.lvl = 1
 		var restored := Villager.from_dict(JSON.parse_string(JSON.stringify(v.to_dict())),w)
 		check("конь и профессия сохраняются",restored.mounted and restored.job_locked)
 	var foot := v2.gait

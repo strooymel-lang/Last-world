@@ -204,6 +204,8 @@ func _strain(dt: float) -> void:
 func tick(dt: float) -> void:
 	if not alive:
 		return
+	if goal == "tame" and not _can_tame():
+		_idle(0.2)
 	job_wait = maxf(0.0, job_wait - w.real_dt(dt))
 	travelling = false
 	say_t = maxf(0.0, say_t - (w.real_dt(dt) if state == "talk" else dt))
@@ -641,6 +643,10 @@ func _do_order() -> bool:
 	return false
 
 
+func _can_tame() -> bool:
+	return prof == "spearman" and not mounted and w.horse_pos != Vector2.ZERO and w.cavalry_unlocked()
+
+
 func _do_job() -> bool:
 	match prof:
 		"builder":
@@ -670,7 +676,7 @@ func _do_job() -> bool:
 		"explorer":
 			return _job_explore()
 		"guard", "swordsman", "spearman", "archer":
-			if prof == "spearman" and not mounted and w.horse_pos != Vector2.ZERO and w.has_station("barracks"):
+			if _can_tame():
 				var route = w.path_any(pos, [w.cell_of(w.horse_pos)])
 				if route != null:
 					act = "Идёт к белому коню"
@@ -787,7 +793,7 @@ func _job_explore() -> bool:
 func _arrive() -> void:
 	match goal:
 		"tame":
-			if w.horse_pos != Vector2.ZERO and pos.distance_to(w.horse_pos) < 24:
+			if _can_tame() and pos.distance_to(w.horse_pos) < 24:
 				_begin_work("tame", 4.0, "Приручает коня")
 			else:
 				_idle(0.3)
@@ -947,7 +953,7 @@ func _gather_is_wood() -> bool:
 func _finish_work() -> void:
 	match work_kind:
 		"tame":
-			if prof == "spearman" and w.horse_pos != Vector2.ZERO and pos.distance_to(w.horse_pos) < 24 and w.has_station("barracks"):
+			if _can_tame() and pos.distance_to(w.horse_pos) < 24:
 				mounted = true
 				w.horse_pos = Vector2.ZERO
 				w.msg("Новый конный рыцарь — " + vname + "!")

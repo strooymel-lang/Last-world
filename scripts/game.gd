@@ -1005,7 +1005,7 @@ func _show_villager(v: Villager) -> void:
 	var pl := Label.new()
 	if world.has_station("barracks") and not v.mounted:
 		var mount_tip := Label.new()
-		mount_tip.text = "Копейщик сам найдёт свободного белого коня и приручит его."
+		mount_tip.text = "Копейщик сам найдёт свободного белого коня и приручит его." if world.cavalry_unlocked() else "Для конницы улучшите казарму до 3-го уровня."
 		mount_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(mount_tip)
 	pl.text = "Профессия закреплена" if v.job_locked else "Профессия · автоназначение"

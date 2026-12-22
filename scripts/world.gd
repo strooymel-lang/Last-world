@@ -119,7 +119,7 @@ func _pasture() -> void:
 	for v in villagers:
 		if v.mounted:
 			riders += 1
-	if riders >= 1 and (not has_station("barracks") or riders >= maxi(1, villagers.size() / 5)):
+	if riders >= 1 and (not cavalry_unlocked() or riders >= maxi(1, villagers.size() / 5)):
 		return
 	var origin := center_of(spawn_cell)
 	for c in land_cells_near(origin + Vector2(128, 96), 6, 64):
@@ -1564,6 +1564,8 @@ func finish_upgrade(b: Dictionary) -> void:
 	b.lvl = int(b.lvl) + 1
 	_celebrate(b)
 	msg("Улучшено: %s (уровень %d)" % [str(G.BUILD[b.type].name), int(b.lvl)])
+	if b.type == "barracks" and int(b.lvl) == 3:
+		msg("Открыта конница! Копейщики теперь могут приручать белых коней.")
 	sfx_at(center_of(Vector2i(b.x, b.y)), "build")
 	assign_homes()
 
@@ -2109,9 +2111,13 @@ func hit_animal(a, dmg: float, by) -> void:
 
 
 # =================================================================== крафт
-func has_station(st: String) -> bool:
+func cavalry_unlocked() -> bool:
+	return has_station("barracks", 3)
+
+
+func has_station(st: String, min_level: int = 1) -> bool:
 	for b in buildings.values():
-		if b.done and b.type == st:
+		if b.done and b.type == st and int(b.get("lvl", 1)) >= min_level:
 			return true
 	return false
 
