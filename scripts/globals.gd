@@ -52,6 +52,25 @@ const WARRIOR := {
 }
 
 
+# Бонус от лучшей казармы. Базовые параметры уровня 1 сохраняются.
+func military_hp_bonus(rank: int) -> float:
+	return float(clampi(rank, 1, 3) - 1) * 15.0
+
+
+func military_damage_multiplier(rank: int) -> float:
+	return 1.0 + float(clampi(rank, 1, 3) - 1) * 0.2
+
+
+func military_armor_reduction(rank: int) -> float:
+	return 0.25 + float(clampi(rank, 1, 3) - 1) * 0.05
+
+
+func military_bonus_text(rank: int) -> String:
+	return "Урон +%d%% · Макс. здоровье +%d · Защита брони %d%%" % [
+		roundi((military_damage_multiplier(rank) - 1.0) * 100.0),
+		roundi(military_hp_bonus(rank)), roundi(military_armor_reduction(rank) * 100.0)]
+
+
 func is_warrior(p: String) -> bool:
 	return WARRIOR.has(p)
 
@@ -95,7 +114,7 @@ const BUILD := {
 	"workshop": {"name": "Мастерская", "desc": "Инструменты: топор, кирка, копьё.", "cost": {"wood": 25, "stone": 15, "iron": 3}, "time": 40.0, "size": [3, 2], "tex": "b_workshop", "solid": true},
 	"sawmill": {"name": "Лесопилка", "desc": "Распиливает брёвна на доски.", "cost": {"wood": 30, "stone": 6, "iron": 2}, "time": 35.0, "size": [3, 2], "tex": "b_sawmill", "solid": true},
 	"mine": {"name": "Шахта", "desc": "Камень, железо, уголь без истощения. Только на горной породе.", "cost": {"wood": 30, "stone": 10, "iron": 4}, "time": 45.0, "size": [2, 2], "tex": "b_mine", "solid": true},
-	"barracks": {"name": "Казарма", "desc": "Открывает стражников, мечников, копейщиков и лучников. На 3-м уровне копейщики смогут приручать коней.", "cost": {"wood": 40, "stone": 30, "iron": 6}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "solid": true},
+	"barracks": {"name": "Казарма", "desc": "Открывает стражников, мечников, копейщиков и лучников. Улучшения повышают силу и защиту воинов. На 3-м уровне копейщики смогут приручать коней.", "cost": {"wood": 40, "stone": 30, "iron": 6}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "solid": true},
 	"gate": {"name":"Ворота","desc":"Соединяются с забором. Закрываются при тревоге.","cost":{"wood":10,"stone":4},"time":8.0,"size":[1,1],"tex":"b_gate","solid":false},
 	"wall": {"name": "Забор", "desc": "Частокол. Преграда для зверей.", "cost": {"wood": 4, "stone": 2}, "time": 4.0, "size": [1, 1], "tex": "b_wall", "solid": true},
 	"tower": {"name": "Смотровая башня", "desc": "Открывает обзор, стреляет по хищникам.", "cost": {"wood": 25, "stone": 15, "iron": 2}, "time": 40.0, "size": [1, 1], "tex": "b_tower", "solid": true},

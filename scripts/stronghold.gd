@@ -238,7 +238,7 @@ func waves(dt:float) -> void:
 				v.atk_cd=1
 				v.swing=0.28
 				v.aim=v.pos.direction_to(foe.pos)
-				w.hit_animal(foe,33 if v.spartan else G.WARRIOR[v.prof].dmg,v)
+				w.hit_animal(foe,v.fighter_damage(33.0 if v.spartan else G.WARRIOR[v.prof].dmg),v)
 	if not w.raid_on:
 		w.raid_cd-=dt
 		if w.raid_cd<=0 and not w.villagers.is_empty(): launch()
@@ -437,7 +437,7 @@ func recruit()->bool:
 	v.spartan=true
 	v.job_locked=true
 	v.vname="Спартанец"
-	v.hp=250
+	v.hp=v.hp_limit()
 	w.assign_homes()
 	w.msg("Из казармы вышел Спартанец!")
 	return true

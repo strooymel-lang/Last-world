@@ -46,6 +46,8 @@ var solid := PackedByteArray()
 var objs: Array = []
 var bgrid := PackedInt32Array()
 var buildings := {}
+# Индекс казарм: не нужно обходить все стены и дома при расчёте характеристик каждого воина.
+var barracks_ids: Array[int] = []
 var next_bid := 1
 var next_vid := 1
 var villagers: Array = []
@@ -1292,6 +1294,7 @@ func add_villager(c: Vector2i, prof: String) -> Villager:
 	v.age = rng.randi_range(17, 52)
 	v.hair = rng.randi() % 3
 	v.prof = prof
+	v.hp = v.hp_limit()
 	v.pos = center_of(c) + Vector2(rng.randf_range(-6, 6), rng.randf_range(-4, 4))
 	for p in G.PROF_ORDER:
 		if p != "none":
@@ -1776,8 +1779,10 @@ func finish_upgrade(b: Dictionary) -> void:
 	b.lvl = int(b.lvl) + 1
 	_celebrate(b)
 	msg("Улучшено: %s (уровень %d)" % [str(G.BUILD[b.type].name), int(b.lvl)])
-	if b.type == "barracks" and int(b.lvl) == 3:
-		msg("Открыта конница! Копейщики теперь могут приручать белых коней.")
+	if b.type == "barracks":
+		msg("Казарма ур. %d: %s" % [int(b.lvl), G.military_bonus_text(int(b.lvl))])
+		if int(b.lvl) == 3:
+			msg("Открыта конница! Копейщики теперь могут приручать белых коней.")
 	sfx_at(center_of(Vector2i(b.x, b.y)), "build")
 	assign_homes()
 
@@ -1800,6 +1805,8 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) ->
 		"prog": 0.0, "done": false, "time": 4.0*float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0, "upg": 0.0, "upg_t": 1.0, "upg_stamp": 0.0, "pri": false}
 	next_bid += 1
 	buildings[b.id] = b
+	if t == "barracks":
+		barracks_ids.append(int(b.id))
 	for fc in footprint_cells(b):
 		_clear_footprint(fc)
 		bgrid[fc.y * W + fc.x] = b.id
@@ -1912,7 +1919,11 @@ func demolish(b: Dictionary,destroyed:=false) -> void:
 		lights[b.id].queue_free()
 		lights.erase(b.id)
 	buildings.erase(b.id)
+	if b.type == "barracks":
+		barracks_ids.erase(int(b.id))
 	for v in villagers:
+		if b.type == "barracks" and G.is_fighter(v.prof):
+			v.hp = minf(v.hp, v.hp_limit())
 		if v.post==b.id: v.post=0
 		if v.home == b.id:
 			v.home = 0
@@ -2299,7 +2310,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 		# динамит, дубинки гномов и стрелы эльфов разбивают броню втрое быстрее зубов
 		var wear := 3.0 if src in HEAVY_SOURCES else 1.0
 		v.armor = maxf(0.0, v.armor - dmg * wear)
-		dmg *= 0.75
+		dmg *= 1.0 - G.military_armor_reduction(military_rank())
 	v.flinch=0.17
 	v.recoil=-1.0 if att!=null and att.pos.x>v.pos.x else 1.0
 	v.hp -= dmg
@@ -2419,8 +2430,19 @@ func hit_animal(a, dmg: float, by) -> void:
 
 
 # =================================================================== крафт
+# Глобальный уровень подготовки определяется лучшей ДОСТРОЕННОЙ казармой.
+# Несколько казарм не складывают бонусы; без казармы остаются базовые параметры.
+func military_rank() -> int:
+	var rank := 1
+	for bid in barracks_ids:
+		var b = buildings.get(bid)
+		if b != null and b.done:
+			rank = maxi(rank, clampi(int(b.lvl), 1, 3))
+	return rank
+
+
 func cavalry_unlocked() -> bool:
-	return has_station("barracks", 3)
+	return military_rank() == 3
 
 
 func has_station(st: String, min_level: int = 1) -> bool:
@@ -4406,6 +4428,7 @@ func load_dict(d: Dictionary) -> bool:
 			if bool(G.OBJ[t].solid):
 				solid[i] = 1
 	buildings = {}
+	barracks_ids.clear()
 	for bd in d.b:
 		if bd.type=="market":
 			stock.wood=get_stock("wood")+24
@@ -4420,6 +4443,8 @@ func load_dict(d: Dictionary) -> bool:
 			b.upg_t = float(G.HALL_UP[int(b.lvl) + 1].time)
 			b.up = 0.0
 		buildings[b.id] = b
+		if b.type == "barracks":
+			barracks_ids.append(int(b.id))
 		for fc in footprint_cells(b):
 			bgrid[fc.y * W + fc.x] = b.id
 			if bool(G.BUILD[b.type].solid):

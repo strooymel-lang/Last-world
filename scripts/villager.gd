@@ -23,8 +23,16 @@ var arrows := ARROW_MAX
 var joy_t := 0.0
 var hp := 170.0
 var spartan:=false
+func military_rank() -> int:
+	return w.military_rank() if w != null and G.is_fighter(prof) else 1
+
+
+func fighter_damage(base: float) -> float:
+	return base * G.military_damage_multiplier(military_rank())
+
+
 func hp_limit()->float:
-	return (250.0 if spartan else (WARRIOR_HP if G.is_fighter(prof) else MAXHP)) + (10*int(w.stronghold.data.get("health",0)) if w!=null and w.stronghold!=null else 0)
+	return (250.0 if spartan else (WARRIOR_HP if G.is_fighter(prof) else MAXHP)) + G.military_hp_bonus(military_rank()) + (10*int(w.stronghold.data.get("health",0)) if w!=null and w.stronghold!=null else 0)
 
 var hunger := 90.0
 var thirst := 90.0
@@ -1496,11 +1504,11 @@ func _hunt(dt: float) -> void:
 				atk_cd=0.85
 				dmg=12.0+sk(prof)*0.25
 			if prof=="archer" and arrows>0:
-				w.fire_arrow(self, a, dmg)
+				w.fire_arrow(self, a, fighter_damage(dmg))
 			elif prof=="archer":
-				w.hit_animal(a, 4.0, self)
+				w.hit_animal(a, fighter_damage(4.0), self)
 			else:
-				w.hit_animal(a, 33 if spartan else dmg, self)
+				w.hit_animal(a, fighter_damage(33.0 if spartan else dmg), self)
 			add_skill(prof, 0.03)
 
 

@@ -127,6 +127,75 @@ func update_checks() -> void:
 	w.free()
 
 
+# Казарма: проверка боевой логики, улучшения и восстановления индекса из сохранения.
+func check_barracks_training() -> void:
+	for endless in [false, true]:
+		var w := World.new()
+		add_child(w)
+		w.new_world(4242, endless)
+		var mode := " (бесконечный)" if endless else " (стандартный)"
+		var b: Dictionary
+		if endless:
+			b = w.buildings.values().filter(func(item): return item.type == "barracks")[0]
+		else:
+			b = w.place_building("barracks", find_free(w, "barracks", 0, []), true)
+			w.finish_building(b)
+		var v: Villager = w.villagers[0]
+		var civil: Villager = w.villagers[1]
+		civil.prof = "builder"
+		var wolf = w.spawn_animal("wolf", v.pos + Vector2(15, 0))
+		for rank in range(1, 4):
+			if rank > 1:
+				b.upg = 1.0
+				check("незаконченная перестройка не усиливает воинов" + mode, w.military_rank() == rank - 1)
+				w.finish_upgrade(b)
+			var expected_hp := 115.0 + 15.0 * (rank - 1)
+			var multiplier := 1.0 + 0.2 * (rank - 1)
+			v.prof = "swordsman"
+			v.hp = v.hp_limit()
+			v.skills.clear()
+			v.tools.clear()
+			check("здоровье воина ур. %d" % rank + mode, v.hp == expected_hp and civil.hp_limit() == Villager.MAXHP)
+			wolf.hp = 100.0
+			v.atk_cd = 0.0
+			var started := v._start_hunt(wolf)
+			v._hunt(0.1)
+			check("удар мечника ур. %d" % rank + mode, started and is_equal_approx(wolf.hp, 100.0 - 15.0 * multiplier), str(wolf.hp))
+			w.shots.clear()
+			v.prof = "archer"
+			v.skills.clear()
+			v.arrows = Villager.ARROW_MAX
+			v.atk_cd = 0.0
+			wolf.hp = 100.0
+			started = v._start_hunt(wolf)
+			v._hunt(0.1)
+			check("стрела лучника ур. %d" % rank + mode, started and w.shots.size() == 1 and v.arrows == 9 and is_equal_approx(w.shots[0].damage, 9.0 * multiplier))
+			w._advance_arrows(1.0)
+			check("попадание стрелы после полёта ур. %d" % rank + mode, is_equal_approx(wolf.hp, 100.0 - 9.0 * multiplier))
+			v.armor = 100.0
+			v.hp = expected_hp
+			w.hurt_villager(v, 10.0, "Волк")
+			check("защита и износ брони ур. %d" % rank + mode, is_equal_approx(v.hp, expected_hp - 10.0 * (0.75 - 0.05 * (rank - 1))) and v.armor == 90.0)
+			v.armor = 0.0
+			v.hp = expected_hp
+			w.hurt_villager(v, 10.0, "Волк")
+			check("без брони нет защиты ур. %d" % rank + mode, is_equal_approx(v.hp, expected_hp - 10.0))
+		var extra = w.place_building("barracks", find_free(w, "barracks", 0, []), true)
+		extra.lvl = 2
+		w.finish_building(extra)
+		check("бонусы нескольких казарм не складываются" + mode, w.military_rank() == 3 and is_equal_approx(v.fighter_damage(10.0), 14.0))
+		var loaded := World.new()
+		add_child(loaded)
+		check("загрузка казарм и уровня подготовки" + mode, loaded.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and loaded.military_rank() == 3 and loaded.villagers[0].hp_limit() == 145.0 and loaded.cavalry_unlocked())
+		loaded.free()
+		v.hp = v.hp_limit()
+		w.demolish(b)
+		check("снос лучшей казармы возвращает уровень 2" + mode, w.military_rank() == 2 and v.hp == 130.0 and not w.cavalry_unlocked())
+		w.demolish(extra)
+		check("без казарм остаётся базовый уровень" + mode, w.military_rank() == 1 and v.hp == 115.0 and is_equal_approx(v.fighter_damage(10.0), 10.0))
+		w.free()
+
+
 func find_free(w, t: String, rot: int, pts: Array) -> Variant:
 	# ищет клетку, где можно поставить здание (и все доп. клетки pts относительно неё)
 	var base: Vector2i = w.spawn_cell
@@ -1556,5 +1625,6 @@ func _ready() -> void:
 	await check_horse_and_trees()
 	preload("res://tests/fort.gd").run(self)
 	update_checks()
+	check_barracks_training()
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

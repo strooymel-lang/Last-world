@@ -1032,7 +1032,12 @@ func _show_villager(v: Villager) -> void:
 		var gear := Label.new()
 		gear.text = "Прочность брони %d%%" % int(v.armor) + (" · Стрелы %d из %d" % [v.arrows, Villager.ARROW_MAX] if v.prof == "archer" else "")
 		gear.text += "\nРемонт: 10 хлеба, 15 лекарств, 10 железа" + (" · стрелы: 10 дерева" if v.prof == "archer" else "")
+		gear.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(gear)
+		var training := Label.new()
+		training.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(training)
+		detail_refs["training"] = training
 	sk.text = "Навыки: " + (", ".join(parts) if not parts.is_empty() else "пока нет")
 	sk.autowrap_mode = TextServer.AUTOWRAP_WORD
 	box.add_child(sk)
@@ -1095,6 +1100,9 @@ func _refresh_detail() -> void:
 		return
 	var v := detail_v
 	(detail_refs["act"] as Label).text = "Сейчас: " + v.status_text() + " · Усталость %d%%" % int(v.fatigue)
+	if detail_refs.has("training"):
+		(detail_refs["training"] as Label).text = "Подготовка ур. %d · HP %d/%d\n%s" % [
+			v.military_rank(), ceili(minf(v.hp, v.hp_limit())), roundi(v.hp_limit()), G.military_bonus_text(v.military_rank())]
 	for k in ["hp", "hunger", "thirst", "energy", "warmth"]:
 		var pb: ProgressBar = detail_refs[k]
 		var val: float = v.get(k) if k != "hp" else v.hp / v.hp_limit() * 100.0
@@ -1292,6 +1300,12 @@ func _show_card() -> void:
 					if v2.home == b.id:
 						n += 1
 				txt += "\nЖильцов: %d/2" % n
+			if b.type == "barracks" and b.done:
+				var rank: int = int(b.lvl)
+				txt += "\nПодготовка: " + G.military_bonus_text(rank)
+				if rank < 3:
+					txt += "\nСледующий уровень: " + G.military_bonus_text(rank + 1)
+				txt += "\nБонус берётся от лучшей казармы, не складывается."
 			if b.type == "tower" and b.done:
 				var tl: int = int(b.lvl)
 				txt += "\nДальность: %d клеток (красный круг на карте)\nУрон: %d · Скорость: %.1f выстрела/с\nЦели: хищники и враги" % [int(world.tower_range_px(tl) / T),
