@@ -43,6 +43,7 @@ static func run(root) -> void:
 	G._process(.3)
 	root.check("Плавное нарастание",G._mus_fade>0 and G._mus_fade<.5)
 	G.new_entry()
+	G._pl_bags.clear()
 	var seen:={}
 	var repeated:=false
 	var prev:=-1
