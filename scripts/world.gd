@@ -2764,6 +2764,7 @@ func _process(delta: float) -> void:
 	else:
 		blend=1.0
 		sim_acc=0.0
+	_watch_gates(delta)
 	light_acc+=delta
 	_update_visuals(delta)
 	_refresh_ground()
@@ -2808,7 +2809,6 @@ func _separate_villagers() -> void:
 
 
 func _sim(dt: float) -> void:
-	_watch_gates(delta)
 	var in_flight := shots.size()
 	var old_season:=season()
 	time_s += dt
