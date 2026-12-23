@@ -196,6 +196,52 @@ func check_barracks_training() -> void:
 		w.free()
 
 
+# Подмена только перехода: проверяем реальную заставку без смены сцены автотеста.
+class IntroProbe extends "res://scripts/intro.gd":
+	var completed := 0
+	func finish() -> void:
+		completed += 1
+		leaving = true
+		chime.stop()
+
+
+func check_intro_duration() -> void:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(1280, 576)
+	add_child(vp)
+	var intro = preload("res://scenes/intro.tscn").instantiate()
+	intro.set_script(IntroProbe)
+	intro.set_process(false)
+	vp.add_child(intro)
+	await get_tree().process_frame
+	intro.set_process(false)
+	intro.elapsed = 0.0
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = Vector2(640, 288)
+	vp.push_input(touch, true)
+	touch.pressed = false
+	vp.push_input(touch, true)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = Vector2(640, 288)
+	vp.push_input(click, true)
+	click.pressed = false
+	vp.push_input(click, true)
+	var key := InputEventKey.new()
+	key.keycode = KEY_ESCAPE
+	key.pressed = true
+	vp.push_input(key, true)
+	check("Заставка не пропускается касанием, мышью или клавишей", intro.completed == 0 and not intro.leaving)
+	check("У заставки нет кнопки пропуска", intro.find_children("*", "BaseButton", true, false).is_empty())
+	intro._process(4.99)
+	check("Заставка остаётся до пяти секунд", intro.completed == 0 and is_equal_approx(intro.elapsed, 4.99))
+	intro._process(0.02)
+	check("Заставка автоматически завершается через пять секунд", intro.completed == 1 and intro.leaving)
+	vp.free()
+
+
 func find_free(w, t: String, rot: int, pts: Array) -> Variant:
 	# ищет клетку, где можно поставить здание (и все доп. клетки pts относительно неё)
 	var base: Vector2i = w.spawn_cell
@@ -1626,5 +1672,6 @@ func _ready() -> void:
 	preload("res://tests/fort.gd").run(self)
 	update_checks()
 	check_barracks_training()
+	await check_intro_duration()
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

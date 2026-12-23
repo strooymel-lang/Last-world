@@ -73,11 +73,7 @@ func _draw() -> void:
 	draw_colored_polygon(points, Color(GOLD.lerp(Color.WHITE, pulse), fade))
 	draw_line(p - Vector2(150,0)*pulse, p + Vector2(150,0)*pulse, Color("ffefc9", pulse * fade), 1.8, true)
 
-func _input(event: InputEvent) -> void:
-	if (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey) and event.is_pressed():
-		get_viewport().set_input_as_handled()
-		finish()
-
+# Заставка не пропускается: переход в меню только по истечении DURATION.
 func finish() -> void:
 	if leaving: return
 	leaving = true
