@@ -1,7 +1,7 @@
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/intro.gd" id="1"]
-[ext_resource type="FontFile" path="res://assets/type/CormorantBold.ttf" id="2"]
+[ext_resource type="FontFile" path="res://assets/type/AuthorMono.ttf" id="2"]
 
 [node name="Intro" type="ColorRect"]
 anchors_preset = 15
@@ -50,11 +50,11 @@ offset_bottom = 7.0
 mouse_filter = 2
 texture_filter = 2
 theme_override_fonts/font = ExtResource("2")
-theme_override_font_sizes/font_size = 112
+theme_override_font_sizes/font_size = 96
 theme_override_colors/font_color = Color(0.025, 0.011, 0.006, 0.92)
 theme_override_colors/font_outline_color = Color(0.025, 0.011, 0.006, 0.35)
 theme_override_constants/outline_size = 8
-text = "ARKADA_Play"
+text = "𝙰𝚁𝙺𝙰𝙳𝙰_𝙿𝚕𝚊𝚢"
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -63,16 +63,16 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = 4.0
-offset_bottom = 4.0
+offset_top = 2.0
+offset_bottom = 2.0
 mouse_filter = 2
 texture_filter = 2
 theme_override_fonts/font = ExtResource("2")
-theme_override_font_sizes/font_size = 112
+theme_override_font_sizes/font_size = 96
 theme_override_colors/font_color = Color(0.37, 0.17, 0.045, 1)
 theme_override_colors/font_outline_color = Color(0.17, 0.075, 0.02, 1)
-theme_override_constants/outline_size = 3
-text = "ARKADA_Play"
+theme_override_constants/outline_size = 1
+text = "𝙰𝚁𝙺𝙰𝙳𝙰_𝙿𝚕𝚊𝚢"
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -84,8 +84,8 @@ anchor_bottom = 1.0
 mouse_filter = 2
 texture_filter = 2
 theme_override_fonts/font = ExtResource("2")
-theme_override_font_sizes/font_size = 112
-text = "ARKADA_Play"
+theme_override_font_sizes/font_size = 96
+text = "𝙰𝚁𝙺𝙰𝙳𝙰_𝙿𝚕𝚊𝚢"
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -108,7 +108,7 @@ theme_override_fonts/font = ExtResource("2")
 theme_override_colors/font_color = Color(0.91, 0.70, 0.38, 1)
 theme_override_colors/font_shadow_color = Color(0.07, 0.025, 0.01, 0.9)
 theme_override_constants/shadow_offset_y = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 21
 text = "АВТОР"
 horizontal_alignment = 1
 vertical_alignment = 1

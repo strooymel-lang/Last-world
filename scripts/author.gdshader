@@ -1,6 +1,9 @@
 shader_type canvas_item;
 
 // Screen-space metallic gold bands and a soft specular sweep over the font.
+uniform bool metallic = true;
+uniform float age = 0.0;
+uniform float fit = 1.0;
 uniform vec2 canvas_size = vec2(1280.0, 576.0);
 uniform float sweep = -600.0;
 uniform float gleam : hint_range(0.0, 1.0) = 0.0;
@@ -15,5 +18,10 @@ void fragment() {
 	float broad = exp(-d * d / (81.0 * 81.0)) * gleam;
 	float sharp = exp(-d * d / (19.0 * 19.0)) * gleam;
 	metal = mix(metal, vec3(1.0, 0.95, 0.77), broad * 0.55 + sharp * 0.45);
-	COLOR.rgb = metal;
+	float arrival = 1.10 + (p.x / max(0.1, fit) + 319.0) * 0.00205;
+	float formed = smoothstep(arrival, arrival + 0.22, age);
+	if (metallic) {
+		COLOR.rgb = mix(vec3(1.0, 0.93, 0.69), metal, smoothstep(arrival + 0.20, arrival + 0.55, age));
+	}
+	COLOR.a *= formed;
 }

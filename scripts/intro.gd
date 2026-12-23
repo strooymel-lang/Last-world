@@ -5,6 +5,8 @@ const SOUND := preload("res://assets/arkada.ogg")
 const DURATION := 5.0
 const FADE_START := 4.45
 const GOLD := Color("efb767")
+const POINTS := preload("res://scripts/author_points.gd")
+var masks: Array[ShaderMaterial] = []
 var leaving := false
 var elapsed := 0.0
 var shine := ShaderMaterial.new()
@@ -19,6 +21,13 @@ func _ready() -> void:
 	title.pivot_offset = title.size * 0.5
 	shine.shader = preload("res://scripts/author.gdshader")
 	author.material = shine
+	masks.append(shine)
+	for layer in [$Title/Depth, $Title/Shadow]:
+		var mask := ShaderMaterial.new()
+		mask.shader = shine.shader
+		mask.set_shader_parameter("metallic", false)
+		layer.material = mask
+		masks.append(mask)
 	atmosphere.shader = preload("res://scripts/intro_backdrop.gdshader")
 	$Backdrop.material = atmosphere
 	chime.stream = SOUND
@@ -36,16 +45,19 @@ func _process(dt: float) -> void:
 		finish()
 		return
 	var fade := fade_amount()
-	var reveal := smoothstep(0.32, 1.25, elapsed)
+	var reveal := smoothstep(0.32, 1.02, elapsed)
 	title.modulate.a = reveal * fade
 	$Credit.modulate.a = smoothstep(0.20, 0.85, elapsed) * fade
 	# Scale to preserve the complete name even when previewed in a narrow window.
 	var fit := minf(1.0, (size.x - 68.0) / maxf(title.size.x, 1.0))
 	title.pivot_offset = title.size * 0.5
-	title.scale = Vector2.ONE * maxf(0.10, fit) * lerpf(0.92, 1.0, reveal)
-	shine.set_shader_parameter("canvas_size", size)
-	shine.set_shader_parameter("sweep", lerpf(-650.0, 650.0, smoothstep(0.75, 2.65, elapsed)))
-	shine.set_shader_parameter("gleam", fade * smoothstep(0.65, 1.02, elapsed) * (1.0 - smoothstep(2.5, 2.95, elapsed)))
+	title.scale = Vector2.ONE * maxf(0.10, fit)
+	for mask in masks:
+		mask.set_shader_parameter("canvas_size", size)
+		mask.set_shader_parameter("fit", title.scale.x)
+		mask.set_shader_parameter("age", elapsed)
+	shine.set_shader_parameter("sweep", lerpf(-650.0, 650.0, smoothstep(2.36, 3.96, elapsed)))
+	shine.set_shader_parameter("gleam", fade * smoothstep(0.65, 1.02, elapsed) * (1.0 - smoothstep(3.7, 4.05, elapsed)))
 	atmosphere.set_shader_parameter("phase", elapsed)
 	atmosphere.set_shader_parameter("intensity", fade * smoothstep(0.05, 1.15, elapsed))
 	queue_redraw()
@@ -53,26 +65,7 @@ func _process(dt: float) -> void:
 func _draw() -> void:
 	var center := size * 0.5
 	var fade := fade_amount()
-	var form := smoothstep(0.48, 1.37, elapsed)
-	var fit := clampf(size.x / 1100.0, 0.38, 1.0)
-	var p := center - Vector2(0, 76)
-	# Fine hand-engraved ornaments, extending out from the author label.
-	for side in [-1, 1]:
-		var start := p + Vector2(84 * side * fit, 0)
-		var tip := start + Vector2(104 * side * form * fit, 0)
-		draw_line(start, tip, Color(GOLD, 0.58 * fade * form), 1.2, true)
-		draw_diamond(tip, 4.0 * form, 3.0 * form, Color(GOLD, fade * form))
-		var inner := start + Vector2(13 * side * form, 0)
-		draw_line(inner, inner + Vector2(30 * side * form, -5 * form), Color(GOLD, 0.30 * fade * form), 1.0, true)
-	# A short decorative rule beneath the name rises out of the amber light.
-	var line_center := center + Vector2(0, 111)
-	var rule := smoothstep(0.95, 1.80, elapsed)
-	for side in [-1, 1]:
-		var a := line_center + Vector2(side * 15, 0)
-		var b := line_center + Vector2(side * (15 + 163 * rule * fit), 0)
-		draw_line(a, b, Color(GOLD, 0.55 * rule * fade), 1.0, true)
-		draw_diamond(b, 2.5 * rule, 2.5 * rule, Color(GOLD, 0.63 * fade * rule))
-	draw_diamond(line_center, 9.0 * rule, 4.0 * rule, Color("ffe6ac", 0.8 * fade * rule))
+	draw_assembly(center + Vector2(0, 24), title.scale.x)
 	# Deterministic, slow-moving embers (no flashing/random spawn each frame).
 	var show := smoothstep(0.25, 1.4, elapsed) * fade
 	for i in 34:
@@ -84,11 +77,28 @@ func _draw() -> void:
 		var opacity := show * pulse * (0.20 + float(i % 4) * 0.09)
 		draw_circle(spark, 3.0 + float(i % 3), Color(GOLD, opacity * 0.095))
 		draw_circle(spark, 0.75 + float(i % 3) * 0.35, Color("ffdfaa", opacity))
-	# Small restrained, moving glint outside the glyphs at the end of the sweep.
-	var star_phase := smoothstep(1.65, 1.98, elapsed) * (1.0 - smoothstep(2.04, 2.42, elapsed))
-	var star := center + Vector2(290 * fit, -22)
-	draw_line(star - Vector2(0, 9) * star_phase, star + Vector2(0, 9) * star_phase, Color("fff0c8", star_phase * fade), 1.2, true)
-	draw_line(star - Vector2(6, 0) * star_phase, star + Vector2(6, 0) * star_phase, Color("fff0c8", star_phase * fade), 1.0, true)
+
+# Diamonds reach the actual strokes just before the solid letters appear.
+func draw_assembly(origin: Vector2, fit: float) -> void:
+	if elapsed > 2.9: return
+	for i in POINTS.TARGETS.size():
+		var dest: Vector2 = POINTS.TARGETS[i]
+		var seed_value := float((i * 137 + 23) % 401) / 401.0
+		var landing := 0.98 + (dest.x + 319.0) * 0.00205 + seed_value * 0.21
+		var duration := 0.82 + float((i * 41) % 107) * 0.006
+		var t := clampf((elapsed - landing + duration) / duration, 0.0, 1.0)
+		var alpha := smoothstep(0.0, 0.32, elapsed) * smoothstep(0.0, 0.25, t) * (1.0 - smoothstep(landing + 0.06, landing + 0.40, elapsed))
+		if alpha < 0.008: continue
+		var inv := 1.0 - t
+		var angle := i * 2.39996 + inv * 0.95
+		var drift := Vector2.from_angle(angle) * (125.0 + seed_value * 224.0) * inv * inv
+		drift.y += 105.0 * inv * inv
+		var point := origin + (dest + drift) * fit
+		var flare := smoothstep(0.75, 1.0, t)
+		var radius := (1.55 + 2.0 * seed_value + 0.65 * flare) * fit
+		var tint := Color("e79730").lerp(Color("fff0b8"), seed_value * 0.61 + flare * 0.35)
+		draw_circle(point, radius * 2.1, Color(GOLD, 0.075 * alpha))
+		draw_diamond(point, radius * 0.82, radius * 1.18, Color(tint, alpha))
 
 func draw_diamond(p: Vector2, rx: float, ry: float, tint: Color) -> void:
 	if rx < 0.5 or ry < 0.5 or tint.a <= 0.0:
