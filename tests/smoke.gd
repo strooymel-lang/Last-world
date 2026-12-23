@@ -1603,7 +1603,7 @@ func _ready() -> void:
 	gs._close_panel()
 	var old_options: Dictionary = g.settings.duplicate()
 	g.choose_profile(0)
-	check("экономия отключает свет и снижает FPS", Engine.max_fps == 30 and gs.world.lights.is_empty() and gs.rain_count == 0)
+	check("низкий профиль отключает свет и не режет FPS", Engine.max_fps == 60 and gs.world.lights.is_empty() and gs.rain_count == 0)
 	for quality in [0,1,2]:
 		g.choose_profile(quality)
 		check("старые персонажи на профиле %d" % quality,g.ultra==null)
