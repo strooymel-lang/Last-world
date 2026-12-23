@@ -91,7 +91,7 @@ func _draw() -> void:
 	draw_line(star - Vector2(6, 0) * star_phase, star + Vector2(6, 0) * star_phase, Color("fff0c8", star_phase * fade), 1.0, true)
 
 func draw_diamond(p: Vector2, rx: float, ry: float, tint: Color) -> void:
-	if rx <= 0.0 or ry <= 0.0 or tint.a <= 0.0:
+	if rx < 0.5 or ry < 0.5 or tint.a <= 0.0:
 		return
 	draw_colored_polygon(PackedVector2Array([p - Vector2(rx, 0), p - Vector2(0, ry), p + Vector2(rx, 0), p + Vector2(0, ry)]), tint)
 
