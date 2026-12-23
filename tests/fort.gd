@@ -216,3 +216,4 @@ static func run(root) -> void:
 	preload("res://tests/paths.gd").run(root)
 	preload("res://tests/barter.gd").run(root)
 	preload("res://tests/frontier.gd").run(root)
+	preload("res://tests/ambient_fire.gd").run(root)

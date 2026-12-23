@@ -12,6 +12,8 @@ var owl_t := 25.0
 var howl_t := 70.0
 var water_k := 0.0
 var water_t := 0.0
+var fire_k := 0.0
+var fire_t := 0.0
 
 
 func _ready() -> void:
@@ -45,6 +47,16 @@ func _water_near() -> float:
 	return clampf(1.0 - best / 12.0, 0.0, 1.0)
 
 
+func _fire_near() -> float:
+	var cp: Vector2 = world.camera.get_screen_center_position()
+	var nearest_sq := 520.0 * 520.0
+	for b in world.buildings.values():
+		if b.type == "campfire" and bool(b.done):
+			var pos := Vector2((int(b.x) + 0.5) * 32.0, (int(b.y) + 0.5) * 32.0)
+			nearest_sq = minf(nearest_sq, cp.distance_squared_to(pos))
+	return clampf(1.0 - sqrt(nearest_sq) / 520.0, 0.0, 1.0)
+
+
 func _process(delta: float) -> void:
 	if world == null or world.camera == null:
 		return
@@ -69,13 +81,12 @@ func _process(delta: float) -> void:
 		water_t = 1.0
 		water_k = _water_near()
 	tg["water"] = water_k * 0.7
-	var cp: Vector2 = world.camera.get_screen_center_position()
-	var fk := 0.0
-	for b in world.buildings.values():
-		if b.type == "campfire" and bool(b.done):
-			var d: float = cp.distance_to(Vector2((int(b.x) + 0.5) * 32.0, (int(b.y) + 0.5) * 32.0))
-			fk = maxf(fk, clampf(1.0 - d / 520.0, 0.0, 1.0))
-	tg["fire"] = fk
+	# Костры ищем 5 раз в секунду, а не каждый кадр.
+	fire_t -= delta
+	if fire_t <= 0.0:
+		fire_t = 0.2
+		fire_k = _fire_near()
+	tg["fire"] = fire_k
 	for n in LOOPS:
 		var cur: float = move_toward(float(vols[n]), float(tg[n]), delta * 0.5)
 		vols[n] = cur
