@@ -28,7 +28,13 @@ static func run(root)->void:
 		p.data.next_flock=0
 		p.flock_tick(0.1)
 		root.check("Вороны прилетели",p.crows_here())
+		var volume=G.settings.sfx
+		G.settings.sfx=0.8
 		p.scatter()
+		var channel=G._fw_players.back()
+		p.scatter()
+		root.check("Один крик стаи при взлёте",channel==G._fw_players.back() and channel.stream.resource_path=="res://assets/s_crows.ogg")
+		G.settings.sfx=volume
 		p.flock_tick(2)
 		root.check("Своевременный отпугиватель спас урожай",not p.crows_here() and p.harvest(farm)==8)
 		p.flock_tick(70)

@@ -1718,7 +1718,7 @@ func _celebrate(b: Dictionary) -> void:
 	for i in count:
 		var dest := base + Vector2([0,-21,21,-49,49,0][i],[-36,-19,-25,-51,-60,-91][i])
 		fireworks.append({"p": dest, "age": -0.125*i, "color": BURST_COLORS[i], "origin": base + Vector2.DOWN*10})
-	G.firework("fw_burst%d" % randi_range(1, 4), 0.55)   # остальные ракеты звучат по мере взлёта
+	G.firework("fw_burst%d" % randi_range(1, 4), 0.87)   # остальные ракеты звучат по мере взлёта
 	while fireworks.size() > 24:
 		fireworks.pop_front()
 
@@ -1736,7 +1736,7 @@ func victory_show() -> void:
 		var base: Vector2 = spots[i % spots.size()]
 		var dest := base + Vector2(randf_range(-40, 40), randf_range(-100, -40))
 		fireworks.append({"p": dest, "age": -0.12 * i, "color": BURST_COLORS[i % BURST_COLORS.size()], "origin": base, "quiet": true})
-	G.firework("fw_show", 0.7)
+	G.firework("fw_show", 1.25)
 	for v in villagers:
 		if v.alive and v.state != "sleep":
 			v.joy_t = randf_range(4.0, 6.0)
@@ -1747,7 +1747,7 @@ func _update_fireworks(dt: float) -> void:
 		var before := float(fireworks[i].age)
 		fireworks[i].age += dt
 		if before < 0.0 and fireworks[i].age >= 0.0 and not fireworks[i].get("quiet", false):
-			G.firework("fw_burst%d" % randi_range(1, 4), 0.4)
+			G.firework("fw_burst%d" % randi_range(1, 4), 0.63)
 		if fireworks[i].age > 1.05:
 			fireworks.remove_at(i)
 
@@ -2412,10 +2412,10 @@ func _advance_arrows(dt: float, count := -1) -> void:
 		var radius := maxf(10.0,float(Animal.STATS[target.kind].fw)*0.52)
 		if impact.distance_squared_to(s.b) <= radius*radius:
 			sfx_at(impact,"arrowhit")
-			hit_animal(target,s.damage,s.owner if s.owner != null and s.owner.alive else null)
+			hit_animal(target,s.damage,s.owner if s.owner != null and s.owner.alive else null,true)
 
 
-func hit_animal(a, dmg: float, by) -> void:
+func hit_animal(a, dmg: float, by, arrow:=false) -> void:
 	if by!=null and by.prof=="hunter" and (not a.livestock() or by.pos.distance_to(a.pos)>19 or not short_of_food()): return
 	if by!=null and by.prof=="archer" and a.livestock(): return
 	if a.kind=="bird" and (by==null or by.prof!="archer"): return
@@ -2431,14 +2431,14 @@ func hit_animal(a, dmg: float, by) -> void:
 			var stats:Dictionary=stronghold.data
 			stats.kills=int(stats.get("kills",0))+1
 			if a.enemy=="giant": stats.giants=int(stats.get("giants",0))+1
-		sfx_at(a.pos,"hit")
+		if not arrow: sfx_at(a.pos,"hit")
 		return
 	var animal_sound: Dictionary = Animal.STATS[a.kind]
-	sfx_at(a.pos, "hit")
+	if not arrow: sfx_at(a.pos, "hit")
 	if was and not a.alive:
 		# Видовой звук гибели; волк издаёт отдельный вой.
 		sfx_at(a.pos, str(animal_sound.get("death_snd", animal_sound.snd)), float(animal_sound.get("death_pitch", 0.0)))
-	else:
+	elif not arrow or animal_sound.get("hurt_snd",animal_sound.snd)!="hit":
 		sfx_at(a.pos, str(animal_sound.get("hurt_snd", animal_sound.snd)), float(animal_sound.get("hurt_pitch", 0.0)))
 	if was and not a.alive and by != null:
 		if a.kind=="bandit":

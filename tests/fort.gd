@@ -79,12 +79,15 @@ static func run(root) -> void:
 	f.data.charge=100
 	giant.hp=100
 	root.check("Залп без мгновенного урона",f.volley() and giant.hp==100 and not f.volley() and f.rain.size()==w.raiders_alive())
+	root.check("Запись залпа и прилёт",load("res://assets/s_volley.ogg").get_length()>0.9 and load("res://assets/s_arrival.ogg").get_length()>0.3 and load("res://assets/s_bow.wav").get_length()>0.45)
 	f.arrows(0.3)
+	root.check("Без преждевременного звука попадания",not f.volley_landed)
 	var dodge=f.rain[1].unit
 	var initial_hp:float=dodge.hp
 	dodge.pos.x+=100
 	root.check("Полёт залпа и звук",giant.hp==100 and f.rain[0].has("b") and ResourceLoader.exists("res://assets/s_volley.ogg"))
 	f.arrows(1.7)
+	root.check("Звук прилёта при попадании",f.volley_landed)
 	f.arrows(1.0)
 	root.check("Залп 100 → 80 один раз и промах при уклонении",giant.hp==80 and dodge.hp==initial_hp and f.rain.is_empty())
 	f.data.kills=99

@@ -496,6 +496,7 @@ func crows_here()->bool:
 
 func scatter()->void:
 	if not crows_here(): return
+	G.firework("s_crows",0.85)
 	for bird in data.crows:
 		bird.phase="flee"
 		bird.time=0.0

@@ -148,6 +148,7 @@ var _sfx_players: Array = []
 var _fw_players: Array = []
 var _sfx_cache := {}
 var _sfx_last := {}
+var volley_until:=0
 
 
 func _ready() -> void:
@@ -247,11 +248,13 @@ func tex(name: String) -> Texture2D:
 func sfx(name: String, vol: float = 1.0, pitch: float = 0.0, ambient: bool = false) -> void:
 	var now := Time.get_ticks_msec()
 	var key := name
+	if name in ["bow","arrowhit"] and now<volley_until: return
 	if SFX_VARIANTS.has(name):
 		var n := randi_range(1, int(SFX_VARIANTS[name]))
 		if n > 1:
 			name = "%s%d" % [name, n]
-	if _sfx_last.has(key) and now - int(_sfx_last[key]) < 90:
+	var cooldown:=180 if key in ["bow","arrowhit"] else 90
+	if _sfx_last.has(key) and now - int(_sfx_last[key]) < cooldown:
 		return
 	_sfx_last[key] = now
 	if not _sfx_cache.has(name):
@@ -276,6 +279,8 @@ func firework(name: String, vol: float = 1.0) -> void:
 	var level := float(settings.sfx)
 	if level <= 0.001:
 		return
+	if name=="s_volley": volley_until=Time.get_ticks_msec()+1100
+	if name=="s_arrival": volley_until=Time.get_ticks_msec()+350
 	if _fw_players.is_empty():
 		for i in 8:
 			var made := AudioStreamPlayer.new()
@@ -288,7 +293,9 @@ func firework(name: String, vol: float = 1.0) -> void:
 			break
 	_fw_players.erase(chosen)
 	_fw_players.append(chosen)   # в начале очереди всегда самый давний
-	chosen.stream = load("res://assets/%s.ogg" % name)
+	if not _sfx_cache.has(name):
+		_sfx_cache[name]=load("res://assets/%s.ogg"%name)
+	chosen.stream=_sfx_cache[name]
 	chosen.volume_db = linear_to_db(level * vol)
 	chosen.pitch_scale = randf_range(0.96, 1.04) if name != "fw_show" else 1.0
 	chosen.play()

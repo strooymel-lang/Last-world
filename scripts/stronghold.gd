@@ -455,6 +455,7 @@ func recruit()->bool:
 const Flight=preload("res://scripts/flight.gd")
 var rain:=[]
 var release_time:=0.0
+var volley_landed:=false
 func volley()->bool:
 	if data.get("charge",0)<100 or w.raiders_alive()==0: return false
 	var origins: Array[Vector2]=[]
@@ -469,6 +470,7 @@ func volley()->bool:
 		var delay:=0.034*(rain.size()%6)
 		var duration:=clampf(0.73+start.distance_to(a.pos)/1750.0,0.74,1.30)
 		rain.append({"unit":a,"a":start,"elapsed":-delay,"duration":duration,"hit":false})
+	volley_landed=false
 	release_time=0.65
 	G.firework("s_volley",0.95)
 	data.charge=0.0
@@ -491,8 +493,10 @@ func arrows(dt:float)->void:
 			var impact:Vector2=a.pos-Vector2(0,8)-a.velocity*maxf(1,w.speed)*after
 			if impact.distance_squared_to(drop.b)<=32*32:
 				drop.hit=true
-				w.hit_animal(a,a.hp*0.2,null)
-				w.sfx_at(impact,"arrowhit")
+				w.hit_animal(a,a.hp*0.2,null,true)
+				if not volley_landed:
+					volley_landed=true
+					G.firework("s_arrival",0.78)
 		if after>=0.25: rain.remove_at(i)
 
 func draw_rain()->void:
