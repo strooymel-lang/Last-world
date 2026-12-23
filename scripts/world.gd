@@ -1700,7 +1700,7 @@ func _celebrate(b: Dictionary) -> void:
 	for i in count:
 		var dest := base + Vector2([0,-21,21,-49,49,0][i],[-36,-19,-25,-51,-60,-91][i])
 		fireworks.append({"p": dest, "age": -0.125*i, "color": BURST_COLORS[i], "origin": base + Vector2.DOWN*10})
-	G.firework("fw_burst%d" % randi_range(1, 4), 0.85)   # остальные ракеты звучат по мере взлёта
+	G.firework("fw_burst%d" % randi_range(1, 4), 0.55)   # остальные ракеты звучат по мере взлёта
 	while fireworks.size() > 24:
 		fireworks.pop_front()
 
@@ -1718,7 +1718,7 @@ func victory_show() -> void:
 		var base: Vector2 = spots[i % spots.size()]
 		var dest := base + Vector2(randf_range(-40, 40), randf_range(-100, -40))
 		fireworks.append({"p": dest, "age": -0.12 * i, "color": BURST_COLORS[i % BURST_COLORS.size()], "origin": base, "quiet": true})
-	G.firework("fw_show")
+	G.firework("fw_show", 0.7)
 	for v in villagers:
 		if v.alive and v.state != "sleep":
 			v.joy_t = randf_range(4.0, 6.0)
@@ -1729,7 +1729,7 @@ func _update_fireworks(dt: float) -> void:
 		var before := float(fireworks[i].age)
 		fireworks[i].age += dt
 		if before < 0.0 and fireworks[i].age >= 0.0 and not fireworks[i].get("quiet", false):
-			G.firework("fw_burst%d" % randi_range(1, 4), 0.7)
+			G.firework("fw_burst%d" % randi_range(1, 4), 0.4)
 		if fireworks[i].age > 1.05:
 			fireworks.remove_at(i)
 
