@@ -216,6 +216,24 @@ func check_intro_duration() -> void:
 	await get_tree().process_frame
 	intro.set_process(false)
 	intro.elapsed = 0.0
+	check("Автор: точная надпись и шрифт Cormorant", intro.author.text == "ARKADA_Play" and intro.author.get_theme_font("font").resource_path == "res://assets/type/CormorantBold.ttf")
+	check("Автор: подпись АВТОР и объёмные слои", intro.get_node("Credit").text == "АВТОР" and intro.get_node("Title/Shadow").text == intro.author.text and intro.get_node("Title/Depth").text == intro.author.text)
+	check("Золотой перелив и движущийся фон подключены", intro.author.material.shader.resource_path == "res://scripts/author.gdshader" and intro.get_node("Backdrop").material.shader.resource_path == "res://scripts/intro_backdrop.gdshader")
+	intro._process(0.60)
+	var first_alpha: float = intro.title.modulate.a
+	var first_sweep: float = intro.shine.get_shader_parameter("sweep")
+	intro._process(1.20)
+	check("Плавное проявление золотого названия", first_alpha > 0 and first_alpha < intro.title.modulate.a and is_equal_approx(intro.title.modulate.a, 1.0))
+	check("Световой блик движется, золотой фон анимирован", intro.shine.get_shader_parameter("sweep") > first_sweep and is_equal_approx(float(intro.atmosphere.get_shader_parameter("phase")), 1.8))
+	check("Название целиком помещается на экране", intro.author.get_theme_font("font").get_string_size(intro.author.text, HORIZONTAL_ALIGNMENT_LEFT, -1, intro.author.get_theme_font_size("font_size")).x < intro.title.size.x and intro.title.get_global_rect().position.x >= 0.0 and intro.title.get_global_rect().end.x <= vp.size.x)
+	vp.size = Vector2i(1024, 576)
+	await get_tree().process_frame
+	intro._process(0.0)
+	check("Золотое название помещается на экране 16:9", intro.title.get_global_rect().position.x >= 0.0 and intro.title.get_global_rect().end.x <= vp.size.x)
+	intro.elapsed = 4.72
+	intro._process(0.0)
+	check("Заставка плавно угасает перед меню", intro.title.modulate.a > 0.0 and intro.title.modulate.a < 1.0 and intro.atmosphere.get_shader_parameter("intensity") < 1.0)
+	intro.elapsed = 0.0
 	var touch := InputEventScreenTouch.new()
 	touch.pressed = true
 	touch.position = Vector2(640, 288)
