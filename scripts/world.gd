@@ -231,7 +231,6 @@ var mist:Node2D
 var mist_key:=[]
 var terrain:Node2D
 var terrain_key:=[]
-var visible_water:=false
 var perf:={}   # имя -> [микросекунды, вызовы]; читает tests/perf.gd
 func _clock(key:String,from:int)->void:
 	var row:Array=perf.get(key,[0,0])
@@ -240,6 +239,16 @@ func _clock(key:String,from:int)->void:
 	perf[key]=row
 var terrain_view:=Rect2i()
 var terrain_revision:=0
+# Земля разбита на куски 8x8 клеток: перерисовывается только то, что изменилось, и не всё в один кадр.
+const CHUNK:=8
+const CHUNKS_PER_FRAME:=5
+var chunks:={}          # Vector2i -> {base, over, key, water, painted, dirty}
+var chunk_cursor:=0
+var chunk_base:Node2D
+var chunk_over:Node2D
+var chunk_wave:=0
+var chunk_heat:={}      # Vector2i -> сколько раз вокруг менялся растаявший снег
+var chunk_repaints:=0
 
 func _ready() -> void:
 	mist=Node2D.new()
@@ -248,7 +257,10 @@ func _ready() -> void:
 	terrain=Node2D.new()
 	terrain.show_behind_parent=true
 	add_child(terrain)
-	terrain.draw.connect(_paint_ground)
+	chunk_base=Node2D.new()
+	terrain.add_child(chunk_base)
+	chunk_over=Node2D.new()
+	terrain.add_child(chunk_over)
 	font = ThemeDB.fallback_font
 	bubble_style = StyleBoxFlat.new()
 	bubble_style.bg_color = Color(0.075, 0.09, 0.12, 0.96)
@@ -885,6 +897,7 @@ func new_world(sd: int, endless := false) -> void:
 
 
 func _alloc() -> void:
+	_clear_chunks()
 	thaw.clear()
 	heat_sources.clear()
 	warmth_tick=0
@@ -1342,7 +1355,10 @@ func reveal(c: Vector2i, r: int) -> void:
 				var x := c.x + dx
 				var y := c.y + dy
 				if x >= 0 and y >= 0 and x < W and y < H:
-					if not revealed[y * W + x]: terrain_revision+=1
+					if not revealed[y * W + x]:
+						terrain_revision+=1
+						var at:=Vector2i(x,y)/CHUNK
+						if chunks.has(at): chunks[at].dirty=true
 					revealed[y * W + x] = 1
 
 
@@ -2129,7 +2145,10 @@ func update_thaw(dt:float)->void:
 	var elapsed:=warmth_tick
 	warmth_tick=0
 	if snow_cover<=0:
-		if not thaw.is_empty(): thaw.clear(); heat_revision+=1
+		if not thaw.is_empty():
+			for i in thaw: _touch_heat(i)
+			thaw.clear()
+			heat_revision+=1
 		return
 	var hot:Dictionary={}
 	for source in heat_sources:
@@ -2148,9 +2167,20 @@ func update_thaw(dt:float)->void:
 		var next:=move_toward(old,hot[i],elapsed*(0.14 if hot[i]>old else 0.05))
 		if next!=old:
 			changed=true
+			_touch_heat(i)
 			if next<=0: thaw.erase(i)
 			else: thaw[i]=next
 	if changed: heat_revision+=1
+
+# Углы соседних клеток берут среднее, поэтому задеты и куски в одной клетке от этой.
+func _touch_heat(i:int)->void:
+	var cell:=Vector2i(i%W,i/W)
+	var seen:={}
+	for off in [Vector2i(-1,-1),Vector2i(1,-1),Vector2i(-1,1),Vector2i(1,1)]:
+		var at:Vector2i=(cell+off)/CHUNK
+		if not seen.has(at):
+			seen[at]=true
+			chunk_heat[at]=int(chunk_heat.get(at,0))+1
 
 func find_site(pos: Vector2,restoration_only:=false) -> Variant:
 	var best = null
@@ -3400,11 +3430,11 @@ func _shadow(p: Vector2, r: float) -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-func _ground_sprite(tex:Texture2D,src:Rect2,p:Vector2,flip:bool,col:Color)->void:
+func _ground_sprite(canvas:Node2D,tex:Texture2D,src:Rect2,p:Vector2,flip:bool,col:Color)->void:
 	var size:=src.size
 	var at:=p-Vector2(size.x/2,size.y)
 	if flip: size.x=-size.x
-	terrain.draw_texture_rect_region(tex,Rect2(at,size),src,col)
+	canvas.draw_texture_rect_region(tex,Rect2(at,size),src,col)
 
 func _refresh_ground()->void:
 	if camera==null or tile_tex.is_empty() or terrain==null: return
@@ -3416,61 +3446,120 @@ func _refresh_ground()->void:
 	if mist_key!=fog_key:
 		mist_key=fog_key
 		mist.queue_redraw()
-	var wave_frame:=int(anim_t*(1+int(G.settings.motion)))%4 if visible_water else 0
-	var key:=[terrain_view,terrain_revision,wave_frame,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),heat_revision,province.junctions.size(),province.route_key,province.data.get("progress",0)]
-	if terrain_key!=key:
-		terrain_key=key
-		terrain.queue_redraw()
+	_update_chunks()
 
-func _paint_ground()->void:
-	if camera==null or tile_tex.is_empty(): return
+func _clear_chunks()->void:
+	for chunk in chunks.values():
+		chunk.base.queue_free()
+		chunk.over.queue_free()
+	chunks.clear()
+	chunk_heat.clear()
+
+func _chunk(at:Vector2i)->Dictionary:
+	if chunks.has(at): return chunks[at]
+	var chunk:={"base":Node2D.new(),"over":Node2D.new(),"key":[],"water":false,"painted":false,"dirty":false}
+	chunk_base.add_child(chunk.base)
+	chunk_over.add_child(chunk.over)
+	chunk.base.draw.connect(_paint_ground.bind(at))
+	chunk.over.draw.connect(_paint_ground_over.bind(at))
+	chunks[at]=chunk
+	return chunk
+
+func _chunk_key(at:Vector2i,chunk:Dictionary)->Array:
+	# вдали волны неразличимы, поэтому вода там не анимируется
+	var wave:int=chunk_wave if chunk.water and camera.zoom.x>=0.85 else 0
+	return [wave,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),chunk_heat.get(at,0),province.junctions.size(),province.route_key,province.data.get("progress",0),stronghold!=null]
+
+func _update_chunks()->void:
+	if tile_tex.is_empty() or terrain_view.size.x<=0 or terrain_view.size.y<=0: return
+	chunk_wave=int(anim_t*(1+int(G.settings.motion)))%4
+	var first:=terrain_view.position/CHUNK
+	var last:=(terrain_view.end-Vector2i.ONE)/CHUNK
+	var stale:Array=[]
+	for cy in range(first.y,last.y+1):
+		for cx in range(first.x,last.x+1):
+			var at:=Vector2i(cx,cy)
+			var chunk:=_chunk(at)
+			var key:=_chunk_key(at,chunk)
+			if chunk.key==key and not chunk.dirty: continue
+			# новые куски и только что разведанная земля рисуются сразу, остальные по очереди
+			if not chunk.painted or chunk.dirty: _repaint_chunk(chunk,key)
+			else: stale.append([chunk,key])
+	for i in mini(CHUNKS_PER_FRAME,stale.size()):
+		var item:Array=stale[(chunk_cursor+i)%stale.size()]
+		_repaint_chunk(item[0],item[1])
+	chunk_cursor+=CHUNKS_PER_FRAME
+
+func _repaint_chunk(chunk:Dictionary,key:Array)->void:
+	chunk.key=key
+	chunk.painted=true
+	chunk.dirty=false
+	chunk_repaints+=1
+	chunk.base.queue_redraw()
+	chunk.over.queue_redraw()
+
+func _chunk_cells(at:Vector2i)->Rect2i:
+	return Rect2i(at*CHUNK,Vector2i(CHUNK,CHUNK)).intersection(Rect2i(0,0,W,H))
+
+func _paint_ground(at:Vector2i)->void:
+	if camera==null or tile_tex.is_empty() or not chunks.has(at): return
 	var started:=Time.get_ticks_usec()
-	var x0:=terrain_view.position.x
-	var x1:=terrain_view.end.x-1
-	var y0:=terrain_view.position.y
-	var y1:=terrain_view.end.y-1
+	var canvas:Node2D=chunks[at].base
+	var cells:=_chunk_cells(at)
+	var water:=false
 	var detail := int(G.settings.detail)
 	var hd := G.ultra != null and camera.zoom.x >= 1.4 and hd_tiles.size() == tile_tex.size()
-	visible_water=false
-	var wf := int(anim_t * (1.0 + int(G.settings.motion)))
+	var wf := chunk_wave if camera.zoom.x >= 0.85 else 0
 	var flowers := 13 if detail == 1 else 23
 	var snow_tex: Texture2D = G.tex("t_snow") if snow_cover > 0.001 else null
-	var drift_tex: Texture2D = G.tex("d_snowdrift") if snow_cover > 0.25 else null
-	var man_tex: Texture2D = G.tex("d_snowman") if snow_cover > 0.60 else null
 	# --- земля
-	for y in range(y0, y1 + 1):
-		for x in range(x0, x1 + 1):
+	for y in range(cells.position.y, cells.end.y):
+		for x in range(cells.position.x, cells.end.x):
 			var i := y * W + x
 			if revealed[i] == 0:
 				continue
 			var t := int(tiles[i])
 			var v := int(tvar[i])
 			if t <= 1:
-				visible_water=true
+				water=true
 				v = (v + wf) % 4
 			if hd and hd_tiles[t] != null:
-				terrain.draw_texture_rect_region(hd_tiles[t], Rect2(x*T,y*T,T,T),Rect2(v*64,0,64,64))
+				canvas.draw_texture_rect_region(hd_tiles[t], Rect2(x*T,y*T,T,T),Rect2(v*64,0,64,64))
 			else:
-				terrain.draw_texture_rect_region(tile_tex[t], Rect2(x*T,y*T,T,T),Rect2(v*32,0,32,32))
+				canvas.draw_texture_rect_region(tile_tex[t], Rect2(x*T,y*T,T,T),Rect2(v*32,0,32,32))
 			if G.ultra != null and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < flowers + 9:
 					var variant := (14 if hh%100 < flowers-8 else 10) + hh%4
-					terrain.draw_texture(art.plant(variant,false),Vector2(x*T+(hh>>3)%12-4,y*T+4+(hh>>6)%14))
+					canvas.draw_texture(art.plant(variant,false),Vector2(x*T+(hh>>3)%12-4,y*T+4+(hh>>6)%14))
 			if snow_tex != null and t > G.T_SHALLOW:
 				var hs := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
-				_snow_tile(x, y, hs % 4, snow_tex)
-				if bgrid[i] == 0 and objs[i] == null and not thaw.has(i):
-					if drift_tex != null and hs % 100 < 12:
-						_ground_sprite(drift_tex, Rect2(0, 0, 32, 16), center_of(Vector2i(x, y)) + Vector2(0, 10), hs % 2 == 0, Color(1, 1, 1, clampf((snow_cover - 0.25) * 2.0, 0.0, 1.0)))
-					if man_tex != null and hs % 131 == 0 and Vector2(Vector2i(x, y) - spawn_cell).length() < 10.0:
-						_ground_sprite(man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
-
-	province.ground(terrain_view)
+				_snow_tile(canvas, x, y, hs % 4, snow_tex)
+	chunks[at].water=water
 	_clock("ground",started)
 
+# Сугробы и тропы выступают за клетку, поэтому лежат отдельным слоем поверх всех кусков земли.
+func _paint_ground_over(at:Vector2i)->void:
+	if camera==null or tile_tex.is_empty() or not chunks.has(at): return
+	var canvas:Node2D=chunks[at].over
+	var cells:=_chunk_cells(at)
+	var drift_tex: Texture2D = G.tex("d_snowdrift") if snow_cover > 0.25 else null
+	var man_tex: Texture2D = G.tex("d_snowman") if snow_cover > 0.60 else null
+	if drift_tex != null:
+		for y in range(cells.position.y, cells.end.y):
+			for x in range(cells.position.x, cells.end.x):
+				var i := y * W + x
+				if revealed[i] == 0 or tiles[i] <= G.T_SHALLOW or bgrid[i] != 0 or objs[i] != null or thaw.has(i):
+					continue
+				var hs := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
+				if hs % 100 < 12:
+					_ground_sprite(canvas, drift_tex, Rect2(0, 0, 32, 16), center_of(Vector2i(x, y)) + Vector2(0, 10), hs % 2 == 0, Color(1, 1, 1, clampf((snow_cover - 0.25) * 2.0, 0.0, 1.0)))
+				if man_tex != null and hs % 131 == 0 and Vector2(Vector2i(x, y) - spawn_cell).length() < 10.0:
+					_ground_sprite(canvas, man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
+	province.ground(canvas, cells)
+
 # Непрозрачность снега задаётся в углах клетки (среднее четырёх соседних), поэтому у костра нет квадратов.
-func _snow_tile(x:int,y:int,variant:int,snow_tex:Texture2D)->void:
+func _snow_tile(canvas:Node2D,x:int,y:int,variant:int,snow_tex:Texture2D)->void:
 	var pts:=PackedVector2Array()
 	var cols:=PackedColorArray()
 	var uvs:=PackedVector2Array()
@@ -3487,9 +3576,9 @@ func _snow_tile(x:int,y:int,variant:int,snow_tex:Texture2D)->void:
 		cols.append(Color(1,1,1,snow_cover*(1.0-sum*0.25)))
 		uvs.append(Vector2((variant+corner.x)*T/width,corner.y))
 	if melted:
-		terrain.draw_primitive(pts,cols,uvs,snow_tex)
+		canvas.draw_primitive(pts,cols,uvs,snow_tex)
 	else:
-		terrain.draw_texture_rect_region(snow_tex,Rect2(x*T,y*T,T,T),Rect2(variant*T,0,T,T),Color(1,1,1,snow_cover))
+		canvas.draw_texture_rect_region(snow_tex,Rect2(x*T,y*T,T,T),Rect2(variant*T,0,T,T),Color(1,1,1,snow_cover))
 
 func _paint_mist()->void:
 	if stronghold!=null: return
@@ -3710,7 +3799,7 @@ func _draw_obj(o: Dictionary) -> void:
 		if selected.get("kind","")=="obj" and selected.ref==o: draw_arc(bc+Vector2(0,-12),16,0,TAU,20,Color.GOLD,2)
 		return
 	var base:=bc
-	var sway:bool=t in ["tree","bush"] and G.settings.motion>0
+	var sway:bool=t in ["tree","bush"] and G.settings.motion>0 and (camera==null or camera.zoom.x>=1.0)
 	if sway:
 		var wind:=sin(anim_t*1.56+bc.x*0.012)+0.42*sin(anim_t*2.7+bc.y*0.025)
 		draw_set_transform(bc,wind*(0.059 if weather=="storm" else 0.026),Vector2.ONE)

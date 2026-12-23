@@ -301,7 +301,7 @@ func _paving(x:int,y:int,d:float,tier:int,grain:float)->Color:
 	c.a=1.0-smoothstep(6,10.3,edge)
 	return c
 
-func ground(view:Rect2i)->void:
+func ground(canvas:Node2D,view:Rect2i)->void:
 	if w==null: return
 	var tone:=Color.WHITE.lerp(Color("c6daeb"),w.snow_cover)
 	tone.a=0.88-w.snow_cover*0.56
@@ -311,13 +311,13 @@ func ground(view:Rect2i)->void:
 			var mask:int=w.stronghold.streets[cell]
 			if cell.distance_squared_to(w.spawn_cell)<=5: mask=255
 			var size:=Vector2(70,48) if cell.x==w.spawn_cell.x else Vector2(48,48)
-			w.terrain.draw_texture_rect(_trail_tile(mask,absi(cell.x+cell.y)%3),Rect2(w.center_of(cell)-size/2,size),false,tone)
+			canvas.draw_texture_rect(_trail_tile(mask,absi(cell.x+cell.y)%3),Rect2(w.center_of(cell)-size/2,size),false,tone)
 	for cell in junctions:
 		if not view.has_point(cell): continue
 		var index:int=cell.y*w.W+cell.x
 		if w.revealed[index]==0 or w.solid[index]!=0 or w.bgrid[index]!=0: continue
 		var tile:=_trail_tile(junctions[cell],(cell.x+2*cell.y)%3)
-		w.terrain.draw_texture_rect(tile,Rect2(w.center_of(cell)-Vector2(24,24),Vector2(48,48)),false,tone)
+		canvas.draw_texture_rect(tile,Rect2(w.center_of(cell)-Vector2(24,24),Vector2(48,48)),false,tone)
 
 # Separate, cached sprite sheets with the same frame layout and equipment.
 func skin(v,hd:=false)->Texture2D:

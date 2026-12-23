@@ -23,8 +23,16 @@ static func run(root:Node)->void:
 			w._sim(1.0/30)
 			sim+=Time.get_ticks_usec()-t0
 		w.perf={}
-		for i in 60: await root.get_tree().process_frame
+		var before:int=w.chunk_repaints
+		for i in 60:
+			w._process(1.0/30)
+			await root.get_tree().process_frame
 		var line:="PERF zoom %.1f · жителей %d · логика %.2f мс/шаг"%[zoom,w.villagers.size(),sim/60000.0]
 		for key in w.perf: line+=" · %s %.2f мс×%d"%[key,w.perf[key][0]/1000.0/w.perf[key][1],w.perf[key][1]]
-		print(line)
+		print(line+" · кусков перерисовано за 60 кадров %d"%(w.chunk_repaints-before))
+	root.check("Земля рисуется кусками",not w.chunks.is_empty() and w.chunks.values().all(func(c):return c.painted))
+	var count:=w.chunk_repaints
+	w._update_chunks()
+	w._update_chunks()
+	root.check("Без изменений земля не перерисовывается",w.chunk_repaints-count<=w.CHUNKS_PER_FRAME*2)
 	w.queue_free()
