@@ -136,7 +136,7 @@ const STATION_NAME := {"sawmill": "лесопилка", "workshop": "масте�
 const NAMES_M := ["Артём", "Борис", "Глеб", "Дмитрий", "Егор", "Ждан", "Игорь", "Кирилл", "Лев", "Матвей", "Назар", "Олег", "Роман", "Семён", "Тимур", "Фёдор", "Яромир", "Захар", "Гордей", "Мирон"]
 const NAMES_F := ["Алиса", "Вера", "Дарина", "Ева", "Злата", "Ирина", "Лада", "Мира", "Нина", "Ольга", "Полина", "Руслана", "София", "Таисия", "Ульяна", "Фаина", "Яна", "Белла", "Варя", "Майя"]
 
-var settings := {"music": 0.6, "sfx": 0.8, "amb": 0.7, "low_gfx": false, "pan": 0.5, "quality": 1, "detail": 1, "motion": 1, "light": 1, "frames": 2}
+var settings := {"low60": true, "music": 0.6, "sfx": 0.8, "amb": 0.7, "low_gfx": false, "pan": 0.5, "quality": 1, "detail": 1, "motion": 1, "light": 1, "frames": 2}
 var want_continue := false
 var _tex := {}
 const TRACKS := ["hearth","valley","watch","frost","iron","siege","vigil","march","breach","rampart","embers","triumph","giants","market","moonwall","crown","meadow","river","dawn","fair","orchard","road","fireflies","lullaby","stars","snowfall","sleigh","wolves","shields","storm"]
@@ -395,7 +395,7 @@ func choose_profile(index: int) -> void:
 	settings.quality = 1 if index==2 else index
 	for key in ["detail", "motion", "light"]:
 		settings[key] = settings.quality if key=="detail" else index
-	settings.frames = 0 if index == 0 else 2
+	settings.frames = 2   # 30 кадров на «Низкой» выглядели как тормоза
 	apply_settings()
 
 
@@ -415,9 +415,11 @@ func load_settings() -> void:
 			settings[k] = clampi(int(d.get(k,legacy)),0,3)
 		if settings.quality==2: settings.quality=1
 		if settings.detail==2: settings.detail=1
-		settings.frames = clampi(int(d.get("frames",0 if legacy == 0 else 2)),0,FPS.size()-1)
+		settings.frames = clampi(int(d.get("frames",2)),0,FPS.size()-1)
 		if not d.has("fps_limit") and settings.frames>=3: settings.frames=mini(5,settings.frames+1)
 		elif d.has("fps_limit") and FPS.has(int(d.fps_limit)): settings.frames=FPS.find(int(d.fps_limit))
+		# прежняя «Низкая» ставила предел 30 кадров: один раз поднимаем до 60
+		if not d.has("low60") and settings.quality==0 and settings.frames==0: settings.frames=2
 
 
 func save_settings() -> void:
@@ -639,7 +641,7 @@ func build_settings_box(parent: Control) -> void:
 	var custom := false
 	for key in ["detail","motion","light"]:
 		custom = custom or settings[key] != settings.quality
-	custom = custom or settings.frames != (0 if settings.quality == 0 else 2)
+	custom = custom or settings.frames != 2
 	for i in PRESETS.size():
 		var button := Button.new()
 		button.text = PRESETS[i]

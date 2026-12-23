@@ -65,6 +65,17 @@ static func run(root)->void:
 		w.raid_on=false
 		w.sync_gates()
 		root.check("Открытие после тревоги",w.walkable_px(origin) and not w.walkable_px(origin+Vector2.LEFT*32))
+		var wolf=w.spawn_animal("wolf",origin+Vector2.DOWN*64)
+		w.gate_scan=0.0
+		w._watch_gates(0.1)
+		var villager=w.villagers[0]
+		root.check("Ворота закрываются, когда зверь у города",w.gate_alarm and not w.walkable_px(origin) and villager.guard_pass(origin) and not w.astar.is_point_solid(point))
+		wolf.alive=false
+		w.animals.erase(wolf)
+		w.gate_hold=0.0
+		w.gate_scan=0.0
+		w._watch_gates(0.1)
+		root.check("Ворота открываются, когда зверь ушёл",not w.gate_alarm and w.walkable_px(origin))
 		var bird=w.spawn_animal("bird",origin+Vector2.RIGHT*100)
 		bird.target=origin-Vector2.RIGHT*70
 		bird.timer=6

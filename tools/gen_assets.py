@@ -1051,7 +1051,6 @@ def make_upgrades():
     for x in (11, 40):
         window(img, x, 80 - 4 - 38 + 17)
     rect(img, 16, 59, 18, 63, C('#ffd860'))
-    rect(img, 2, 53, 62, 54, SILVER)
     save(outline(img), "b_house_3")
     # склад
     img = cottage(96, 76, WOOD, REDROOF, 822, wins=2, wallh=28, roofh=22, plank=True, timber=False, door_x=38)

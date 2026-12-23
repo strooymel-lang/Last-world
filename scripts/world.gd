@@ -846,7 +846,7 @@ func guard_path(pos: Vector2, cell: Vector2i):
 		solid[gate.y*W+gate.x]=0
 	var route=path_any(pos,[cell])
 	for gate in alarm_gates:
-		astar.set_point_solid(Vector2i(gate.x,gate.y),true)
+		astar.set_point_solid(Vector2i(gate.x,gate.y),raid_on)
 		solid[gate.y*W+gate.x]=1
 	return route
 
@@ -1870,7 +1870,7 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) ->
 		bgrid[fc.y * W + fc.x] = b.id
 		if bool(info.solid):
 			_set_blocked(fc, true)
-	if t=="gate" and raid_on: sync_gates()
+	if t=="gate" and gate_alarm: sync_gates()
 	if not free:
 		G.sfx("click")
 	return b
@@ -2705,13 +2705,44 @@ func _purge_chat(delta: float) -> void:
 
 var alarm_gates:=[]
 var gate_alarm:=false
+var gate_raid:=false
+var gate_hold:=0.0
+var gate_scan:=0.0
+
+# Ворота закрыты во время волны и пока враг у города. Вне волны свои проходят, чтобы никто не застрял снаружи.
 func sync_gates()->void:
-	gate_alarm=raid_on
+	gate_raid=raid_on
+	gate_alarm=raid_on or gate_hold>0.0
 	alarm_gates.clear()
 	for b in buildings.values():
 		if b.type!="gate": continue
-		_set_blocked(Vector2i(b.x,b.y),raid_on)
-		if raid_on: alarm_gates.append(b)
+		var cell:=Vector2i(b.x,b.y)
+		_set_blocked(cell,gate_alarm)
+		if gate_alarm:
+			alarm_gates.append(b)
+			if not raid_on and astar_ready: astar.set_point_solid(cell,false)
+
+func _town_threatened()->bool:
+	var gates:=buildings.values().filter(func(b):return b.type=="gate" and b.done)
+	if gates.is_empty(): return false
+	for a in animals:
+		if not a.alive or not a.hostile(): continue
+		if cell_of(a.pos).distance_squared_to(spawn_cell)<=100: return true
+		for b in gates:
+			if a.pos.distance_squared_to(center_of(Vector2i(b.x,b.y)))<200.0*200.0: return true
+	return false
+
+func _watch_gates(delta:float)->void:
+	if frozen or speed<=0.0: return
+	gate_hold=maxf(0.0,gate_hold-delta)
+	gate_scan-=delta
+	if gate_scan<=0.0:
+		gate_scan=0.5
+		if _town_threatened(): gate_hold=8.0
+	if (raid_on or gate_hold>0.0)!=gate_alarm or raid_on!=gate_raid:
+		var was:=gate_alarm
+		sync_gates()
+		if gate_alarm and not was and not alarm_gates.is_empty(): msg("Враг у города: ворота закрыты!")
 
 var sim_acc:=0.0
 var blend:=1.0
@@ -2777,7 +2808,7 @@ func _separate_villagers() -> void:
 
 
 func _sim(dt: float) -> void:
-	if gate_alarm!=raid_on: sync_gates()
+	_watch_gates(delta)
 	var in_flight := shots.size()
 	var old_season:=season()
 	time_s += dt
@@ -4445,7 +4476,7 @@ func _draw_building(b: Dictionary) -> void:
 	var tex_name: String = str(info.tex)
 	var blv: int = mini(int(b.get("lvl", 1)), 3)
 	if b.type=="gate":
-		if not raid_on: tex_name="b_gate_open"
+		if not gate_alarm: tex_name="b_gate_open"
 		# Short rails bridge the vertical cell seams without drawing a wall under the arch.
 		var mask:=wall_mask(Vector2i(b.x,b.y))
 		for sign_y in [-1,1]:

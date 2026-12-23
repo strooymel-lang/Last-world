@@ -413,7 +413,7 @@ func _needs(dt: float) -> void:
 
 # ------------------------------------------------------------------ движение
 func guard_pass(point:Vector2)->bool:
-	if not G.is_fighter(prof): return false
+	if w.raid_on and not G.is_fighter(prof): return false
 	var c:Vector2i=w.cell_of(point)
 	for gate in w.alarm_gates:
 		if Vector2i(gate.x,gate.y)==c: return true
