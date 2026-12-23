@@ -3768,7 +3768,9 @@ func _paint_ground_over(at:Vector2i)->void:
 					_ground_sprite(canvas, drift_tex, Rect2(0, 0, 32, 16), center_of(Vector2i(x, y)) + Vector2(0, 10), hs % 2 == 0, Color(1, 1, 1, clampf((snow_cover - 0.25) * 2.0, 0.0, 1.0)))
 				if man_tex != null and hs % 131 == 0 and Vector2(Vector2i(x, y) - spawn_cell).length() < 10.0:
 					_ground_sprite(canvas, man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
+	var started:=Time.get_ticks_usec()
 	_paint_litter(canvas, cells)
+	_clock("litter",started)
 	province.ground(canvas, cells)
 
 # Непрозрачность снега задаётся в углах клетки (среднее четырёх соседних), поэтому у костра нет квадратов.
@@ -3784,9 +3786,12 @@ func _snow_tile(canvas:Node2D,x:int,y:int,variant:int,snow_tex:Texture2D)->void:
 			for off in [Vector2i(-1,-1),Vector2i(0,-1),Vector2i(-1,0),Vector2i(0,0)]:
 				var n:Vector2i=Vector2i(x,y)+corner+off
 				sum+=float(thaw.get(n.y*W+n.x,0.0))
-		var n:=corner_noise(x+corner.x,y+corner.y)
-		var alpha:=cover_alpha(snow_cover,n)*(1.0-melt_mix(minf(1.0,sum*0.25),n))
-		if sum>0 or snow_cover<0.999: melted=true
+		var alpha:=1.0
+		# шум нужен только там, где снег неровный: при полном покрове не тратим время
+		if sum>0 or snow_cover<0.999:
+			var n:=corner_noise(x+corner.x,y+corner.y)
+			alpha=cover_alpha(snow_cover,n)*(1.0-melt_mix(minf(1.0,sum*0.25),n))
+			melted=true
 		pts.append(Vector2(x+corner.x,y+corner.y)*T)
 		cols.append(Color(1,1,1,alpha))
 		uvs.append(Vector2((variant+corner.x)*T/width,corner.y))

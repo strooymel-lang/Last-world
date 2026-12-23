@@ -55,6 +55,7 @@ static func run(root:Node)->void:
 			await root.get_tree().process_frame
 			var line:="PERF %s · графика %d · частиц до %d из %d · %.3f мс/кадр"%[case[0],q,most,Foliage.budget(),spent/240000.0]
 			if w.perf.has("ground"): line+=" · кусок земли %.2f мс"%(w.perf.ground[0]/1000.0/w.perf.ground[1])
+			if w.perf.has("litter"): line+=" · листва куска %.2f мс"%(w.perf.litter[0]/1000.0/w.perf.litter[1])
 			print(line)
 			root.check("Частицы в пределах бюджета",most<=Foliage.budget())
 	G.settings.quality=1
