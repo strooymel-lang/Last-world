@@ -3452,7 +3452,7 @@ func _paint_ground()->void:
 					terrain.draw_texture(art.plant(variant,false),Vector2(x*T+(hh>>3)%12-4,y*T+4+(hh>>6)%14))
 			if snow_tex != null and t > G.T_SHALLOW:
 				var hs := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
-				_snow_tile(x, y, hs % 4)
+				_snow_tile(x, y, hs % 4, snow_tex)
 				if bgrid[i] == 0 and objs[i] == null and not thaw.has(i):
 					if drift_tex != null and hs % 100 < 12:
 						_ground_sprite(drift_tex, Rect2(0, 0, 32, 16), center_of(Vector2i(x, y)) + Vector2(0, 10), hs % 2 == 0, Color(1, 1, 1, clampf((snow_cover - 0.25) * 2.0, 0.0, 1.0)))
@@ -3462,7 +3462,7 @@ func _paint_ground()->void:
 	province.ground(terrain_view)
 
 # Непрозрачность снега задаётся в углах клетки (среднее четырёх соседних), поэтому у костра нет квадратов.
-func _snow_tile(x:int,y:int,variant:int)->void:
+func _snow_tile(x:int,y:int,variant:int,snow_tex:Texture2D)->void:
 	var pts:=PackedVector2Array()
 	var cols:=PackedColorArray()
 	var uvs:=PackedVector2Array()
