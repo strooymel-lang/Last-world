@@ -14,6 +14,7 @@ var age := 25
 const MAXHP := 170.0
 const WARRIOR_HP := 115.0
 const ARMOR_MAX := 100.0
+const SWIM_DRAIN := 20.0
 const ARROW_MAX := 10
 const ARMOR_COST := {"bread": 10, "medicine": 15, "iron": 10}
 const ARROW_COST := {"wood": 10}
@@ -220,13 +221,12 @@ func _swim_tick(dt: float) -> void:
 	# шкала дыхания: в глубокой воде тратится быстро, на суше восстанавливается
 	var deep: bool = w.in_deep_px(pos)
 	var wet: bool = deep or w.is_shallow_px(pos)
-	if deep:
-		swim = maxf(0.0, swim - 7.0 * dt)
-	elif wet:
-		swim = maxf(0.0, swim - 0.8 * dt)
+	if wet:
+		# запаса хватает ровно на 5 секунд в любой воде
+		swim = maxf(0.0, swim - SWIM_DRAIN * dt)
 	else:
-		swim = minf(100.0, swim + 12.0 * dt)
-	if wet and swim < 55.0 and goal != "shore" and state != "sleep":
+		swim = minf(100.0, swim + 40.0 * dt)
+	if wet and swim < 30.0 and goal != "shore" and state != "sleep":
 		var land = w.nearest_land_px(pos)
 		if land != null:
 			var sp = w.path_any(pos, w.land_cells_near(pos, 10, 8))

@@ -672,7 +672,7 @@ func _cell_weight(i: int) -> float:
 	if tiles[i] == G.T_DEEP:
 		return 200.0
 	if tiles[i] == G.T_SHALLOW:
-		return 2.0
+		return 8.0
 	var o = objs[i]
 	if o != null and (o.t == "tree" or o.t == "dead"):
 		return 2.5
@@ -735,6 +735,8 @@ func _free_neighbor(c: Vector2i) -> Variant:
 	return null
 
 
+const MAX_FORD := 3
+
 func _astar_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var f := from
@@ -756,6 +758,17 @@ func _astar_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 			left_deep = true
 		elif left_deep:
 			return PackedVector2Array()
+	# броды длиннее трёх клеток не переходим: за это время кончается воздух
+	var on_land := tiles[p[0].y * W + p[0].x] > G.T_SHALLOW
+	var run := 0
+	for pc in p:
+		if tiles[pc.y * W + pc.x] > G.T_SHALLOW:
+			on_land = true
+			run = 0
+		elif on_land:
+			run += 1
+			if run > MAX_FORD:
+				return PackedVector2Array()
 	for k in range(1, p.size()):
 		out.append(center_of(p[k]))
 	if p.size() == 1 and out.is_empty():
@@ -1837,6 +1850,7 @@ func finish_building(b: Dictionary) -> void:
 	b.done = true
 	if stronghold!=null: stronghold.data.built=int(stronghold.data.get("built",0))+1
 	b.prog = 1.0
+	b.lit_at = anim_t
 	var r := 5
 	if b.type == "tower":
 		r = 11
@@ -3928,7 +3942,71 @@ func _draw_bricks(art: Texture2D, src: Rect2, size: Vector2, feet: Vector2, flip
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+# Сколько камней и палок уже лежит при таком прогрессе стройки.
+static func campfire_parts(progress: float) -> Vector2i:
+	return Vector2i(clampi(ceili(progress / 0.4 * 8.0), 0, 8), clampi(floori((progress - 0.4) / 0.6 * 7.0), 0, 6))
+
+
+func _draw_campfire(b: Dictionary) -> void:
+	var at := Vector2((b.x + b.sx * 0.5) * T, (b.y + b.sy) * T - 9).round()
+	var level := clampi(int(b.get("lvl", 1)), 1, 3)
+	var size := 1.0 + (level - 1) * 0.18
+	var parts := Vector2i(8, 6) if b.done else campfire_parts(float(b.prog))
+	_shadow(at + Vector2(0, 2), 14.0 * size)
+	for i in parts.x:
+		var spot := at + Vector2(cos(i * TAU / 8.0) * 12.0, sin(i * TAU / 8.0) * 5.5) * size
+		draw_circle(spot, 3.2 * size, Color("4b4650"))
+		draw_circle(spot + Vector2(-0.6, -0.8), 2.2 * size, Color("8d8791") if level < 3 else Color("c2a15a"))
+	for i in parts.y:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var low := at + Vector2(side * (9.0 - i), 3.0 - (i % 3) * 2.0) * size
+		var high := at + Vector2(-side * (2.0 + i % 3), -7.0 - (i % 2) * 2.0) * size
+		draw_line(low, high, Color("3b2317"), 4.0 * size)
+		draw_line(low, high, Color("8a5a32"), 2.0 * size)
+	var burning: bool = b.done and campfire_lit(b)
+	if burning:
+		# после стройки огонь разгорается за полторы секунды
+		var grow := clampf((anim_t - float(b.get("lit_at", -10.0))) / 1.5, 0.15, 1.0)
+		var seed_t := anim_t + float(b.id) * 1.7
+		var radius := (24.0 + sin(seed_t * 8.0) * 2.5) * size * grow
+		draw_texture_rect(G.tex("glow"), Rect2(at - Vector2(radius, radius + 8), Vector2(radius, radius) * 2), false, Color(1, 0.62, 0.18, 0.5))
+		for layer in [[Color("d8431c"), 1.0, 8.0], [Color("f89422"), 0.74, 5.8], [Color("ffe36b"), 0.45, 3.4]]:
+			for tongue in 3:
+				var x := (tongue - 1) * 4.5 * size * float(layer[1])
+				var flick := sin(seed_t * (9.0 + tongue * 2.3) + tongue * 2.1) * 0.5 + sin(seed_t * 15.7 + tongue) * 0.25
+				var height := (17.0 if tongue == 1 else 11.0) * size * float(layer[1]) * grow * (1.0 + flick * 0.45)
+				var half := float(layer[2]) * 0.6 * size * grow
+				var lean := sin(seed_t * 6.0 + tongue * 1.9) * 3.5 * float(layer[1])
+				var base := at + Vector2(x, -2)
+				draw_colored_polygon(PackedVector2Array([
+					base + Vector2(-half, -height * 0.25), base + Vector2(-half * 0.5 + lean * 0.4, -height * 0.65),
+					base + Vector2(lean, -height), base + Vector2(half * 0.7 + lean * 0.3, -height * 0.55),
+					base + Vector2(half, -height * 0.2), base + Vector2(0, 2)]), layer[0])
+		for k in 5:
+			var ph := fmod(seed_t * 0.9 + k * 0.2, 1.0)
+			draw_circle(at + Vector2(sin(ph * 9.0 + k * 2.0) * 7.0, -12.0 - ph * 30.0) * size, 1.3 * (1.0 - ph * 0.6), Color(1.0, 0.8 - ph * 0.35, 0.2, 1.0 - ph))
+	elif b.done:
+		for k in 3:
+			var ph := fmod(anim_t * 0.25 + k * 0.33 + b.id * 0.2, 1.0)
+			draw_circle(at + Vector2(sin(ph * 6.0 + k) * 4.0, -8.0 - ph * 26.0), 2.0 + ph * 3.0, Color(0.55, 0.55, 0.6, 0.35 * (1.0 - ph)))
+	if not b.done:
+		_seconds_text(at + Vector2(-14, -16), site_eta(b))
+		draw_rect(Rect2(at + Vector2(-16, 9), Vector2(32, 4)), Color(0, 0, 0, 0.75))
+		draw_rect(Rect2(at + Vector2(-16, 9), Vector2(32.0 * float(b.prog), 4)), Color(0.95, 0.75, 0.25))
+	elif float(b.upg) > 0.0:
+		_seconds_text(at + Vector2(-14, -34), site_eta(b))
+	if selected.get("kind", "") == "building" and selected.ref == b:
+		draw_rect(Rect2(int(b.x) * T, int(b.y) * T, int(b.sx) * T, int(b.sy) * T), Color(1, 0.9, 0.3), false, 2.0)
+	if stronghold != null and b.done:
+		stronghold.draw_post(b, at)
+	elif b.get("wounds", 0) > 0:
+		health_strip(at + Vector2(0, 12), 160 * b.lvl - b.wounds, 160 * b.lvl)
+
+
 func _draw_building(b: Dictionary) -> void:
+	if b.type == "campfire":
+		_draw_campfire(b)
+		return
 	var info: Dictionary = G.BUILD[b.type]
 	var brot: int = int(b.get("rot", 0))
 	var tex_name: String = str(info.tex)

@@ -87,6 +87,8 @@ func routes()->void:
 		if b.type=="farm":
 			key+="f%d/%d/%d/%d;"%[b.id,b.x,b.y,b.sx]
 			continue
+		if b.type=="campfire":
+			continue
 		if not b.done:
 			key+="b%d/%d/%d;"%[b.id,b.x,b.y]
 			continue

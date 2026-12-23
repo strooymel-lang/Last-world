@@ -12,6 +12,9 @@ static func run(root)->void:
 			var house=w.place_building("house",w.spawn_cell+Vector2i(3,-2),true)
 			house.prog=1.0
 			house.done=true
+			var second=w.place_building("house",w.spawn_cell+Vector2i(-4,2),true)
+			second.prog=1.0
+			second.done=true
 			p.routes()
 		for profile in [0,1,3]:
 			G.choose_profile(profile)

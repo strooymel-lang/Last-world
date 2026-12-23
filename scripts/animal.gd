@@ -318,12 +318,10 @@ func _tick_ai(dt: float) -> void:
 func _swim_tick(spd: float, dt: float) -> bool:
 	# шкала дыхания: глубина съедает её, на суше она восстанавливается. Устав, зверь плывёт к берегу.
 	var deep: bool = w.in_deep_px(pos)
-	if deep:
-		swim = maxf(0.0, swim - 6.0 * dt)
-	elif w.in_water_px(pos):
-		swim = maxf(0.0, swim - 0.7 * dt)
+	if w.in_water_px(pos):
+		swim = maxf(0.0, swim - 20.0 * dt)
 	else:
-		swim = minf(100.0, swim + 14.0 * dt)
+		swim = minf(100.0, swim + 40.0 * dt)
 	if swim <= 0.0 and deep:
 		hp -= 5.0 * dt
 		if hp <= 0.0:

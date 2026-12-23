@@ -85,6 +85,22 @@ func update_checks() -> void:
 		var out: PackedVector2Array = w.path_any(w.center_of(deep), w.land_cells_near(w.center_of(deep)))
 		var shore: Vector2 = out[out.size() - 1]
 		check("из глубины на берег путь есть, обратно в глубину нет", w.path_any(shore, [deep]) == null)
+	var diver: Villager = w.villagers[1]
+	for i in World.W * World.H:
+		if w.tiles[i] == G.T_SHALLOW:
+			diver.pos = w.center_of(Vector2i(i % World.W, i / World.W))
+			diver.swim = 100.0
+			diver.state = "sleep"
+			for step in 49:
+				diver._swim_tick(0.1)
+			var left := diver.swim
+			diver._swim_tick(0.2)
+			check("запас воздуха в воде кончается за 5 секунд", left > 0.0 and diver.swim == 0.0, "%.1f %.1f" % [left, diver.swim])
+			break
+	check("костёр: сначала камни, потом палки", World.campfire_parts(0.0) == Vector2i(0, 0) and World.campfire_parts(0.4) == Vector2i(8, 0) and World.campfire_parts(1.0) == Vector2i(8, 6))
+	var fire = w.place_building("campfire", find_free(w, "campfire", 0, []), true)
+	w.finish_building(fire)
+	check("достроенный костёр разгорается", fire.has("lit_at"))
 	var house = w.place_building("house", find_free(w, "house", 0, []), true)
 	check("стройка дома вчетверо дольше базовой", house.time == 4.0 * float(G.BUILD.house.time))
 	var bricks := World.brick_count(Vector2(64, 60))
