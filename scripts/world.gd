@@ -87,6 +87,8 @@ var raid_cd := FIRST_RAID_DELAY
 var tiers=preload("res://scripts/facades.gd").new()
 var province=preload("res://scripts/province.gd").new()
 var snow_cover := 0.0
+var leaf_litter := 0.0   # опавшая листва под лиственными деревьями, 0..1
+var foliage: Foliage
 var horse_pos := Vector2.ZERO
 var horse_goal := Vector2.ZERO
 var horse_wait := 0.0
@@ -905,6 +907,8 @@ func new_world(sd: int, endless := false) -> void:
 func _alloc() -> void:
 	_clear_chunks()
 	thaw.clear()
+	leaf_litter = 0.0
+	if foliage != null: foliage.bits.clear()
 	heat_sources.clear()
 	warmth_tick=0
 	bear_year=-1
@@ -2768,6 +2772,11 @@ func _process(delta: float) -> void:
 	light_acc+=delta
 	_update_visuals(delta)
 	_refresh_ground()
+	if foliage == null and camera != null:
+		foliage = Foliage.new()
+		foliage.world = self
+		add_child(foliage)
+	if foliage != null: foliage.tick(delta)
 	queue_redraw()
 
 
@@ -2823,6 +2832,7 @@ func _sim(dt: float) -> void:
 	_update_chat(dt)
 	wild_attack_cd = maxf(0.0, wild_attack_cd - real_dt(dt))
 	_update_snow(dt)
+	_update_litter(dt)
 	warn_cd = maxf(0.0, warn_cd - dt)
 	upg_cd = maxf(0.0, upg_cd - dt)
 	_update_weather(dt)
@@ -3018,6 +3028,62 @@ func _update_snow(dt: float) -> void:
 		snow_cover = move_toward(snow_cover, 1.0, dt / 95.0)
 	elif season()!=3 and ambient_temp() > 1.0:
 		snow_cover = move_toward(snow_cover, 0.0, dt / 180.0)
+
+
+func _update_litter(dt: float) -> void:
+	match season():
+		2: leaf_litter = move_toward(leaf_litter, 1.0, dt / (G.DAY_LEN * 2.5))
+		3: pass  # зимой лежит под снегом
+		_: leaf_litter = move_toward(leaf_litter, 0.0, dt / (G.DAY_LEN * 2.0))
+
+
+# Ели и сосны не облетают. Набор деревьев на «Ультра» другой.
+static func deciduous(v: int) -> bool:
+	return v % 6 >= (2 if G.ultra != null else 3)
+
+
+# Стабильный шум в углу клетки, общий для четырёх соседей.
+static func corner_noise(x: int, y: int) -> float:
+	return float((((x * 374761393) ^ (y * 668265263)) >> 5) & 255) / 255.0
+
+
+# Снег ложится и сходит пятнами; при полном покрове ровный.
+static func cover_alpha(cover: float, n: float) -> float:
+	return clampf(cover * 1.6 - n * 0.6, 0.0, 1.0)
+
+
+# Неровный край проталины; без тепла 0, у самого огня 1.
+static func melt_mix(s: float, n: float) -> float:
+	return clampf(s + (n - 0.5) * 0.9 * (1.0 - s) * minf(1.0, s * 4.0), 0.0, 1.0)
+
+
+func _paint_litter(canvas: Node2D, cells: Rect2i) -> void:
+	var seen := 1.0 - _snow_alpha()
+	if leaf_litter <= 0.01 or seen <= 0.01:
+		return
+	var q := int(G.settings.quality)
+	var most := 6 if q <= 0 else (16 if q >= 3 else 10)
+	var count := ceili(most * leaf_litter)
+	var alpha := clampf(leaf_litter * 4.0, 0.0, 1.0) * seen
+	var rot := 0.45 if season() == 0 else 0.0
+	var leaf := Foliage.leaf_texture()
+	for y in range(cells.position.y, cells.end.y):
+		for x in range(cells.position.x, cells.end.x):
+			var i := y * W + x
+			var o = objs[i]
+			if o == null or o.t != "tree" or not revealed[i] or bgrid[i] != 0 or not deciduous(int(o.v)):
+				continue
+			var feet := Vector2(x * T + T * 0.5, y * T + 28)
+			for k in count:
+				var h := hash(Vector3i(x, y, k))
+				var angle := float(h & 1023) / 1024.0 * TAU
+				var dist := sqrt(float((h >> 10) & 255) / 255.0)
+				var color: Color = Foliage.COLORS[(h >> 18) % Foliage.COLORS.size()]
+				color = color.darkened(0.12 + rot)
+				color.a = alpha
+				canvas.draw_set_transform(feet + Vector2(cos(angle) * 18.0, sin(angle) * 8.0) * dist, float((h >> 20) & 63) * 0.1, Vector2(0.62, 0.62))
+				canvas.draw_texture(leaf, Vector2(-5, -3), color)
+	canvas.draw_set_transform(Vector2.ZERO)
 
 
 func _update_weather(dt: float) -> void:
@@ -3518,7 +3584,7 @@ func _chunk(at:Vector2i)->Dictionary:
 func _chunk_key(at:Vector2i,chunk:Dictionary)->Array:
 	# вдали волны неразличимы, поэтому вода там не анимируется
 	var wave:int=chunk_wave if chunk.water and camera.zoom.x>=0.85 else 0
-	return [wave,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),chunk_heat.get(at,0),province.junctions.size(),province.route_key,province.data.get("progress",0),stronghold!=null,G.ultra!=null]
+	return [wave,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),int(leaf_litter*16),season()==0,int(G.settings.quality),chunk_heat.get(at,0),province.junctions.size(),province.route_key,province.data.get("progress",0),stronghold!=null,G.ultra!=null]
 
 func _update_chunks()->void:
 	if tile_tex.is_empty() or terrain_view.size.x<=0 or terrain_view.size.y<=0: return
@@ -3589,7 +3655,9 @@ func _check_trees(at:Vector2i)->void:
 # Объект убран: его кусок обновляется в этом же кадре.
 func _trees_changed(i:int)->void:
 	var at:=Vector2i(i%W,i/W)/CHUNK
-	if chunks.has(at): chunks[at].tree_key=[]
+	if chunks.has(at):
+		chunks[at].tree_key=[]
+		if leaf_litter>0.0: chunks[at].over.queue_redraw()
 
 func _paint_trees(at:Vector2i)->void:
 	if not chunks.has(at): return
@@ -3700,6 +3768,7 @@ func _paint_ground_over(at:Vector2i)->void:
 					_ground_sprite(canvas, drift_tex, Rect2(0, 0, 32, 16), center_of(Vector2i(x, y)) + Vector2(0, 10), hs % 2 == 0, Color(1, 1, 1, clampf((snow_cover - 0.25) * 2.0, 0.0, 1.0)))
 				if man_tex != null and hs % 131 == 0 and Vector2(Vector2i(x, y) - spawn_cell).length() < 10.0:
 					_ground_sprite(canvas, man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
+	_paint_litter(canvas, cells)
 	province.ground(canvas, cells)
 
 # Непрозрачность снега задаётся в углах клетки (среднее четырёх соседних), поэтому у костра нет квадратов.
@@ -3715,9 +3784,11 @@ func _snow_tile(canvas:Node2D,x:int,y:int,variant:int,snow_tex:Texture2D)->void:
 			for off in [Vector2i(-1,-1),Vector2i(0,-1),Vector2i(-1,0),Vector2i(0,0)]:
 				var n:Vector2i=Vector2i(x,y)+corner+off
 				sum+=float(thaw.get(n.y*W+n.x,0.0))
-		if sum>0: melted=true
+		var n:=corner_noise(x+corner.x,y+corner.y)
+		var alpha:=cover_alpha(snow_cover,n)*(1.0-melt_mix(minf(1.0,sum*0.25),n))
+		if sum>0 or snow_cover<0.999: melted=true
 		pts.append(Vector2(x+corner.x,y+corner.y)*T)
-		cols.append(Color(1,1,1,snow_cover*(1.0-sum*0.25)))
+		cols.append(Color(1,1,1,alpha))
 		uvs.append(Vector2((variant+corner.x)*T/width,corner.y))
 	if melted:
 		canvas.draw_primitive(pts,cols,uvs,snow_tex)
@@ -4802,7 +4873,7 @@ func to_dict() -> Dictionary:
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
-		"horse": [horse_pos.x, horse_pos.y],"horse_rest":horse_rest,"horse_walk":horse_walk, "raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover,"melt":thaw.duplicate(), "wild_attack_cd": wild_attack_cd}
+		"horse": [horse_pos.x, horse_pos.y],"horse_rest":horse_rest,"horse_walk":horse_walk, "raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover, "leaf_litter": leaf_litter,"melt":thaw.duplicate(), "wild_attack_cd": wild_attack_cd}
 
 
 func load_dict(d: Dictionary) -> bool:
@@ -4867,6 +4938,9 @@ func load_dict(d: Dictionary) -> bool:
 	for q in d.craft:
 		craft_queue.append({"id": str(q.id), "left": float(q.left), "name": str(q.name)})
 	_finish_setup()
+	# старые сохранения: осенью и зимой листва уже должна лежать
+	var autumn_part := clampf(fmod(time_s / G.DAY_LEN, 3.0) / 2.5, 0.0, 1.0)
+	leaf_litter = clampf(float(d.get("leaf_litter", autumn_part if season() == 2 else (1.0 if season() == 3 else 0.0))), 0.0, 1.0)
 	for i in d.get("melt",{}): thaw[int(i)]=clampf(float(d.melt[i]),0,1)
 	villagers = []
 	for vd in d.v:

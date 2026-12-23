@@ -1639,13 +1639,12 @@ func _draw_weather() -> void:
 				streaks[i*2+1]=tip+Vector2(2.5,-9-i%5)
 			fx_ctl.draw_multiline(streaks,Color(0.74,0.86,1.0,0.52),1.1)
 	elif world.weather == "snow":
+		# круглые хлопья разного размера
+		var dot:=Foliage.dot_texture()
 		for i in rain_count:
-			var p: Vector2 = particles[i]
-			var center:=p*s
-			var arm:=Vector2.from_angle(i+world.anim_t*0.56)*(1.8+i%3)
-			for k in 3:
-				fx_ctl.draw_line(center-arm,center+arm,Color(0.92,0.97,1,0.4),1.0,true)
-				arm=arm.rotated(PI/3)
+			var center: Vector2 = particles[i]*s
+			var r := 1.5+float(i%7)*0.45
+			fx_ctl.draw_texture_rect(dot,Rect2(center-Vector2(r,r),Vector2(r,r)*2.0),false,Color(0.93,0.97,1,0.5+0.07*(i%5)))
 	if flash > 0.0:
 		fx_ctl.draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 1, flash * 0.5))
 

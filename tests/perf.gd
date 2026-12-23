@@ -30,6 +30,44 @@ static func run(root:Node)->void:
 		var line:="PERF zoom %.1f · жителей %d · логика %.2f мс/шаг"%[zoom,w.villagers.size(),sim/60000.0]
 		for key in w.perf: line+=" · %s %.2f мс×%d"%[key,w.perf[key][0]/1000.0/w.perf[key][1],w.perf[key][1]]
 		print(line+" · кусков перерисовано за 60 кадров %d"%(w.chunk_repaints-before))
+	# осень с листопадом и весенние пятна снега: сколько стоят новые эффекты
+	for case in [["осень",6.5,0.0,1.0],["оттепель",9.5,0.5,1.0],["зима",9.5,1.0,0.0]]:
+		for q in [0,1,3]:
+			G.settings.quality=q
+			w.time_s=G.DAY_LEN*case[1]
+			w.snow_cover=case[2]
+			w.leaf_litter=case[3]
+			cam.zoom=Vector2(0.8,0.8)
+			w._process(1.0/30)
+			w.foliage.bits.clear()
+			w.foliage.scan_t=0.0
+			var spent:=0
+			var most:=0
+			for i in 240:
+				var t0:=Time.get_ticks_usec()
+				w.foliage.tick(1.0/30)
+				spent+=Time.get_ticks_usec()-t0
+				most=maxi(most,w.foliage.bits.size())
+				await root.get_tree().process_frame
+			w.perf={}
+			for chunk in w.chunks.values(): chunk.dirty=true
+			w._process(1.0/30)
+			await root.get_tree().process_frame
+			var line:="PERF %s · графика %d · частиц до %d из %d · %.3f мс/кадр"%[case[0],q,most,Foliage.budget(),spent/240000.0]
+			if w.perf.has("ground"): line+=" · кусок земли %.2f мс"%(w.perf.ground[0]/1000.0/w.perf.ground[1])
+			print(line)
+			root.check("Частицы в пределах бюджета",most<=Foliage.budget())
+	G.settings.quality=1
+	# что дороже в логике: жители или звери
+	var t_v:=Time.get_ticks_usec()
+	for i in 60:
+		for v in w.villagers: v.tick(1.0/30)
+	t_v=Time.get_ticks_usec()-t_v
+	var t_a:=Time.get_ticks_usec()
+	for i in 60:
+		for a in w.animals: a.tick(1.0/30)
+	t_a=Time.get_ticks_usec()-t_a
+	print("PERF логика по частям: жители %.2f мс/шаг (%d) · звери %.2f мс/шаг (%d)"%[t_v/60000.0,w.villagers.size(),t_a/60000.0,w.animals.size()])
 	cam.zoom=Vector2(0.5,0.5)
 	for i in 3:
 		w._process(1.0/30)
