@@ -3487,7 +3487,7 @@ func _chunk(at:Vector2i)->Dictionary:
 func _chunk_key(at:Vector2i,chunk:Dictionary)->Array:
 	# вдали волны неразличимы, поэтому вода там не анимируется
 	var wave:int=chunk_wave if chunk.water and camera.zoom.x>=0.85 else 0
-	return [wave,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),chunk_heat.get(at,0),province.junctions.size(),province.route_key,province.data.get("progress",0),stronghold!=null]
+	return [wave,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),chunk_heat.get(at,0),province.junctions.size(),province.route_key,province.data.get("progress",0),stronghold!=null,G.ultra!=null]
 
 func _update_chunks()->void:
 	if tile_tex.is_empty() or terrain_view.size.x<=0 or terrain_view.size.y<=0: return
