@@ -1717,7 +1717,7 @@ func victory_show() -> void:
 	for i in 36:
 		var base: Vector2 = spots[i % spots.size()]
 		var dest := base + Vector2(randf_range(-40, 40), randf_range(-100, -40))
-		fireworks.append({"p": dest, "age": -0.16 * i, "color": BURST_COLORS[i % BURST_COLORS.size()], "origin": base, "quiet": true})
+		fireworks.append({"p": dest, "age": -0.12 * i, "color": BURST_COLORS[i % BURST_COLORS.size()], "origin": base, "quiet": true})
 	G.firework("fw_show")
 	for v in villagers:
 		if v.alive and v.state != "sleep":
