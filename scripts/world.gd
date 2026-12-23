@@ -670,7 +670,7 @@ func _set_blocked(c: Vector2i, on: bool) -> void:
 # =================================================================== пути
 func _cell_weight(i: int) -> float:
 	if tiles[i] == G.T_DEEP:
-		return 8.0
+		return 200.0
 	if tiles[i] == G.T_SHALLOW:
 		return 2.0
 	var o = objs[i]
@@ -747,12 +747,15 @@ func _astar_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 	var p = astar.get_id_path(f, to)
 	if p.is_empty():
 		return PackedVector2Array()
-	var deep_n := 0
+	# Через глубокую воду не ходим: иначе житель тонет, выбирается и идёт тем же путём снова.
+	# Разрешено только выбраться из неё, если путь начинается в глубине.
+	var left_deep := tiles[p[0].y * W + p[0].x] != G.T_DEEP
 	for pc in p:
-		if tiles[pc.y * W + pc.x] == G.T_DEEP:
-			deep_n += 1
-	if deep_n > 14:
-		return PackedVector2Array()
+		var is_deep := tiles[pc.y * W + pc.x] == G.T_DEEP
+		if not is_deep:
+			left_deep = true
+		elif left_deep:
+			return PackedVector2Array()
 	for k in range(1, p.size()):
 		out.append(center_of(p[k]))
 	if p.size() == 1 and out.is_empty():
@@ -1572,7 +1575,7 @@ func upgrade_cost(b: Dictionary) -> Dictionary:
 
 
 func upgrade_time(b: Dictionary) -> float:
-	return maxf(8.0, float(G.BUILD[b.type].time) * 0.5 * float(b.lvl))
+	return maxf(16.0, float(G.BUILD[b.type].time) * float(b.lvl))
 
 
 func can_afford_upgrade(b: Dictionary) -> bool:
@@ -1655,11 +1658,35 @@ func _celebrate(b: Dictionary) -> void:
 		fireworks.append({"p": dest, "age": -0.125*i, "color": BURST_COLORS[i], "origin": base + Vector2.DOWN*10})
 	while fireworks.size() > 24:
 		fireworks.pop_front()
+	G.sfx("fwlaunch", 0.7)
+
+
+# салют на всё село после отбитой волны
+func victory_show() -> void:
+	var spots: Array = []
+	for b in buildings.values():
+		if b.done and b.type not in ["wall", "gate", "farm"]:
+			spots.append(Vector2((b.x + b.sx * 0.5) * T, b.y * T - 6))
+	spots.shuffle()
+	if spots.is_empty():
+		spots.append(settlement_center())
+	for i in 36:
+		var base: Vector2 = spots[i % spots.size()]
+		var dest := base + Vector2(randf_range(-40, 40), randf_range(-100, -40))
+		fireworks.append({"p": dest, "age": -0.16 * i, "color": BURST_COLORS[i % BURST_COLORS.size()], "origin": base})
+	for v in villagers:
+		if v.alive and v.state != "sleep":
+			v.joy_t = randf_range(4.0, 6.0)
 
 
 func _update_fireworks(dt: float) -> void:
 	for i in range(fireworks.size() - 1, -1, -1):
+		var before := float(fireworks[i].age)
 		fireworks[i].age += dt
+		if before < 0.0 and fireworks[i].age >= 0.0:
+			G.sfx("fwlaunch", 0.45)
+		if before < 0.25 and fireworks[i].age >= 0.25 and fireworks[i].age < 1.0:
+			G.sfx("fwboom%d" % randi_range(1, 3), 0.9)
 		if fireworks[i].age > 1.05:
 			fireworks.remove_at(i)
 
@@ -1727,7 +1754,7 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) ->
 	var info: Dictionary = G.BUILD[t]
 	var rs2 := rot_size(t, rot)
 	var b := {"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": rs2.x, "sy": rs2.y, "rot": rot,
-		"prog": 0.0, "done": false, "time": 2.0*float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0, "upg": 0.0, "upg_t": 1.0, "upg_stamp": 0.0, "pri": false}
+		"prog": 0.0, "done": false, "time": 4.0*float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0, "upg": 0.0, "upg_t": 1.0, "upg_stamp": 0.0, "pri": false}
 	next_bid += 1
 	buildings[b.id] = b
 	for fc in footprint_cells(b):
@@ -2218,10 +2245,17 @@ func can_wild_attack(a: Animal) -> bool:
 	return a.pos.distance_to(settlement_center()) > 120.0 or day_num() >= 3
 
 
+const HEAVY_SOURCES := ["петарды", "Гном с дубинкой", "Эльф-лучник"]
+
 func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 	if not v.alive or v.hp <= 0.0:
 		return
 	if stronghold!=null: dmg*=1.0-0.05*int(stronghold.data.get("armor",0))
+	if G.is_fighter(v.prof) and v.armor > 0.0:
+		# динамит, дубинки гномов и стрелы эльфов разбивают броню втрое быстрее зубов
+		var wear := 3.0 if src in HEAVY_SOURCES else 1.0
+		v.armor = maxf(0.0, v.armor - dmg * wear)
+		dmg *= 0.75
 	v.flinch=0.17
 	v.recoil=-1.0 if att!=null and att.pos.x>v.pos.x else 1.0
 	v.hp -= dmg
@@ -2243,7 +2277,19 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 
 
 func fire_arrow(archer, target, dmg: float) -> void:
+	if archer.prof == "archer":
+		if archer.arrows <= 0:
+			return
+		archer.arrows -= 1
 	_launch_arrow(archer.pos + Vector2(0,-13),target,dmg,archer)
+
+
+func enemy_arrow(shooter, target, dmg: float) -> void:
+	var start: Vector2 = shooter.pos + Vector2(0, -16)
+	var aim: Vector2 = target.pos + Vector2(0, -7)
+	shots.append({"a": start, "b": aim, "elapsed": 0.0, "duration": clampf(start.distance_to(aim) / 380.0, 0.18, 0.7),
+		"target": target, "damage": dmg, "owner": null, "hostile": true, "src": "Эльф-лучник"})
+	sfx_at(start, "bow")
 
 
 func _launch_arrow(start: Vector2, target, damage: float, owner = null) -> void:
@@ -2271,8 +2317,8 @@ func _advance_arrows(dt: float, count := -1) -> void:
 		var target = s.target
 		if s.get("hostile",false):
 			if target!=null and target.alive and target.pos.distance_to(s.b)<26:
-				hurt_villager(target,s.damage,"Лучник")
-			elif s.building!=null and buildings.has(s.building.id):
+				hurt_villager(target,s.damage,s.get("src","Лучник"))
+			elif s.get("building")!=null and buildings.has(s.building.id):
 				stronghold.strike(s.building,s.damage)
 			continue
 		if not target.alive:
@@ -2316,6 +2362,10 @@ func hit_animal(a, dmg: float, by) -> void:
 			by.add_skill(by.prof,0.3)
 			return
 		var meat: int = int(Animal.STATS[a.kind].meat)
+		if meat <= 0:
+			by.add_skill(by.prof, 0.3)
+			msg("%s одолел: %s" % [by.vname, Animal.STATS[a.kind].name])
+			return
 		by.carry["meat"] = int(by.carry.get("meat", 0)) + meat
 		by.add_skill(by.prof, 0.2)
 		fx_text(by.pos, "+%d Мясо" % meat, Color(1, 0.6, 0.5))
@@ -2774,10 +2824,13 @@ func _raid_tick(dt: float) -> void:
 			banner.emit("ПОБЕДА! ВОЛНА ОТБИТА", "win")
 			G.sfx("victory")
 			_raid_cleanup(true)
+			victory_show()
 		elif raid_t > 220.0:
 			for a in animals:
 				if a.alive and a.raider:
 					a.raider = false
+					if Animal.STATS[a.kind].get("man", false):
+						a.alive = false
 					a.rest_t = 240.0
 					a.home = a.rhome
 					a.target = a.rhome
@@ -2859,6 +2912,24 @@ func _start_raid() -> void:
 		a.raider = true
 		a.rhome = center_of(pick)
 		a.home = ctr
+	# вместе со зверями приходят гномы и эльфы, когда посёлок уже окреп
+	var men: Array = []
+	if villagers.size() >= 8:
+		for i in mini(1 + raid_wave / 2, 5):
+			men.append("dwarf")
+		for i in mini(1 + raid_wave / 3, 4):
+			men.append("elf")
+	for kd in men:
+		var at := pick
+		for k in 8:
+			var c3 := pick + Vector2i(randi_range(-3, 3), randi_range(-3, 3))
+			if _raid_cell_ok(c3):
+				at = c3
+				break
+		var m := spawn_animal(str(kd), center_of(at))
+		m.raider = true
+		m.rhome = center_of(pick)
+		m.home = ctr
 	raid_on = true
 	sync_gates()
 	raid_t = 0.0
@@ -2868,8 +2939,12 @@ func _start_raid() -> void:
 		side = "с востока" if dv.x > 0.0 else "с запада"
 	elif dv.y < 0.0:
 		side = "с севера"
-	msg("ТРЕВОГА! Волна зверей %s: %d хищников. Жители бегут к домам!" % [side, n])
-	banner.emit("ВОЛНА ЗВЕРЕЙ! Идут %d хищника %s" % [n, side], "danger")
+	if men.is_empty():
+		msg("ТРЕВОГА! Волна зверей %s: %d хищников. Жители бегут к домам!" % [side, n])
+		banner.emit("ВОЛНА ЗВЕРЕЙ! Идут %d хищника %s" % [n, side], "danger")
+	else:
+		msg("ТРЕВОГА! Нападение %s: зверей %d, гномов и эльфов %d!" % [side, n, men.size()])
+		banner.emit("НАПАДЕНИЕ %s! Врагов: %d" % [side.to_upper(), n + men.size()], "danger")
 	G.sfx("alarm")
 	for v in villagers:
 		v.raid_chk = 0.0
@@ -3496,6 +3571,17 @@ func _rider_art(v: Villager) -> Array:
 
 
 func _draw_villager(v: Villager) -> void:
+	if v.joy_t <= 0.0 or v.mounted or v.state in ["sleep", "work", "hunt"]:
+		_draw_villager_art(v)
+		return
+	var feet: Vector2 = v.pos
+	_shadow(feet + Vector2(0, 2), 5.0)
+	v.pos = feet + Vector2(0, -absf(sin(anim_t * 9.0 + v.id)) * 9.0)
+	_draw_villager_art(v)
+	v.pos = feet
+
+
+func _draw_villager_art(v: Villager) -> void:
 	if v.post!=0 and v.state=="idle" and buildings.has(v.post): return
 	_shadow(v.pos + Vector2(0, 2), 14.0 if v.mounted else 7.0)
 	var sc := v.sprite_cell()
@@ -3600,6 +3686,10 @@ func _draw_villager(v: Villager) -> void:
 			draw_string_outline(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.015, 0.02, 0.025, 0.95 * fade))
 			draw_string(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.96, 0.84, fade))
 	health_strip(v.pos+Vector2(0,-43 if v.mounted or v.spartan else -32),v.hp,v.hp_limit(),selected.get("ref")==v if selected.get("kind")=="villager" else false)
+	if G.is_fighter(v.prof) and v.armor < Villager.ARMOR_MAX - 0.5:
+		var at := v.pos + Vector2(-11, -48 if v.mounted or v.spartan else -37)
+		draw_rect(Rect2(at, Vector2(22, 3)), Color("131424e6"))
+		draw_rect(Rect2(at, Vector2(22.0 * v.armor / Villager.ARMOR_MAX, 3)), Color("7fc4ff"))
 
 
 func health_strip(p:Vector2,hp:float,cap:float,focused:=false)->void:
@@ -3793,6 +3883,51 @@ func _art_height(kind:String,level:int,base:int)->int:
 		if kind=="campfire": return 39
 	return base
 
+# [текстура, участок, размер на карте] того же рисунка, каким здание выглядит готовым
+func _building_art(b: Dictionary, level: int, tex: Texture2D, fw: int, fh: int) -> Array:
+	if G.painted(b.type):
+		var art: Texture2D = tiers.tex(b.type, level)
+		return [art, Rect2(Vector2.ZERO, art.get_size()), tiers.size(b.type, level, b.sx < b.sy)]
+	if G.ultra != null and G.Ultra.ART.has(b.type):
+		var index: int = level - 1 if b.type == "house" else G.Ultra.ART[b.type]
+		return [G.ultra.village, G.ultra.region(index), Vector2(int(b.sx) * T, _art_height(b.type, level, fh))]
+	if b.sx < b.sy:
+		return []
+	return [tex, Rect2(0, 0, fw, fh), Vector2(fw, fh)]
+
+
+static func brick_count(size: Vector2) -> Vector2i:
+	return Vector2i(clampi(roundi(size.x / 9.0), 3, 14), clampi(roundi(size.y / 6.0), 4, 18))
+
+
+# Кладка снизу вверх: кирпич за кирпичиком, ряд вправо, следующий влево.
+func _draw_bricks(art: Texture2D, src: Rect2, size: Vector2, feet: Vector2, flip: bool, progress: float) -> void:
+	var grid := brick_count(size)
+	var total := grid.x * grid.y
+	var exact := clampf(progress, 0.0, 1.0) * total
+	var laid := int(exact)
+	draw_set_transform(feet, 0.0, Vector2(-1 if flip else 1, 1))
+	var cell := Vector2(size.x / grid.x, size.y / grid.y)
+	var src_cell := Vector2(src.size.x / grid.x, src.size.y / grid.y)
+	for i in mini(laid + 1, total):
+		var row := i / grid.x
+		var col := i % grid.x
+		if row % 2 == 1:
+			col = grid.x - 1 - col
+		var at := Vector2(-size.x * 0.5 + col * cell.x, -(row + 1) * cell.y)
+		var part := Rect2(src.position + Vector2(col * src_cell.x, src.size.y - (row + 1) * src_cell.y), src_cell)
+		var falling := i == laid
+		if falling:
+			# следующий кирпич опускается на место
+			at.y -= (1.0 - (exact - laid)) * 14.0
+			draw_rect(Rect2(at, cell), Color("a8603c"))
+		draw_texture_rect_region(art, Rect2(at, cell), part)
+		# швы видны на свежей кладке
+		if falling or row >= (laid / grid.x) - 1:
+			draw_rect(Rect2(at, cell), Color(0.12, 0.07, 0.04, 0.55), false, 0.8)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
 func _draw_building(b: Dictionary) -> void:
 	var info: Dictionary = G.BUILD[b.type]
 	var brot: int = int(b.get("rot", 0))
@@ -3892,27 +4027,32 @@ func _draw_building(b: Dictionary) -> void:
 				draw_circle(sp, 1.3 - ph * 0.6, Color(1.0, 0.75 - ph * 0.3, 0.2, 1.0 - ph))
 	else:
 		var p := float(b.prog)
-		var shown := maxf(2.0, fh * p)
-		var src := Rect2(0, fh - shown, fw, shown)
 		var bc := Vector2(bx, by).round()
-		if G.painted(b.type):
-			tiers.paint(self,b.type,blv,bc,bflip,longitudinal,p,0.95)
-		elif G.ultra!=null and G.Ultra.ART.has(b.type):
-			var index:int=blv-1 if b.type=="house" else G.Ultra.ART[b.type]
-			G.ultra.sprite(self,index,bc,Vector2(b.sx*T,_art_height(b.type,blv,fh)),bflip,Color(1,1,1,0.95),p)
-		elif longitudinal:
-			_long_building(tex_name,b.type,blv,tex,bc,bflip,p,Color(1,1,1,0.95))
+		var art := _building_art(b, blv, tex, fw, fh)
+		if art.is_empty():
+			# длинные повёрнутые здания растут целыми рядами
+			_long_building(tex_name,b.type,blv,tex,bc,bflip,floorf(p*14.0)/14.0,Color(1,1,1,0.95))
 		else:
-			_spr(tex,src,bc,bflip,Color(1,1,1,0.95))
+			_draw_bricks(art[0], art[1], art[2], bc, bflip, p)
 		var sc: Texture2D = G.tex("b_scaffold")
 		var sw: float = maxf(int(b.sx) * T, 32)
 		var sh: float = maxf(fh * 0.85, 32.0)
-		draw_texture_rect(sc, Rect2(bc + Vector2(-sw * 0.5, -sh), Vector2(sw, sh)), false, Color(1, 1, 1, 0.8))
+		draw_texture_rect(sc, Rect2(bc + Vector2(-sw * 0.5, -sh), Vector2(sw, sh)), false, Color(1, 1, 1, 0.35))
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32, 4)), Color(0, 0, 0, 0.75))
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32.0 * p, 4)), Color(0.95, 0.75, 0.25))
 		draw_string_outline(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 		draw_string(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.7))
 	if done and float(b.upg) > 0.0:
+		# новый уровень выкладывается поверх старого по кирпичику
+		var next_lv: int = mini(blv + 1, 3)
+		var next_name := str(info.tex)
+		if b.type == "wall":
+			next_name = "b_wall_m%d" % wall_mask(Vector2i(int(b.x), int(b.y)))
+		if next_lv > 1 and (UPG_TEX.has(b.type) or b.type == "wall"):
+			next_name += "_%d" % next_lv
+		var next_art := _building_art(b, next_lv, G.tex(next_name), fw, fh)
+		if not next_art.is_empty():
+			_draw_bricks(next_art[0], next_art[1], next_art[2], Vector2(bx, by).round(), bflip, 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t)))
 		var scf: Texture2D = G.tex("b_scaffold")
 		var scw: float = maxf(int(b.sx) * T, 32)
 		var sch: float = maxf(fh * 0.8, 32.0)

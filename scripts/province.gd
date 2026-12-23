@@ -16,6 +16,7 @@ var route_key:=""
 var interval:=0.0
 var skins:Dictionary={}
 var eagle:Texture2D=load("res://assets/eagle.png")
+var crow:Texture2D=load("res://assets/crow.png")
 var shark:Texture2D=load("res://assets/shark.png")
 var lightning:=0.0
 var impact:=Vector2.ZERO
@@ -448,7 +449,7 @@ func behave(a,dt:float)->void:
 			if dist>220: continue
 			a.target=v.pos
 			if dist<26 and a.atk_cd<=0:
-				w.hurt_villager(v,14,"акулы",a)
+				w.hurt_villager(v,28,"акулы",a)
 				a.atk_cd=2.5
 				a.attack_pose=0.18
 			break
@@ -528,22 +529,20 @@ func draw_flock()->void:
 		var flying:bool=bird.phase!="peck"
 		var z:=0.0
 		if flying: z=1.0-t/1.5 if bird.phase=="land" else t/1.5
+		z=clampf(z,0.0,1.0)
 		var dir:=1 if int(bird.x/16)%2==0 else -1
 		var p:=Vector2(bird.x+dir*z*25,bird.y-z*47)
-		var ink:=Color("161529",clampf((1-z)*4,0,1))
-		var glint:=Color("545579",ink.a)
-		var head:=p+Vector2(5*dir,(-4 if flying else 1+sin(t*10+bird.x)*4))
-		w.draw_line(p,p-Vector2(dir*9,2),ink,3)
-		w.draw_circle(p,4.8,ink)
-		w.draw_circle(head,3.3,ink)
-		w.draw_line(head,head+Vector2(6*dir,2),ink,2)
-		w.draw_circle(head+Vector2(dir,-1),0.9,Color(1,0.83,0.4,ink.a))
-		if flying:
-			for side in [-1,1]:
-				var elbow:=p+Vector2(side*6,-5)
-				w.draw_line(p,elbow,ink,4)
-				w.draw_line(elbow,elbow+Vector2(side*6,7*sin(t*18+bird.x)),ink,3)
-		else: w.draw_line(p-Vector2(dir*6,0),p+Vector2(dir,-2),glint,2)
+		var frame:=int(t*14+bird.x)%8 if flying else 8+int(t*6+bird.x)%4
+		w._shadow(Vector2(bird.x,bird.y+7),8.0*(1.0-z*0.6))
+		var rect:=Rect2(p+Vector2(-20,-24),Vector2(40,32))
+		if dir<0: rect.size.x*=-1
+		w.draw_texture_rect_region(crow,rect,Rect2(frame*40,0,40,32),Color(1,1,1,clampf((1-z)*4,0,1)))
+
+# середина стаи, над ней висит кнопка «Разогнать ворон»
+func flock_point()->Vector2:
+	var sum:=Vector2.ZERO
+	for bird in data.crows: sum+=Vector2(bird.x,bird.y)
+	return sum/maxi(1,data.crows.size())
 
 func threat(p:Vector2):
 	for a in w.animals:

@@ -12,10 +12,18 @@ var voice := 1
 var vpitch := 1.0
 var age := 25
 const MAXHP := 170.0
+const WARRIOR_HP := 115.0
+const ARMOR_MAX := 100.0
+const ARROW_MAX := 10
+const ARMOR_COST := {"bread": 10, "medicine": 15, "iron": 10}
+const ARROW_COST := {"wood": 10}
+var armor := ARMOR_MAX
+var arrows := ARROW_MAX
+var joy_t := 0.0
 var hp := 170.0
 var spartan:=false
 func hp_limit()->float:
-	return (250.0 if spartan else MAXHP) + (10*int(w.stronghold.data.get("health",0)) if w!=null and w.stronghold!=null else 0)
+	return (250.0 if spartan else (WARRIOR_HP if G.is_fighter(prof) else MAXHP)) + (10*int(w.stronghold.data.get("health",0)) if w!=null and w.stronghold!=null else 0)
 
 var hunger := 90.0
 var thirst := 90.0
@@ -131,12 +139,57 @@ func carry_total() -> int:
 	return n
 
 
+func _can_pay(cost: Dictionary) -> bool:
+	for k in cost:
+		if w.get_stock(k) < int(cost[k]):
+			return false
+	return true
+
+
+func _pay(cost: Dictionary) -> void:
+	for k in cost:
+		w.take_stock(k, int(cost[k]))
+
+
+func needs_service() -> bool:
+	if not G.is_fighter(prof):
+		return false
+	if prof == "archer" and arrows <= 0 and _can_pay(ARROW_COST):
+		return true
+	return armor < 40.0 and not w.raid_on and _can_pay(ARMOR_COST)
+
+
+func _go_service() -> bool:
+	var b = w.nearest_building_of(pos, ["barracks", "storage", "campfire"])
+	if b == null:
+		return false
+	var p = _visit(b)
+	if p == null:
+		return false
+	act = "Идёт за стрелами" if prof == "archer" and arrows <= 0 else "Идёт чинить броню"
+	return _go(p, "repair", {})
+
+
+func finish_service() -> void:
+	if armor < 60.0 and _can_pay(ARMOR_COST):
+		_pay(ARMOR_COST)
+		armor = ARMOR_MAX
+		w.msg("%s починил броню: −10 хлеба, −15 лекарств, −10 железа" % vname)
+	if prof == "archer" and arrows < ARROW_MAX and _can_pay(ARROW_COST):
+		_pay(ARROW_COST)
+		arrows = ARROW_MAX
+		w.msg("%s сделал стрелы: −10 дерева" % vname)
+
+
 func set_emote(e: String, secs: float = 3.0) -> void:
+	if e == "happy" and state != "work":
+		joy_t = secs
 	emote = e
 	emote_t = secs
 
 
 func _mood_tick(dt: float) -> void:
+	joy_t = maxf(0.0, joy_t - dt)
 	emote_t = maxf(0.0, emote_t - dt)
 	mood_cd -= dt
 	if mood_cd <= 0.0:
@@ -254,7 +307,7 @@ func tick(dt: float) -> void:
 	if w.raid_on and not G.is_fighter(prof) and hp>0 and goal not in ["shore","raid"] and state!="sleep":
 		interrupt()
 		_raid_think()
-	if w.raid_on and G.is_fighter(prof) and goal!="shore" and state != "hunt" and hp > 0.0:
+	if w.raid_on and G.is_fighter(prof) and goal not in ["shore","repair"] and state != "hunt" and hp > 0.0:
 		raid_chk -= dt
 		if raid_chk <= 0.0:
 			raid_chk = 0.5
@@ -283,6 +336,7 @@ func tick(dt: float) -> void:
 
 
 func _needs(dt: float) -> void:
+	hp = minf(hp, hp_limit())
 	var sl := state == "sleep"
 	hunger = maxf(0.0, hunger - dt * (0.075 if sl else 0.15))
 	thirst = maxf(0.0, thirst - dt * (0.2 if sl else 0.42))
@@ -501,6 +555,8 @@ func think() -> void:
 		return
 	post=0
 	if hunger < 18.0 and _seek_food():
+		return
+	if needs_service() and order.is_empty() and _go_service():
 		return
 	if not w.raid_on and G.is_fighter(prof) and order.is_empty():
 		var thief=w.province.threat(pos)
@@ -912,6 +968,8 @@ func _job_explore() -> bool:
 # ------------------------------------------------------------------ прибытие
 func _arrive() -> void:
 	match goal:
+		"repair":
+			_begin_work("repair", 6.0, "Чинит снаряжение")
 		"lane":
 			if not w.province.lane_valid(self) or cell()!=gdata.start:
 				_idle(0.3)
@@ -1101,6 +1159,9 @@ func _gather_is_wood() -> bool:
 
 func _finish_work() -> void:
 	match work_kind:
+		"repair":
+			finish_service()
+			_idle(0.2)
 		"lane":
 			w.province.finish_lane(self)
 			_idle(0.2)
@@ -1310,6 +1371,10 @@ func _start_hunt(a) -> bool:
 	return true
 
 
+func _can_step(p: Vector2) -> bool:
+	return w.walkable_px(p) and (w.in_deep_px(pos) or not w.in_deep_px(p))
+
+
 func _steer(dv: Vector2, dt: float) -> bool:
 	if dv.length() < 0.01:
 		return false
@@ -1320,11 +1385,11 @@ func _steer(dv: Vector2, dt: float) -> bool:
 	if w.in_deep_px(pos):
 		sp *= 0.85
 	var np := pos + dv.normalized() * sp * dt
-	if w.walkable_px(np):
+	if _can_step(np):
 		pos = np
-	elif w.walkable_px(Vector2(np.x, pos.y)):
+	elif _can_step(Vector2(np.x, pos.y)):
 		pos.x = np.x
-	elif w.walkable_px(Vector2(pos.x, np.y)):
+	elif _can_step(Vector2(pos.x, np.y)):
 		pos.y = np.y
 	else:
 		return false
@@ -1357,6 +1422,11 @@ func _hunt(dt: float) -> void:
 	var dist := d.length()
 	var reach: float = float(G.WARRIOR[prof].reach) if G.is_warrior(prof) else 24.0
 	if prof=="hunter": reach=18.0
+	if prof=="archer" and arrows<=0:
+		if _can_pay(ARROW_COST) and _go_service():
+			hunt_target = null
+			return
+		reach=24.0
 	if dist > reach:
 		chase_left -= dt
 		chase_stall += dt
@@ -1423,8 +1493,10 @@ func _hunt(dt: float) -> void:
 			if prof=="hunter":
 				atk_cd=0.85
 				dmg=12.0+sk(prof)*0.25
-			if prof=="archer":
+			if prof=="archer" and arrows>0:
 				w.fire_arrow(self, a, dmg)
+			elif prof=="archer":
+				w.hit_animal(a, 4.0, self)
 			else:
 				w.hit_animal(a, 33 if spartan else dmg, self)
 			add_skill(prof, 0.03)
@@ -1434,7 +1506,7 @@ func _hunt(dt: float) -> void:
 func sprite_cell() -> Vector2i:
 	var f := int(frame) % 4
 	if state == "work":
-		if work_kind == "build" or work_kind == "upgrade" or work_kind == "gather" or work_kind == "mine" or work_kind=="lane" or work_kind.begins_with("farm"):
+		if work_kind == "build" or work_kind == "upgrade" or work_kind == "gather" or work_kind == "mine" or work_kind=="lane" or work_kind=="repair" or work_kind.begins_with("farm"):
 			return Vector2i(f, 3)
 		return Vector2i(0, 0)
 	if state == "hunt" and atk_cd > 0.45:
@@ -1451,7 +1523,7 @@ func sprite_cell() -> Vector2i:
 
 func to_dict() -> Dictionary:
 	return {"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
-		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted,"saddle_distance":saddle_distance,"saddle_rest":saddle_rest, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools,"pocket":pocket.duplicate(), "home": home, "fem": female, "vo": voice, "vp": vpitch}
+		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted,"saddle_distance":saddle_distance,"saddle_rest":saddle_rest, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools,"pocket":pocket.duplicate(), "armor": armor, "arrows": arrows, "home": home, "fem": female, "vo": voice, "vp": vpitch}
 
 
 static func from_dict(d: Dictionary, world) -> Villager:
@@ -1482,6 +1554,8 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	v.tools = d.tools
 	v.pocket=d.get("pocket",{}).duplicate()
 	v.home = int(d.home)
+	v.armor = clampf(float(d.get("armor", ARMOR_MAX)), 0.0, ARMOR_MAX)
+	v.arrows = clampi(int(d.get("arrows", ARROW_MAX)), 0, ARROW_MAX)
 	v.female = bool(d.get("fem", G.NAMES_F.has(v.vname)))
 	v.voice = int(d.get("vo", 1))
 	v.vpitch = float(d.get("vp", 1.0))

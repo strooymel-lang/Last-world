@@ -16,6 +16,80 @@ func check(name: String, cond: bool, info: String = "") -> void:
 		print("FAIL  ", name, "  ", info)
 
 
+# обновление: броня, стрелы, гномы, эльфы, вода, кирпичи, салюты
+func update_checks() -> void:
+	var w := World.new()
+	add_child(w)
+	w.new_world(4242)
+	var v: Villager = w.villagers[0]
+	v.prof = "archer"
+	v.hp = v.hp_limit()
+	check("у воина меньше здоровья, чем у жителя", v.hp_limit() < Villager.MAXHP)
+	w.hurt_villager(v, 10.0, "Волк")
+	var after_wolf: float = v.armor
+	w.hurt_villager(v, 10.0, "петарды")
+	check("динамит разбивает броню втрое сильнее", is_equal_approx(100.0 - after_wolf, 10.0) and is_equal_approx(after_wolf - v.armor, 30.0), "%.1f %.1f" % [after_wolf, v.armor])
+	var wolf = w.spawn_animal("wolf", v.pos + Vector2(20, 0))
+	for i in 12:
+		w.fire_arrow(v, wolf, 1.0)
+	check("запас стрел 10 и не уходит в минус", v.arrows == 0 and w.shots.size() == 10, "%d %d" % [v.arrows, w.shots.size()])
+	v.armor = 20.0
+	for k in ["bread", "medicine", "iron", "wood"]:
+		w.stock[k] = 50
+	check("воин знает, что пора чиниться", v.needs_service())
+	v.finish_service()
+	check("ремонт и стрелы списывают 10/15/10/10", v.armor == 100.0 and v.arrows == 10 and w.get_stock("bread") == 40 and w.get_stock("medicine") == 35 and w.get_stock("iron") == 40 and w.get_stock("wood") == 40)
+	v.armor = 55.0
+	v.arrows = 3
+	var copy := Villager.from_dict(JSON.parse_string(JSON.stringify(v.to_dict())), w)
+	check("броня и стрелы сохраняются", copy.armor == 55.0 and copy.arrows == 3)
+	var old: Dictionary = v.to_dict()
+	old.erase("armor")
+	old.erase("arrows")
+	copy = Villager.from_dict(old, w)
+	check("старое сохранение: броня и стрелы полные", copy.armor == 100.0 and copy.arrows == 10)
+	v.set_emote("happy", 3.0)
+	check("от радости житель прыгает", v.joy_t > 0.0)
+	w.fireworks.clear()
+	w.victory_show()
+	check("салют на всё село после победы", w.fireworks.size() == 36)
+	for name in ["fwlaunch", "fwboom1", "fwboom2", "fwboom3"]:
+		check("звук салюта " + name, load("res://assets/s_%s.wav" % name) != null)
+	for kind in ["dwarf", "elf"]:
+		check("спрайт " + kind, G.tex(Animal.STATS[kind].tex).get_width() == 9 * int(Animal.STATS[kind].fw))
+	var elf = w.spawn_animal("elf", v.pos + Vector2(120, 0))
+	elf.raider = true
+	w.shots.clear()
+	v.armor = 100.0
+	elf.tick(0.1)
+	check("эльф стреляет издалека", w.shots.size() == 1 and w.shots[0].hostile)
+	w._advance_arrows(2.0)
+	check("стрела эльфа бьёт по броне", v.armor < 100.0, str(v.armor))
+	while w.villagers.size() < 9:
+		w.add_villager(w.cell_of(v.pos))
+	w.raid_on = false
+	w._start_raid()
+	check("в волне есть гномы и эльфы", w.animals.any(func(a): return a.raider and a.kind == "dwarf") and w.animals.any(func(a): return a.kind == "elf"))
+	var deep := Vector2i(-1, -1)
+	for i in World.W * World.H:
+		if w.tiles[i] == G.T_DEEP:
+			var c := Vector2i(i % World.W, i / World.W)
+			if w.nearest_land_px(w.center_of(c)) != null and w.path_any(w.center_of(c), w.land_cells_near(w.center_of(c))) != null:
+				deep = c
+				break
+	if deep.x >= 0:
+		var out: PackedVector2Array = w.path_any(w.center_of(deep), w.land_cells_near(w.center_of(deep)))
+		var shore: Vector2 = out[out.size() - 1]
+		check("из глубины на берег путь есть, обратно в глубину нет", w.path_any(shore, [deep]) == null)
+	var house = w.place_building("house", find_free(w, "house", 0, []), true)
+	check("стройка дома вчетверо дольше базовой", house.time == 4.0 * float(G.BUILD.house.time))
+	var bricks := World.brick_count(Vector2(64, 60))
+	check("дом кладётся из десятков кирпичей", bricks.x * bricks.y >= 40)
+	house.prog = 0.5
+	w.queue_redraw()
+	w.free()
+
+
 func find_free(w, t: String, rot: int, pts: Array) -> Variant:
 	# ищет клетку, где можно поставить здание (и все доп. клетки pts относительно неё)
 	var base: Vector2i = w.spawn_cell
@@ -364,7 +438,7 @@ func check_frontier() -> void:
 		b.prog = 0.0
 		for i in 10:
 			w._sim(rate*0.1)
-		check("два строителя за секунду на ×%d" % rate,absf(b.prog*b.time-2)<0.001 and w.site_eta(b)==ceili(b.time-2) and b.time==G.BUILD.barracks.time*2,str(b.prog*b.time))
+		check("два строителя за секунду на ×%d" % rate,absf(b.prog*b.time-2)<0.001 and w.site_eta(b)==ceili(b.time-2) and b.time==G.BUILD.barracks.time*4,str(b.prog*b.time))
 	v2.interrupt()
 	v2.timer = 4.0
 	w._sim(0.3)
@@ -1438,5 +1512,6 @@ func _ready() -> void:
 	check_fieldwork()
 	await check_horse_and_trees()
 	preload("res://tests/fort.gd").run(self)
+	update_checks()
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

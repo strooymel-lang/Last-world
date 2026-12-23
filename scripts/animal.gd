@@ -9,6 +9,10 @@ const STATS := {
 	"dolphin":{"name":"Дельфин","hp":65.0,"speed":52.0,"dmg":0.0,"aggr":"Мирный","meat":0,"hostile":false,"fw":43,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
 	"shark":{"name":"Акула","hp":90.0,"speed":58.0,"dmg":14.0,"aggr":"Опасна для пловцов без воздуха","meat":0,"hostile":false,"fw":56,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
 	"bandit":{"name":"Разбойник","hp":58.0,"speed":45.0,"dmg":8.0,"aggr":"Грабит склады","meat":0,"hostile":true,"fw":24,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
+	"dwarf": {"name": "Гном с дубинкой", "hp": 75.0, "speed": 34.0, "hostile": true, "man": true, "meat": 0, "tex": "a_dwarf", "fw": 26, "fh": 30,
+		"dmg": 16.0, "cd": 1.9, "aggro": 120.0, "aggr": "Разбивает броню дубинкой", "snd": "hit", "prey": []},
+	"elf": {"name": "Эльф-лучник", "hp": 42.0, "speed": 44.0, "hostile": true, "man": true, "meat": 0, "tex": "a_elf", "fw": 26, "fh": 30,
+		"dmg": 10.0, "cd": 2.6, "aggro": 200.0, "aggr": "Стреляет из лука издалека", "snd": "hit", "prey": []},
 	"deer": {"name": "Олень", "hp": 30.0, "speed": 40.0, "hostile": false, "meat": 6, "tex": "a_deer", "fw": 32, "fh": 28,
 		"dmg": 0.0, "aggr": "Пугливый", "snd": "yelp", "hurt_snd": "yelp", "death_snd": "yelp", "hurt_pitch": 0.82, "death_pitch": 0.72, "prey": []},
 	"rabbit": {"name": "Заяц", "hp": 8.0, "speed": 34.0, "hostile": false, "meat": 2, "tex": "a_rabbit", "fw": 16, "fh": 12,
@@ -49,6 +53,7 @@ var alive := true
 var moving := false
 var step_requested := false
 var attack_pose := 0.0
+const BEAST_MULT := 2.0
 const ACCEL := 95.0
 const BRAKE := 150.0
 const WALK_FRAMES := 8
@@ -411,7 +416,7 @@ func _raid_ai(st: Dictionary, spd: float, dt: float) -> void:
 				if atk_cd<=0:
 					atk_cd=st.cd
 					attack_pose=0.18
-					w.province.strike(door,st.dmg)
+					w.province.strike(door,st.dmg*(1.0 if st.get("man", false) else BEAST_MULT))
 				return
 			if pos.distance_to(w.settlement_center())>point.distance_to(w.settlement_center()):
 				_raid_walk(point,spd,dt)
@@ -424,6 +429,14 @@ func _raid_ai(st: Dictionary, spd: float, dt: float) -> void:
 		_raid_walk(w.settlement_center(), spd, dt)
 		return
 	var dist: float = pos.distance_to(v.pos)
+	if kind == "elf" and dist <= 190.0 and dist > 40.0:
+		state = "chase"
+		face = 1 if v.pos.x > pos.x else -1
+		if atk_cd <= 0.0:
+			atk_cd = float(st.cd)
+			attack_pose = 0.18
+			w.enemy_arrow(self, v, float(st.dmg))
+		return
 	if dist > 34.0:
 		state = "chase"
 		_raid_walk(v.pos, spd * 1.1, dt)
@@ -440,11 +453,11 @@ func _fight(v, st: Dictionary, spd: float, dt: float) -> bool:
 	elif atk_cd <= 0.0 and (raider or w.wild_attack_cd <= 0.0):
 		atk_cd = float(st.cd) * (1.0 if kind=="polar" else (1.2 if raider else 1.7))
 		attack_pose = 0.18
-		var dm := float(st.dmg)
+		var dm := float(st.dmg) * (1.0 if st.get("man", false) else BEAST_MULT)
 		w.hurt_villager(v, dm, st.name, self)
 		w.sfx_at(pos, str(st.snd))
 		dealt += dm
-		if dealt >= float(st.get("limit", 20.0)) and not raider:
+		if dealt >= float(st.get("limit", 20.0)) * BEAST_MULT and not raider:
 			dealt = 0.0
 			rest_t = 12.0 if kind=="polar" else 110.0
 			foe = null
@@ -490,6 +503,10 @@ func _step(dirv: Vector2, speed: float, dt: float) -> bool:
 	return _move_towards(dirv.normalized() * speed, dt)
 
 
+func _can_step(p: Vector2) -> bool:
+	return w.walkable_px(p) and (w.in_deep_px(pos) or not w.in_deep_px(p))
+
+
 func _move_towards(desired: Vector2, dt: float) -> bool:
 	var before := pos
 	var remaining := dt
@@ -498,12 +515,12 @@ func _move_towards(desired: Vector2, dt: float) -> bool:
 		remaining -= h
 		gait_velocity = gait_velocity.move_toward(desired, (BRAKE if desired.length_squared() < gait_velocity.length_squared() else ACCEL) * h)
 		var np := pos + gait_velocity * h
-		if w.walkable_px(np):
+		if _can_step(np):
 			pos = np
-		elif w.walkable_px(Vector2(np.x, pos.y)):
+		elif _can_step(Vector2(np.x, pos.y)):
 			pos.x = np.x
 			gait_velocity.y = 0.0
-		elif w.walkable_px(Vector2(pos.x, np.y)):
+		elif _can_step(Vector2(pos.x, np.y)):
 			pos.y = np.y
 			gait_velocity.x = 0.0
 		else:

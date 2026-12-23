@@ -247,6 +247,7 @@ func waves(dt:float) -> void:
 	if w.raiders_alive()==0:
 		if data.get("defended",false) and w.buildings.has(int(data.gate)): data.held=int(data.get("held",0))+1
 		data.wins=int(data.get("wins",0))+1
+		w.victory_show()
 		w.raid_on=false
 		w.raid_cd=maxf(90,165-w.raid_wave*3)
 		data.celebrate=19.0

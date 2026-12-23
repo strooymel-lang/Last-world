@@ -468,10 +468,7 @@ func _build_ui() -> void:
 		scatter_btn.hide())
 	scatter_btn.add_theme_font_size_override("font_size",17)
 	root.add_child(scatter_btn)
-	scatter_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	scatter_btn.grow_horizontal=Control.GROW_DIRECTION_BEGIN
-	scatter_btn.offset_right=-32
-	scatter_btn.offset_top=139 if world.stronghold!=null else 85
+	_style_scatter()
 	scatter_btn.hide()
 	if world.stronghold!=null:
 		fortbar=HBoxContainer.new()
@@ -995,6 +992,8 @@ func _show_villagers() -> void:
 		lb.add_theme_font_size_override("font_size", 16)
 		lb.text = "%s, %d л. — %s\nЗдор. %d · Еда %d · Вода %d · Сон %d · %s" % [v.vname, v.age, ("Конный рыцарь" if v.mounted else G.PROF_NAME[v.prof]),
 			int(v.hp), int(v.hunger), int(v.thirst), int(v.energy), v.status_text()]
+		if G.is_fighter(v.prof):
+			lb.text += "\nБроня %d%%" % int(v.armor) + (" · Стрелы %d" % v.arrows if v.prof == "archer" else "")
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
 		hb.add_child(lb)
 		box.add_child(bt)
@@ -1029,6 +1028,11 @@ func _show_villager(v: Villager) -> void:
 	for p in G.PROF_ORDER:
 		if p != "none" and v.sk(p) >= 1.0:
 			parts.append("%s %.1f" % [G.PROF_NAME[p], v.sk(p)])
+	if G.is_fighter(v.prof):
+		var gear := Label.new()
+		gear.text = "Прочность брони %d%%" % int(v.armor) + (" · Стрелы %d из %d" % [v.arrows, Villager.ARROW_MAX] if v.prof == "archer" else "")
+		gear.text += "\nРемонт: 10 хлеба, 15 лекарств, 10 железа" + (" · стрелы: 10 дерева" if v.prof == "archer" else "")
+		box.add_child(gear)
 	sk.text = "Навыки: " + (", ".join(parts) if not parts.is_empty() else "пока нет")
 	sk.autowrap_mode = TextServer.AUTOWRAP_WORD
 	box.add_child(sk)
@@ -1403,7 +1407,40 @@ func _order(kind: String) -> void:
 
 
 # =================================================================== кадр
+func _style_scatter() -> void:
+	var looks := {"normal": Color("8a2f23"), "hover": Color("a83b2b"), "pressed": Color("c9772f")}
+	for state_name in looks:
+		var box := StyleBoxFlat.new()
+		box.bg_color = looks[state_name]
+		box.border_color = Color("ffd27a")
+		box.set_border_width_all(3)
+		box.set_corner_radius_all(22)
+		box.shadow_color = Color(0, 0, 0, 0.45)
+		box.shadow_size = 6
+		box.shadow_offset = Vector2(0, 3)
+		box.content_margin_left = 18
+		box.content_margin_right = 18
+		box.content_margin_top = 9
+		box.content_margin_bottom = 9
+		scatter_btn.add_theme_stylebox_override(state_name, box)
+	scatter_btn.add_theme_color_override("font_color", Color("fff3d0"))
+	scatter_btn.text = "Разогнать ворон"
+
+
+func _place_scatter() -> void:
+	if scatter_btn == null or not scatter_btn.visible:
+		return
+	var screen: Vector2 = get_viewport().get_canvas_transform() * world.province.flock_point()
+	var size := scatter_btn.get_combined_minimum_size()
+	scatter_btn.size = size
+	var top := 139.0 if world.stronghold != null else 85.0
+	var at := screen - Vector2(size.x * 0.5, size.y + 40.0 * cam.zoom.y)
+	# если стая за краем экрана, кнопка остаётся у края и не теряется
+	scatter_btn.position = at.clamp(Vector2(10, top), (root.size - size - Vector2(10, 90)).max(Vector2(10, top)))
+
+
 func _process(delta: float) -> void:
+	_place_scatter()
 	if build_type!="":
 		if world.ghost.has("move") and not world.buildings.has(world.ghost.move): _end_build()
 		else: site_pad.sync()
