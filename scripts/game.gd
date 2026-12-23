@@ -48,7 +48,7 @@ var build_type := ""
 var build_rot := 0
 var autosave_t := 45.0
 var ui_t := 0.0
-var speeds := [1.0, 2.0, 3.0, 0.0]
+var speeds := [1.0, 2.0, 0.0]
 var speed_i := 0
 var panel_kind := ""
 var detail_v: Villager = null
@@ -64,6 +64,12 @@ var warmup := 5.0
 var perf_note: Label
 var rain_count := 0
 var weather_visible := false
+var rain_time:=0.0
+var streaks:=PackedVector2Array()
+func drop_count(weather:String)->int:
+	if weather=="snow": return rain_count
+	return mini(rain_count,ceili(rain_count*(0.4 if weather=="storm" else 0.28)))
+
 
 func _reset_monitor() -> void:
 	slow_time = 0.0
@@ -1528,8 +1534,11 @@ func _process(delta: float) -> void:
 	flash = maxf(0.0, flash - delta * 1.5)
 	if world.weather in ["rain", "storm", "snow"] and rain_count > 0:
 		weather_visible = true
-		_advance_weather(delta,world.weather)
-		fx_ctl.queue_redraw()
+		rain_time+=delta
+		if world.weather=="snow" or rain_time>=1.0/30 or flash>0:
+			_advance_weather(rain_time,world.weather)
+			rain_time=0
+			fx_ctl.queue_redraw()
 	elif flash > 0.0 or weather_visible:
 		weather_visible = flash > 0.0
 		fx_ctl.queue_redraw()
@@ -1579,7 +1588,7 @@ func _advance_weather(delta:float,weather:String) -> void:
 	# Keep the overshoot even on a slow frame. Each particle has its own velocity.
 	var snow := weather=="snow"
 	var fall := 0.14 if snow else (1.68 if weather=="storm" else 1.2)
-	for i in rain_count:
+	for i in drop_count(weather):
 		var p:Vector2=particles[i]
 		var speed := 0.76 + 0.48*fmod(i*0.61803399,1.0)
 		var y := p.y+delta*fall*speed
@@ -1594,24 +1603,14 @@ func _advance_weather(delta:float,weather:String) -> void:
 func _draw_weather() -> void:
 	var s := fx_ctl.size
 	if world.weather == "rain" or world.weather == "storm":
-		for i in rain_count:
-			var p: Vector2 = particles[i]
-			var a := Vector2(p.x * s.x, p.y * s.y)
-			var end:=0.18+0.81*fmod(i*0.618,1.0)
-			var phase:=p.y-end
-			var drop:=Color(0.71,0.86,1.0,0.62)
-			if phase>=0 and phase<0.135:
-				var u:=phase/0.135
-				a.y=end*s.y
-				drop.a*=1-u
-				fx_ctl.draw_set_transform(a,0,Vector2(1,0.34))
-				fx_ctl.draw_arc(Vector2.ZERO,1+8*u,0,TAU,10,drop,1.2)
-				fx_ctl.draw_set_transform(Vector2.ZERO)
-				for sign_x in [-1,1]:
-					fx_ctl.draw_circle(a+Vector2(sign_x*6*u,-16*u*(1-u)),1.2,drop)
-			elif p.y<end:
-				fx_ctl.draw_line(a+Vector2(3,-11),a,drop,1.1)
-				fx_ctl.draw_circle(a,1.5,drop)
+		var count:=drop_count(world.weather)
+		if count>0:
+			streaks.resize(2*count)
+			for i in count:
+				var tip:Vector2=particles[i]*s
+				streaks[i*2]=tip
+				streaks[i*2+1]=tip+Vector2(2.5,-9-i%5)
+			fx_ctl.draw_multiline(streaks,Color(0.74,0.86,1.0,0.52),1.1)
 	elif world.weather == "snow":
 		for i in rain_count:
 			var p: Vector2 = particles[i]

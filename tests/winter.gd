@@ -8,9 +8,11 @@ static func run(root)->void:
 		for i in 140: game.particles.append(Vector2(i/140.0,0.98))
 		for i in 480: game._advance_weather(.35 if i%11==0 else .03,weather)
 		var rows:={}
-		for point in game.particles:
+		for point in game.particles.slice(0,game.drop_count(weather)):
 			if point.y>=0: rows[int(point.y*30)]=true
-		root.check("Осадки после пропуска кадров "+weather,rows.size()>=24)
+		root.check("Осадки после пропуска кадров "+weather,rows.size()>=(24 if weather=="snow" else 18))
+	root.check("Обычный дождь до 40 линий, ливень до 56",game.drop_count("rain")==40 and game.drop_count("storm")==56)
+	root.check("Две скорости и пауза",game.speeds==[1.0,2.0,0.0])
 	game.site_pad.free()
 	game.free()
 	for endless in [false,true]:
@@ -19,9 +21,12 @@ static func run(root)->void:
 		w.new_world(613,endless)
 		var v=w.villagers[0]
 		v.prof="hunter"
-		v.hunger=90
-		v._needs(10)
-		root.check("Сытость за 10 секунд",is_equal_approx(v.hunger,88.5))
+		for mode in ["idle","rest","sleep","work","hunt","walk"]:
+			v.state=mode
+			v.hunger=90
+			v._needs(10)
+			root.check("Расход еды "+mode,is_equal_approx(v.hunger,89.25 if mode in ["idle","rest","sleep"] else 88.5))
+		v.interrupt()
 		var sheep:=w.spawn_animal("sheep",v.pos+Vector2(96,0))
 		var wolf:=w.spawn_animal("wolf",v.pos)
 		root.check("При достатке охотник не трогает скот",not v._can_hunt(sheep))

@@ -2,7 +2,25 @@ extends RefCounted
 const R := 15
 var w
 var data := {"gate":0,"age":0.0}
-var plots: Array[Vector2i] = []
+var streets:Dictionary={}
+func street_plan()->void:
+	streets.clear()
+	for i in range(-14,15):
+		for x in [-7,0,7]:
+			var v:Vector2i=w.spawn_cell+Vector2i(x,i)
+			streets[v]=int(streets.get(v,0))|68
+		for y in [-7,0,7]:
+			var h:Vector2i=w.spawn_cell+Vector2i(i,y)
+			streets[h]=int(streets.get(h,0))|17
+	for x in range(-2,3):
+		for y in range(-2,3):
+			streets[w.spawn_cell+Vector2i(x,y)]=85
+
+func reserved(c:Vector2i,kind:String)->bool:
+	for x in G.BUILD[kind].size[0]:
+		for y in G.BUILD[kind].size[1]:
+			if streets.has(c+Vector2i(x,y)): return true
+	return false
 
 func _init(world) -> void:
 	w=world
@@ -22,11 +40,10 @@ func foundation() -> void:
 			var i: int=c.y*w.W+c.x
 			w.objs[i]=null
 			w.solid[i]=0
-			w.tiles[i]=G.T_DIRT if abs(x)<=1 or abs(y)<=1 else G.T_GRASS
+			w.tiles[i]=G.T_GRASS
 			if maxi(abs(x),abs(y))<=R+1: w.revealed[i]=1
-	for y in [-12,-7,-3,3,7,11]:
-		for x in [-13,-9,-5,3,7,11]:
-			plots.append(w.spawn_cell+Vector2i(x,y))
+	data.quarters=true
+	street_plan()
 
 func ready_build(kind: String,c: Vector2i):
 	var b = w.place_building(kind,c,true)
@@ -49,19 +66,31 @@ func start() -> void:
 		for offset in [-6,6]: ready_build("tower",w.spawn_cell+side*(R-1)+Vector2i(-side.y,side.x)*offset)
 	ready_build("campfire",w.spawn_cell)
 	ready_build("well",w.spawn_cell+Vector2i(-2,0))
-	var row:int=w.rng.randi_range(0,5)
-	for i in 6: ready_build("house",plots.pop_at(row*6))
-	for kind in ["townhall","farm","farm","storage","barracks","sawmill","mine"]:
-		var c: Vector2i=plots.pop_at(w.rng.randi_range(0,plots.size()-1))
-		var b=ready_build(kind,c)
+	for x in [-12,-5,4,10]:
+		ready_build("house",w.spawn_cell+Vector2i(x,4))
+	for x in [-12,10]: ready_build("house",w.spawn_cell+Vector2i(x,10))
+	var layout:={"townhall":[3,9],"storage":[-5,-4],"barracks":[-5,10],"sawmill":[-12,-11],"mine":[10,-11]}
+	for kind in layout:
+		var cell:Vector2i=w.spawn_cell+Vector2i(layout[kind][0],layout[kind][1])
+		var b=ready_build(kind,cell)
 		if kind=="mine":
 			for fc in w.footprint_cells(b): w.tiles[fc.y*w.W+fc.x]=G.T_STONE
+	for x in [-5,3]:
+		for y in [-12,-4]:
+			if x==-5 and y==-4: continue
+			var field=ready_build("farm",w.spawn_cell+Vector2i(x,y))
+			if y==-12:
+				field.stage=1
+				field.grow=w.rng.randf_range(22,54)
+	for x in [-13,13]:
+		for y in [-13,13]: ready_build("tower",w.spawn_cell+Vector2i(x,y))
+	for x in [-9,9]: ready_build("campfire",w.spawn_cell+Vector2i(x,1))
 	for item in {"tree":40,"bush":14,"rock":12,"iron":6,"coal":5,"mush":8,"crystal":3}.keys():
 		var amount: int={"tree":40,"bush":14,"rock":12,"iron":6,"coal":5,"mush":8,"crystal":3}[item]
 		for i in amount:
 			for attempt in 80:
 				var c: Vector2i=w.spawn_cell+Vector2i(w.rng.randi_range(-13,13),w.rng.randi_range(-13,13))
-				if absi(c.x-w.spawn_cell.x)<2 or absi(c.y-w.spawn_cell.y)<2 or not w._cell_free(c.x,c.y): continue
+				if streets.has(c) or absi(c.x-w.spawn_cell.x)<2 or absi(c.y-w.spawn_cell.y)<2 or not w._cell_free(c.x,c.y): continue
 				if G.OBJ[item].solid and (c.x%2!=0 or c.y%2!=0): continue
 				w._put(c.x,c.y,item)
 				if G.OBJ[item].solid: w._set_blocked(c,true)
@@ -75,6 +104,7 @@ func start() -> void:
 
 func restore(saved: Dictionary) -> void:
 	data.merge(saved,true)
+	if data.get("quarters",false): street_plan()
 	data.gate=int(data.gate)
 	w.revealed.fill(1)
 	var old=w.buildings.get(int(data.gate))
@@ -104,8 +134,8 @@ func worksite(kind:String) -> bool:
 		var c: Vector2i=w.spawn_cell+Vector2i(w.rng.randi_range(-13,10),w.rng.randi_range(-12,10))
 		if kind=="house":
 			if attempt>=36: break
-			c=w.spawn_cell+Vector2i([-13,-9,-5,3,7,11][attempt%6],[-12,-7,-3,3,7,11][attempt/6])
-		if absi(c.x-w.spawn_cell.x)<3 or not w.can_place(kind,c): continue
+			c=w.spawn_cell+Vector2i([-13,-10,-5,3,9,12][attempt%6],[9,12,3,5,-5,-11][attempt/6])
+		if reserved(c,kind) or absi(c.x-w.spawn_cell.x)<3 or not w.can_place(kind,c): continue
 		var clear:=true
 		for y in range(-1,G.BUILD[kind].size[1]+1):
 			for x in range(-1,G.BUILD[kind].size[0]+1):
@@ -153,7 +183,10 @@ func economy(seconds:float) -> void:
 			w.add_stock(want,4)
 			w.msg("Обменяли 10 ед. "+G.RES_NAME[surplus]+" на 4 ед. "+G.RES_NAME[want])
 	if data.plan>0: return
-	if mend() or reinforce():
+	if not data.get("gaps",[]).is_empty() or w.buildings.values().any(func(b):return b.get("wounds",0)>0 or (not b.done and b.get("restoring",false))):
+		data.plan=2
+		return
+	if reinforce():
 		data.plan=4
 		return
 	data.plan=15
@@ -333,7 +366,7 @@ func draw_enemy(a) -> void:
 			w.draw_line(Vector2(-3,-5),tip,Color("da9353"),2)
 			w.draw_circle(tip,2,Color("d7e0f1"))
 		w.draw_set_transform(Vector2.ZERO)
-	w.health_strip(p+Vector2(0,4),a.hp,a.maxhp)
+	w.health_strip(p+Vector2(0,-49 if a.enemy=="giant" else -39),a.hp,a.maxhp,true,true)
 
 func durability(b)->float:
 	return (480.0 if b.type=="gate" else (300.0 if b.type=="tower" else 160.0))*b.lvl
@@ -343,29 +376,13 @@ func strike(b,amount:float)->void:
 	if b.wounds<durability(b): return
 	if b.id==int(data.gate): data.exposed=true
 	if not data.has("gaps"): data.gaps=[]
-	data.gaps.append([b.type,b.x,b.y])
+	data.gaps.append([b.type,b.x,b.y,b.rot,b.lvl])
 	for v in w.villagers:
 		if v.post==b.id: v.post=0
 	w.demolish(b,true)
 
 func mend()->bool:
-	for slot in data.get("gaps",[]):
-		var c:=Vector2i(int(slot[1]),int(slot[2]))
-		if w.bgrid[c.y*w.W+c.x]!=0:
-			var built=w.buildings.get(w.bgrid[c.y*w.W+c.x])
-			if c==gate() and built!=null and built.type=="gate": data.gate=built.id
-			data.gaps.erase(slot)
-			return false
-		var b=w.place_building(slot[0],c)
-		if b!=null:
-			if c==gate() and b.type=="gate": data.gate=b.id
-			data.gaps.erase(slot)
-			return true
-	for b in w.buildings.values():
-		if b.get("wounds",0)>0 and w.take_stock("wood",1):
-			b.wounds=maxf(0,b.wounds-80)
-			return true
-	return false
+	return w.province.repair_one(data.get("gaps",[]),80)
 
 func threat(pos:Vector2):
 	var closest=null
@@ -411,7 +428,12 @@ func draw_post(b,p:Vector2)->void:
 	if b.type=="tower":
 		var top:Vector2=w.tower_center(b)
 		w.draw_rect(Rect2(top.x+7,top.y-26,6,16),Color("e29c47" if b.x<w.spawn_cell.x else "53b9ce"))
-		if staffed(b): w.draw_texture_rect_region(G.tex("ch_guard_0"),Rect2(top.x-8,top.y-20,16,24),Rect2(0,0,16,24))
+		for v in w.villagers:
+			if v.post!=b.id or not v.alive or v.state!="idle": continue
+			w.draw_texture_rect_region(G.tex("ch_guard_0"),Rect2(top.x-8,top.y-20,16,24),Rect2(0,0,16,24))
+			w.health_strip(top-Vector2(0,28),v.hp,v.hp_limit(),w.raid_on)
+			if v.heal_time>0: w.healing_glow(top-Vector2(0,34),v.heal_time)
+			break
 	if b.get("wounds",0)>0:
 		w.health_strip(p+Vector2(0,3),durability(b)-b.wounds,durability(b))
 
@@ -505,7 +527,7 @@ func buy(k:String)->bool:
 	if not PRICES.has(k) or data.get("gems",0)<PRICES[k]: return false
 	if k=="potion":
 		if not w.villagers.any(func(v):return v.hp<v.hp_limit()): return false
-		for v in w.villagers: v.hp=minf(v.hp_limit(),v.hp+65)
+		for v in w.villagers: v.heal(65)
 	else:
 		if data.get(k,0)>=3: return false
 		data[k]=int(data.get(k,0))+1

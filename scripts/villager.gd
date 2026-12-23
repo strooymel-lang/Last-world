@@ -345,10 +345,24 @@ func tick(dt: float) -> void:
 			_hunt(dt)
 
 
+var heal_time:=0.0
+var heal_wait:=0.0
+func heal(amount:float)->void:
+	if not alive or hp<=0: return
+	var gained:=minf(amount,hp_limit()-hp)
+	if gained<=0: return
+	hp+=gained
+	if gained>=1 or heal_wait<=0:
+		heal_time=1.0
+		heal_wait=3.0
+		if gained>=1: w.fx_text(pos-Vector2(0,30),"+%d"%roundi(gained),Color("77ffaf"))
+
 func _needs(dt: float) -> void:
+	heal_time=maxf(0,heal_time-w.real_dt(dt))
+	heal_wait=maxf(0,heal_wait-w.real_dt(dt))
 	hp = minf(hp, hp_limit())
 	var sl := state == "sleep"
-	hunger = maxf(0.0, hunger - dt * (0.075 if sl else 0.15))
+	hunger = maxf(0.0, hunger - dt * (0.075 if (sl or state in ["idle","rest","talk","deal"]) and swing<=0 else 0.15))
 	thirst = maxf(0.0, thirst - dt * (0.2 if sl else 0.42))
 	if not sl:
 		energy = maxf(0.0, energy - dt * (0.2 if (state == "work" or state == "hunt") else 0.12))
@@ -376,14 +390,14 @@ func _needs(dt: float) -> void:
 	if dmg > 0.0:
 		hp -= dmg * dt * 0.5
 	elif hunger > 50.0 and thirst > 50.0 and warmth > 40.0:
-		hp = minf(hp_limit(), hp + dt * (0.9 if sl else 0.3))
+		heal(dt * (0.9 if sl else 0.3))
 	if hunger<60 and pocket.get("bread",0)>0:
 		pocket.bread-=1
 		hunger=minf(100,hunger+38)
-	if hp > 0.0 and ((hp<120 and pocket.get("medicine",0)>0) or (hp<80 and w.get_stock("medicine")>0)):
+	if hp > 0.0 and hp<hp_limit() and ((hp<120 and pocket.get("medicine",0)>0) or (hp<80 and w.get_stock("medicine")>0)):
 		if pocket.get("medicine",0)>0: pocket.medicine-=1
 		else: w.take_stock("medicine", 1)
-		hp = minf(hp_limit(), hp + 60.0)
+		heal(60.0)
 		bubble("Принял лекарство")
 
 
@@ -638,6 +652,8 @@ func think() -> void:
 			return
 	if (carry_total() >= 6 or (prof=="hunter" and carry_total()>0)) and _deliver():
 		return
+	if not G.is_fighter(prof) and not w.raid_on and (prof=="builder" or not w.villagers.any(func(v):return v.alive and v.prof=="builder")) and _job_build(true):
+		return
 	if not G.is_fighter(prof) and _job_fire():
 		return
 	if _do_job():
@@ -665,6 +681,7 @@ func _seek_water() -> bool:
 # Each visitor prefers a free spot, including spots claimed by incoming villagers.
 func _visit(b):
 	var cells: Array = w.access_cells(b)
+	if w.stronghold!=null: cells=cells.filter(func(c):return w.stronghold.inside(c))
 	var free := cells.duplicate()
 	for other in w.villagers:
 		if other == self or other.inside or not other.alive:
@@ -858,8 +875,8 @@ func _job_upgrade(hall_only := false) -> bool:
 	return _go(p, "upgrade", {"bid": b.id, "level": int(b.lvl)})
 
 
-func _job_build() -> bool:
-	var b = w.find_site(pos)
+func _job_build(restoration_only:=false) -> bool:
+	var b = w.find_site(pos,restoration_only)
 	if b == null:
 		return false
 	var p = _visit(b)
@@ -1142,7 +1159,7 @@ func _work(dt: float) -> void:
 	match work_kind:
 		"build":
 			var b = w.get_building(int(gdata.bid))
-			if b == null or b.done or prof != "builder" or not w.access_cells(b).has(cell()):
+			if b == null or b.done or (prof != "builder" and (G.is_fighter(prof) or not b.get("restoring",false))) or not w.access_cells(b).has(cell()):
 				_idle(0.2)
 				return
 			b.prog = float(b.prog) + w.site_seconds(b, dt) / float(b.time)
@@ -1346,7 +1363,7 @@ func _do_eat() -> void:
 func _sleep(dt: float) -> void:
 	energy = minf(100.0, energy + dt * (2.4 if inside else 1.3))
 	if inside:
-		hp = minf(hp_limit(), hp + dt * 0.8)
+		heal(dt * 0.8)
 	var night: bool = w.is_night()
 	var danger: bool = (not inside) and w.nearest_hostile(pos, 110.0) != null
 	if thirst < 12.0 or hunger < 12.0 or energy >= 99.0 or (energy >= 85.0 and not night) or danger:
@@ -1586,6 +1603,7 @@ static func from_dict(d: Dictionary, world) -> Villager:
 		v.carry[k] = int(d.carry[k])
 	v.tools = d.tools
 	v.pocket=d.get("pocket",{}).duplicate()
+	for item in v.pocket: v.pocket[item]=int(v.pocket[item])
 	v.home = int(d.home)
 	v.armor = clampf(float(d.get("armor", ARMOR_MAX)), 0.0, ARMOR_MAX)
 	v.arrows = clampi(int(d.get("arrows", ARROW_MAX)), 0, ARROW_MAX)

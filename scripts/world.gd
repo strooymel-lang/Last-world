@@ -2095,15 +2095,16 @@ func near_fire(pos: Vector2) -> bool:
 	return false
 
 
-func find_site(pos: Vector2) -> Variant:
+func find_site(pos: Vector2,restoration_only:=false) -> Variant:
 	var best = null
-	var bd := 1e9
+	var bd := INF
 	for b in buildings.values():
-		if not b.done:
-			var d := pos.distance_to(Vector2(int(b.x) * T, int(b.y) * T))
-			if d < bd:
-				bd = d
-				best = b
+		if b.done or (restoration_only and not b.get("restoring",false)): continue
+		var priority:=0 if b.get("restoring",false) and b.type in ["gate","wall"] else (1 if b.get("restoring",false) else 2)
+		var d:=pos.distance_to(Vector2(b.x*T,b.y*T))+priority*100000.0
+		if d<bd:
+			bd=d
+			best=b
 	return best
 
 
@@ -2338,6 +2339,12 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 	attack_t = 6.0
 	if att != null and not att.raider:
 		wild_attack_cd = 2.5
+	# Мирный житель отвечает только тому, кто ударил его в упор, без погони.
+	if att!=null and att.alive and v.hp>0 and not G.is_fighter(v.prof) and v.atk_cd<=0 and v.pos.distance_squared_to(att.pos)<=34*34 and att.kind not in ["bird","shark"]:
+		v.atk_cd=2.0
+		v.swing=0.24
+		v.aim=v.pos.direction_to(att.pos)
+		hit_animal(att,2.0,null)
 	if att != null and att.alive:
 		for g in villagers:
 			if g != v and g.alive and g.state != "hunt" and g.state != "sleep" and g.hp > Villager.MAXHP * 0.4:
@@ -3311,7 +3318,7 @@ func _refresh_ground()->void:
 	var half:=get_viewport_rect().size/camera.zoom*0.5
 	var view:=Rect2i(Vector2i(((cp-half)/T).floor()),Vector2i((half*2/T).ceil())+Vector2i(2,2)).intersection(Rect2i(0,0,W,H))
 	if not terrain_view.encloses(view): terrain_view=view.grow(4).intersection(Rect2i(0,0,W,H))
-	var key:=[terrain_view,terrain_revision,int(anim_t*(1+int(G.settings.motion)))%4,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*80)]
+	var key:=[terrain_view,terrain_revision,int(anim_t*(1+int(G.settings.motion)))%4,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*80),province.junctions.size(),province.route_key,province.data.get("progress",0)]
 	if terrain_key!=key:
 		terrain_key=key
 		terrain.queue_redraw()
@@ -3357,6 +3364,8 @@ func _paint_ground()->void:
 					if man_tex != null and hs % 131 == 0 and Vector2(Vector2i(x, y) - spawn_cell).length() < 10.0:
 						_ground_sprite(man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
 
+	province.ground(terrain_view)
+
 func _draw() -> void:
 	if camera == null or tile_tex.is_empty():
 		return
@@ -3367,7 +3376,6 @@ func _draw() -> void:
 	var y0 := maxi(0, int(floor((cp.y - vs.y * 0.5) / T)) - 1)
 	var y1 := mini(H - 1, int(ceil((cp.y + vs.y * 0.5) / T)) + 4)
 	# Terrain commands persist on their own canvas between water frames.
-	province.ground(Rect2i(x0,y0,x1-x0+1,y1-y0+1))
 	# При переносе оставляем контур старого места. Карта меняется только после подтверждения.
 	var moving := int(ghost.get("move", -1))
 	if buildings.has(moving):
@@ -3784,25 +3792,38 @@ func _draw_villager_art(v: Villager) -> void:
 			var text_pos := Vector2(v.pos.x - line_size.x * 0.5, box_pos.y + 13.0 + float(i) * line_h)
 			draw_string_outline(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.015, 0.02, 0.025, 0.95 * fade))
 			draw_string(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.96, 0.84, fade))
-	health_strip(v.pos+Vector2(0,-43 if v.mounted or v.spartan else -32),v.hp,v.hp_limit(),selected.get("ref")==v if selected.get("kind")=="villager" else false)
+	health_strip(v.pos+Vector2(0,-43 if v.mounted or v.spartan else -32),v.hp,v.hp_limit(),raid_on or (selected.get("kind")=="villager" and selected.get("ref")==v))
+	if v.heal_time>0: healing_glow(v.pos-Vector2(0,38),v.heal_time)
 	if G.is_fighter(v.prof) and v.armor < Villager.ARMOR_MAX - 0.5:
 		var at := v.pos + Vector2(-11, -48 if v.mounted or v.spartan else -37)
 		draw_rect(Rect2(at, Vector2(22, 3)), Color("131424e6"))
 		draw_rect(Rect2(at, Vector2(22.0 * v.armor / Villager.ARMOR_MAX, 3)), Color("7fc4ff"))
 
 
-func health_strip(p:Vector2,hp:float,cap:float,focused:=false)->void:
+func healing_glow(p:Vector2,t:float)->void:
+	for i in 3:
+		var u:=1.0-t-0.12*i
+		if u<0: continue
+		var center:=p+Vector2((i-1)*9,-24*u)
+		var tint:=Color(0.45,1,0.69,sin(PI*u))
+		draw_circle(center,5,Color(0.1,0.98,0.48,tint.a*0.22))
+		draw_line(center-Vector2(3,0),center+Vector2(3,0),tint,2)
+		draw_line(center-Vector2(0,3),center+Vector2(0,3),tint,2)
+
+func health_strip(p:Vector2,hp:float,cap:float,focused:=false,enemy:=false)->void:
 	if hp<=0 or (hp>=cap and not focused): return
 	var r:=clampf(hp/maxf(1,cap),0,1)
-	var ink:=Color("77ec9c") if r>0.60 else (Color("ffc354") if r>0.30 else Color("ff635b"))
-	var scale_factor:=clampf(1.25/camera.zoom.x,0.85,1.65) if camera!=null else 1.0
-	var origin:=p-Vector2(11,1.5)*scale_factor
-	var bar:=Rect2(origin,Vector2(22,3)*scale_factor)
-	draw_rect(bar.grow(2.0*scale_factor),Color(ink,0.19))
-	draw_rect(bar.grow(scale_factor),Color("131424e6"))
+	var ink:=Color("e43847") if enemy else Color("27ca78")
+	var shine:=Color("ff9b87") if enemy else Color("a3ffbc")
+	var k:=clampf(1.16/camera.zoom.x,0.85,1.55) if camera!=null else 1.0
+	var bar:=Rect2(p-Vector2(13,2)*k,Vector2(26,4)*k)
+	draw_rect(bar.grow(1.6*k),Color("191522"))
+	draw_rect(bar.grow(0.95*k),Color("b39560"))
+	draw_rect(bar.grow(0.4*k),Color("241e29"))
 	bar.size.x*=r
 	draw_rect(bar,ink)
-	draw_line(origin,origin+Vector2(bar.size.x,0),Color(1,1,1,0.5),0.7*scale_factor)
+	draw_line(bar.position,bar.position+Vector2(bar.size.x,0),shine,k)
+	draw_line(bar.end-Vector2(bar.size.x,0),bar.end,ink.darkened(0.36),k)
 
 
 func _wrap_speech(raw: String, max_width: float, font_size: int) -> PackedStringArray:
@@ -3907,7 +3928,7 @@ func _draw_animal(a: Animal) -> void:
 		_draw_swimmer(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(0, 1), a.face == -1, Color.WHITE, float(a.swim), int(a.get_instance_id() % 97), -fh - 6.0)
 	else:
 		_spr(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(float(a.face) * sin(a.attack_pose / 0.18 * PI) * 1.5, 1), a.face == -1)
-	health_strip(a.pos+Vector2(0,-fh-4),a.hp,a.maxhp,selected.get("kind","")=="animal" and selected.ref==a)
+	health_strip(a.pos+Vector2(0,-fh-4),a.hp,a.maxhp,a.raider or (selected.get("kind","")=="animal" and selected.ref==a),a.hostile())
 	if selected.get("kind", "") == "animal" and selected.ref == a:
 		draw_arc(a.pos + Vector2(0, -8), 16.0, 0.0, TAU, 18, Color(1, 0.4, 0.3), 2.0)
 
@@ -4464,7 +4485,7 @@ func load_dict(d: Dictionary) -> bool:
 			stock.wood=get_stock("wood")+24
 			stock.stone=get_stock("stone")+8
 			continue
-		var b := {"wounds":float(bd.get("wounds",0)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
+		var b := {"restoring":bool(bd.get("restoring",false)),"wounds":float(bd.get("wounds",0)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
 			"tender": 0, "users": 0, "cd": 0.0, "rot": int(bd.get("rot", 0)), "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false, "fuel": float(bd.get("fuel", 100.0))}
 		# Старые сохранения уже оплатили перестройку.

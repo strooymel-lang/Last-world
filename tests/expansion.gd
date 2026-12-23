@@ -49,7 +49,14 @@ static func run(root)->void:
 		root.check("Акула атакует при нулевом воздухе",untouched and v.hp<health)
 		v.pos=old
 	var before:=w.get_stock("iron")
-	var bench=w.stronghold.ready_build("workshop",w.stronghold.plots.pop_back())
+	var bench=null
+	for x in range(-13,11):
+		for y in range(-13,11):
+			var lot=w.spawn_cell+Vector2i(x,y)
+			if w.can_place("workshop",lot) and not w.stronghold.reserved(lot,"workshop"):
+				bench=w.stronghold.ready_build("workshop",lot)
+				break
+		if bench!=null: break
 	other.prof="swordsman"
 	w.villagers.push_front(w.villagers.pop_at(1))
 	w.stock.iron=0
@@ -99,3 +106,47 @@ static func run(root)->void:
 		normal.province.mend()
 		root.check("За восстановление списаны материалы",normal.province.data.rebuild.is_empty() and normal.stock.wood==10 and not normal.buildings.has(store.id))
 	normal.free()
+	for endless in [false,true]:
+		var test:=World.new()
+		root.add_child(test)
+		test.new_world(875,endless)
+		var worker=test.villagers[0]
+		worker.prof="builder"
+		var beast=test.spawn_animal("wolf",worker.pos+Vector2(15,0))
+		test.hurt_villager(worker,10,"Волк",beast)
+		test.hurt_villager(worker,10,"Волк",beast)
+		root.check("Слабая самозащита без погони "+str(endless),beast.hp==beast.maxhp-2 and worker.state!="hunt")
+		worker.heal(10)
+		root.check("Эффект лечения "+str(endless),worker.heal_time>0 and worker.hp==worker.hp_limit()-10)
+		var fence=null
+		var house=null
+		if endless:
+			root.check("План улиц и кварталов",test.stronghold.streets.size()>120 and test.stronghold.total("farm")>=3 and test.stronghold.total("tower")>=8)
+			fence=test.buildings[test.stronghold.data.gate]
+			house=test.nearest_building_of(worker.pos,["house"])
+		else:
+			for x in range(-6,7):
+				for y in range(-6,7):
+					var cell=test.spawn_cell+Vector2i(x,y)
+					if house==null and test.can_place("house",cell): house=test.place_building("house",cell,true)
+					elif fence==null and test.can_place("wall",cell): fence=test.place_building("wall",cell,true)
+		house.done=true
+		fence.done=true
+		fence.lvl=2
+		test.stock={"wood":80,"stone":45}
+		test.raid_on=true
+		test.province.strike(house,2000)
+		test.province.strike(fence,2000)
+		test.province.tick(0.1)
+		root.check("Ремонт ждёт конца боя",test.find_site(worker.pos,true)==null)
+		test.raid_on=false
+		test.province.tick(0.1)
+		var first=test.find_site(worker.pos,true)
+		root.check("Сначала периметр "+str(endless),first!=null and first.type==fence.type and first.lvl==2)
+		test.province.tick(1.1)
+		root.check("Строитель выбирает защиту перед домом",worker._job_build(true) and worker.gdata.bid==first.id)
+		if first!=null:
+			test.finish_building(first)
+			var second=test.find_site(worker.pos,true)
+			root.check("Затем жилой дом",second!=null and second.type=="house")
+		test.free()

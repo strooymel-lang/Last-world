@@ -19,6 +19,7 @@ var eagle:Texture2D=load("res://assets/eagle.png")
 var crow:Texture2D=load("res://assets/crow.png")
 var shark:Texture2D=load("res://assets/shark.png")
 var lightning:=0.0
+var repair_clock:=0.0
 var impact:=Vector2.ZERO
 var bursts:Array=[]
 
@@ -41,6 +42,7 @@ func setup(world,saved:Dictionary)->void:
 				var r:=10 if i<9 else (13 if w.stronghold!=null else 39)
 				var c:Vector2i=w.spawn_cell+Vector2i(gen.randi_range(-r,r),gen.randi_range(-r,r))
 				if c.distance_to(w.spawn_cell)<6 or not w._cell_free(c.x,c.y): continue
+				if w.stronghold!=null and w.stronghold.streets.has(c): continue
 				if w.villagers.any(func(v):return v.cell()==c) or w.buildings.values().any(func(b):return w.entrance(b)==c): continue
 				if w.target_cells(c).filter(func(n):return w.walkable_px(w.center_of(n))).size()<5: continue
 				w._put(c.x,c.y,MONEY[i%3],0)
@@ -245,7 +247,7 @@ func _trail_tile(mask:int,variant:int)->Texture2D:
 	for y in 48:
 		for x in 48:
 			var p:=Vector2(x-23.5,y-23.5)
-			var d:=INF
+			var d:=0.0 if mask==255 and maxf(absf(p.x),absf(p.y))<16.0 else INF
 			for line in lines:
 				d=minf(d,p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,line[0],line[1])))
 			if tier>0:
@@ -297,15 +299,22 @@ func _paving(x:int,y:int,d:float,tier:int,grain:float)->Color:
 	return c
 
 func ground(view:Rect2i)->void:
-	if w==null or junctions.is_empty(): return
+	if w==null: return
 	var tone:=Color.WHITE.lerp(Color("c6daeb"),w.snow_cover)
 	tone.a=0.88-w.snow_cover*0.56
+	if w.stronghold!=null:
+		for cell in w.stronghold.streets:
+			if not view.has_point(cell) or w.bgrid[cell.y*w.W+cell.x]!=0: continue
+			var mask:int=w.stronghold.streets[cell]
+			if cell.distance_squared_to(w.spawn_cell)<=5: mask=255
+			var size:=Vector2(70,48) if cell.x==w.spawn_cell.x else Vector2(48,48)
+			w.terrain.draw_texture_rect(_trail_tile(mask,absi(cell.x+cell.y)%3),Rect2(w.center_of(cell)-size/2,size),false,tone)
 	for cell in junctions:
 		if not view.has_point(cell): continue
 		var index:int=cell.y*w.W+cell.x
 		if w.revealed[index]==0 or w.solid[index]!=0 or w.bgrid[index]!=0: continue
 		var tile:=_trail_tile(junctions[cell],(cell.x+2*cell.y)%3)
-		w.draw_texture_rect(tile,Rect2(w.center_of(cell)-Vector2(24,24),Vector2(48,48)),false,tone)
+		w.terrain.draw_texture_rect(tile,Rect2(w.center_of(cell)-Vector2(24,24),Vector2(48,48)),false,tone)
 
 # Separate, cached sprite sheets with the same frame layout and equipment.
 func skin(v,hd:=false)->Texture2D:
@@ -353,14 +362,20 @@ func tick(dt:float)->void:
 	flock_tick(w.real_dt(dt))
 	barter.tick(w.real_dt(dt))
 	if not w.raid_on: data.danger-=w.real_dt(dt)
+	if w.raid_on: repair_clock=0
+	else:
+		repair_clock-=w.real_dt(dt)
+		if repair_clock<=0:
+			repair_clock=1.0
+			if threat(w.center_of(w.spawn_cell))==null:
+				if w.stronghold!=null: w.stronghold.mend()
+				else: mend()
 	interval-=dt
 	if interval>0: return
 	interval=6
 	routes()
 	if w.raid_on: return
 	if data.danger<=0: raid()
-	if w.villagers.any(func(v):return v.alive and v.prof=="builder"):
-		if w.stronghold==null and threat(w.center_of(w.spawn_cell))==null: mend()
 	tools()
 	distribute()
 
@@ -652,20 +667,42 @@ func strike(b,damage:float)->void:
 		return
 	b.wounds=float(b.get("wounds",0))+damage
 	if b.wounds>=160*b.lvl:
-		data.rebuild.append([b.type,b.x,b.y,b.rot])
+		data.rebuild.append([b.type,b.x,b.y,b.rot,b.lvl])
 		w.demolish(b,true)
 		w.msg("Разрушено · "+G.BUILD[b.type].name)
 
 func mend()->void:
-	for slot in data.rebuild:
-		var c:=Vector2i(slot[1],slot[2])
-		if w.bgrid[c.y*w.W+c.x]!=0 or w.place_building(slot[0],c,false,int(slot[3]))!=null:
-			data.rebuild.erase(slot)
-			return
-	for b in w.buildings.values():
-		if b.get("wounds",0)>0 and w.take_stock("wood",1):
-			b.wounds=maxf(0,b.wounds-40)
-			return
+	repair_one(data.rebuild,40)
+
+func repair_one(queue:Array,amount:float)->bool:
+	for perimeter in [true,false]:
+		for slot in queue:
+			if (slot[0] in ["gate","wall"])!=perimeter: continue
+			var c:=Vector2i(int(slot[1]),int(slot[2]))
+			var old=w.buildings.get(w.bgrid[c.y*w.W+c.x])
+			if old!=null:
+				if w.stronghold!=null and c==w.stronghold.gate() and old.type=="gate": w.stronghold.data.gate=old.id
+				queue.erase(slot)
+				return true
+			var site=w.place_building(slot[0],c,false,int(slot[3]) if slot.size()>3 else 0)
+			if site==null: continue
+			site.restoring=true
+			for worker in w.villagers:
+				if worker.prof!="builder" or not worker.alive or not worker.order.is_empty(): continue
+				if worker.goal=="build":
+					var job=w.get_building(worker.gdata.get("bid",0))
+					if job!=null and job.get("restoring",false) and job.type in ["wall","gate"]: continue
+				if worker.goal in ["build","upgrade"] or worker.state=="idle": worker.interrupt()
+			if slot.size()>4: site.lvl=int(slot[4])
+			if w.stronghold!=null and c==w.stronghold.gate(): w.stronghold.data.gate=site.id
+			queue.erase(slot)
+			return true
+		for b in w.buildings.values():
+			if (b.type in ["gate","wall"])!=perimeter or b.get("wounds",0)<=0: continue
+			if not w.take_stock("wood",1): return false
+			b.wounds=maxf(0,b.wounds-amount)
+			return true
+	return false
 
 func draw_creature(a)->void:
 	var p:Vector2=a.pos
@@ -716,7 +753,7 @@ func draw_creature(a)->void:
 	else:
 		var lift:=5*maxf(0,sin(a.frame*0.34)) if a.kind=="dolphin" else 0.0
 		sprite(idx,p+Vector2(a.face*a.attack_pose*20,6+phase*1.6-lift),Vector2(width,width*0.74),a.face>0,Color(0.78,0.93,1,0.79+lift*0.04))
-	w.health_strip(p+Vector2(0,-34),a.hp,a.maxhp,w.selected.get("kind","")=="animal" and w.selected.ref==a)
+	w.health_strip(p+Vector2(0,-34),a.hp,a.maxhp,a.kind=="bandit" or (w.selected.get("kind","")=="animal" and w.selected.ref==a),a.hostile())
 	if w.selected.get("kind","")=="animal" and w.selected.ref==a:
 		w.draw_arc(p+Vector2.UP*9,16,0,TAU,16,Color.GOLD,1.5)
 
