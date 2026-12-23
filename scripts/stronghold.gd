@@ -228,17 +228,6 @@ func launch() -> void:
 func waves(dt:float) -> void:
 	data.charge=minf(100,float(data.get("charge",0))+dt*100/(120-10*int(data.get("quiver",0))))
 	arrows(dt)
-	data.watch=float(data.get("watch",0))-dt
-	if w.raid_on and data.watch<=0:
-		data.watch=0.25
-		for v in w.villagers:
-			if not G.is_warrior(v.prof) or v.prof=="archer" or v.post!=0 or v.state!="idle": continue
-			var foe=w.nearest_raider(v.pos)
-			if foe!=null and v.pos.distance_to(foe.pos)<(90 if v.prof=="spearman" else 78) and v.atk_cd<=0:
-				v.atk_cd=1
-				v.swing=0.28
-				v.aim=v.pos.direction_to(foe.pos)
-				w.hit_animal(foe,v.fighter_damage(33.0 if v.spartan else G.WARRIOR[v.prof].dmg),v)
 	if not w.raid_on:
 		w.raid_cd-=dt
 		if w.raid_cd<=0 and not w.villagers.is_empty(): launch()
@@ -278,6 +267,9 @@ func enemy_tick(a,dt:float) -> void:
 	var rank:=INF
 	var ranged:bool=a.enemy=="bow"
 	var reach:=160.0 if ranged else 33.0
+	if not inside(w.cell_of(a.pos),14):
+		a._raid_walk(w.center_of(breach)+Vector2(normal)*32,SPEED[a.enemy],dt)
+		return
 	for v in w.villagers:
 		if not v.alive or v.inside or v.post!=0: continue
 		var d:float=a.pos.distance_to(v.pos)
@@ -289,7 +281,8 @@ func enemy_tick(a,dt:float) -> void:
 			if v.spartan and d<reach: break
 	var entry:Vector2=w.center_of(breach)
 	var outside:bool=(a.pos-entry).dot(Vector2(normal))> -14
-	var assault:bool=outside and b!=null and (not ranged or best>reach)
+	var engaged:bool=target!=null and best<=reach and (ranged or not inside(w.cell_of(target.pos)))
+	var assault:bool=outside and b!=null and not engaged
 	var dest:Vector2=entry+Vector2(normal)*32 if outside else (target.pos if target!=null else entry)
 	if outside and b==null: dest=entry-Vector2(normal)*32
 	if assault and not ranged and a.pos.distance_to(dest)>13:
@@ -298,7 +291,7 @@ func enemy_tick(a,dt:float) -> void:
 	if assault and ranged and a.pos.distance_to(entry)>reach:
 		a._raid_walk(dest,SPEED[a.enemy],dt)
 		return
-	if not assault and (target==null or best>reach or (outside and not ranged)):
+	if not assault and (target==null or best>reach or (outside and not engaged)):
 		a._raid_walk(dest,SPEED[a.enemy],dt)
 		return
 	if a.atk_cd>0: return
@@ -307,7 +300,8 @@ func enemy_tick(a,dt:float) -> void:
 	var harm:float=DAMAGE[a.enemy]*(1+minf(w.raid_wave-1,30)*0.023)
 	if ranged:
 		var end:Vector2=entry if assault else target.pos
-		w.shots.append({"a":a.pos-Vector2(0,14),"b":end,"duration":0.31,"elapsed":0.0,"hostile":true,"target":null if assault else target,"building":b if assault else null,"damage":harm})
+		w.sfx_at(a.pos,"bow")
+		w.shots.append({"a":a.pos-Vector2(0,14),"b":end,"duration":clampf(a.pos.distance_to(end)/390.0,0.2,0.55),"elapsed":0.0,"hostile":true,"target":null if assault else target,"building":b if assault else null,"damage":harm})
 	elif assault: strike(b,harm)
 	else: w.hurt_villager(target,harm,NAMES[a.enemy],a)
 
@@ -373,27 +367,21 @@ func mend()->bool:
 			return true
 	return false
 
-func intercept(v)->bool:
+func threat(pos:Vector2):
 	var closest=null
 	var best:=INF
 	for foe in w.animals:
-		if not foe.alive or not foe.raider or not inside(w.cell_of(foe.pos),4): continue
-		var d:float=v.pos.distance_squared_to(foe.pos)
+		if not foe.alive or not foe.raider or not inside(w.cell_of(foe.pos),7): continue
+		var d:float=pos.distance_squared_to(foe.pos)
 		if d<best:
 			best=d
 			closest=foe
-	if closest==null: return false
-	if inside(w.cell_of(closest.pos)): return v._start_hunt(closest)
-	var c:Vector2i=w.cell_of(closest.pos)-w.spawn_cell
-	c=c.clamp(Vector2i.ONE*(1-R),Vector2i.ONE*(R-1))+w.spawn_cell
-	if v.pos.distance_to(closest.pos)<74:
-		v._idle(0.25)
-		v.act="Держит оборону"
-		return true
-	var route=w.path_any(v.pos,w.target_cells(c).filter(func(cell):return inside(cell)))
-	if route==null or route.is_empty(): return false
-	v.act="На помощь страже"
-	return v._go(route,"post",{"tower":0})
+	return closest
+
+func intercept(v)->bool:
+	if not G.is_fighter(v.prof): return false
+	var foe=threat(v.pos)
+	return foe!=null and v._start_hunt(foe)
 
 func station(v)->bool:
 	v.post=0
@@ -442,34 +430,59 @@ func recruit()->bool:
 	w.msg("Из казармы вышел Спартанец!")
 	return true
 
+const Flight=preload("res://scripts/flight.gd")
 var rain:=[]
+var release_time:=0.0
 func volley()->bool:
 	if data.get("charge",0)<100 or w.raiders_alive()==0: return false
+	var origins: Array[Vector2]=[]
+	for b in w.buildings.values():
+		if b.type=="tower" and b.done: origins.append(w.tower_center(b))
+	if origins.is_empty(): origins.append(w.center_of(gate())-Vector2(0,28))
 	for a in w.animals:
-		if a.raider and a.alive:
-			rain.append({"unit":a,"life":0.68})
-			w.hit_animal(a,a.hp*0.2,null)
-	w.sfx_at(w.center_of(gate()),"bow")
+		if not a.raider or not a.alive: continue
+		var start:=origins[0]
+		for point in origins:
+			if point.distance_squared_to(a.pos)<start.distance_squared_to(a.pos): start=point
+		var delay:=0.034*(rain.size()%6)
+		var duration:=clampf(0.73+start.distance_to(a.pos)/1750.0,0.74,1.30)
+		rain.append({"unit":a,"a":start,"elapsed":-delay,"duration":duration,"hit":false})
+	release_time=0.65
+	G.firework("s_volley",0.95)
 	data.charge=0.0
 	return true
 
 func arrows(dt:float)->void:
-	for drop in rain:
-		drop.life-=dt
-	while not rain.is_empty() and rain.front().life<=0: rain.pop_front()
+	release_time=maxf(0,release_time-dt)
+	for i in range(rain.size()-1,-1,-1):
+		var drop:Dictionary=rain[i]
+		var a=drop.unit
+		drop.elapsed+=dt
+		if drop.elapsed<0: continue
+		if not drop.has("b"):
+			# Прицел фиксируется при выпуске. Скорость цели задана в игровых секундах.
+			var velocity:Vector2=a.velocity*maxf(1,w.speed)
+			drop.b=a.pos-Vector2(0,8)+velocity.limit_length(145)*drop.duration
+		var after:float=drop.elapsed-drop.duration
+		if after<0: continue
+		if after<dt and a.alive:
+			var impact:Vector2=a.pos-Vector2(0,8)-a.velocity*maxf(1,w.speed)*after
+			if impact.distance_squared_to(drop.b)<=32*32:
+				drop.hit=true
+				w.hit_animal(a,a.hp*0.2,null)
+				w.sfx_at(impact,"arrowhit")
+		if after>=0.25: rain.remove_at(i)
 
 func draw_rain()->void:
 	for drop in rain:
-		var p:Vector2=drop.unit.pos-Vector2(0,9)
-		var travel:=maxf(0,drop.life-0.28)
-		var gold:=Color("ffda56")
-		if travel>0:
-			var end:=p+Vector2(115,-365)*travel
-			w.draw_line(end,end+Vector2(9,-28),gold,2)
-			w.draw_colored_polygon(PackedVector2Array([end,end+Vector2(-2,-9),end+Vector2(7,-6)]),Color("fff7cf"))
+		if drop.elapsed<0: continue
+		var after:float=drop.elapsed-drop.duration
+		if after<0:
+			Flight.draw(w,drop.a,drop.b,drop.elapsed,drop.duration,true)
 		else:
-			gold.a=drop.life/0.28
-			w.draw_arc(p,18-16*gold.a,0,TAU,16,gold,2)
+			var tint:=Color("ffe593") if drop.hit else Color("ae987b")
+			tint.a=1-after*4
+			w.draw_arc(drop.b,4+after*65,0,TAU,12,tint,2.2)
 
 const TITLES:=["Первая сотня","Пять штурмов","Гроза великанов","Застройщик","Шумный город","Несломанные ворота"]
 const TERMS:=["Победить 100 врагов","Отразить 5 волн","Победить разрушителя","Завершить 4 стройки","Вырастить до 16 жителей","Удержать ворота в 3 боях"]

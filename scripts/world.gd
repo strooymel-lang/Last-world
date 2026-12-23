@@ -809,6 +809,18 @@ func _astar_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 	return out
 
 
+# Только на время синхронного запроса маршрута бойца. До возврата из функции восстанавливаем обе карты.
+func guard_path(pos: Vector2, cell: Vector2i):
+	for gate in alarm_gates:
+		astar.set_point_solid(Vector2i(gate.x,gate.y),false)
+		solid[gate.y*W+gate.x]=0
+	var route=path_any(pos,[cell])
+	for gate in alarm_gates:
+		astar.set_point_solid(Vector2i(gate.x,gate.y),true)
+		solid[gate.y*W+gate.x]=1
+	return route
+
+
 func path_any(pos: Vector2, cands: Array) -> Variant:
 	var from := cell_of(pos)
 	var list: Array = []
@@ -1414,13 +1426,16 @@ func find_resource(res: String, pos: Vector2, vid: int, maxd: int = 45) -> Varia
 	var pc := cell_of(pos)
 	var best = null
 	var bd := 1e9
-	for y in range(maxi(0, pc.y - maxd), mini(H, pc.y + maxd + 1)):
-		for x in range(maxi(0, pc.x - maxd), mini(W, pc.x + maxd + 1)):
+	var area:=Rect2i(pc-Vector2i.ONE*maxd,Vector2i.ONE*(2*maxd+1)).intersection(Rect2i(0,0,W,H))
+	if stronghold!=null:
+		var edge:Vector2i=Vector2i.ONE*(stronghold.R-1)
+		area=area.intersection(Rect2i(spawn_cell-edge,edge*2+Vector2i.ONE))
+	for y in range(area.position.y,area.end.y):
+		for x in range(area.position.x,area.end.x):
 			var i := y * W + x
 			var o = objs[i]
 			if o == null or revealed[i] == 0 or int(o.amt) <= 0:
 				continue
-			if stronghold!=null and not stronghold.inside(Vector2i(x,y)): continue
 			if G.OBJ[o.t].res != res:
 				continue
 			if claimed.has(i) and claimed[i] != vid:
@@ -2065,7 +2080,13 @@ func fire_needing(v) -> Variant:
 	return best
 
 
+var heat_sources: Array=[]
+var scanning_residents:=false
 func near_fire(pos: Vector2) -> bool:
+	if scanning_residents:
+		for source in heat_sources:
+			if pos.distance_squared_to(source)<25600: return true
+		return false
 	for b in buildings.values():
 		if b.done and ((b.type == "campfire" and campfire_lit(b)) or b.type == "workshop"):
 			var c := Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy) * 0.5) * T)
@@ -2177,7 +2198,7 @@ func base_center() -> Vector2:
 
 func defense_zone(point:Vector2)->bool:
 	var c:=cell_of(point)
-	if stronghold!=null: return stronghold.inside(c,4)
+	if stronghold!=null: return stronghold.inside(c,7)
 	if c.distance_squared_to(spawn_cell)<=100: return true
 	for b in buildings.values():
 		if b.done and b.type in ["house","townhall","barracks","tower","gate","storage"] and c.distance_squared_to(Vector2i(b.x,b.y))<=49: return true
@@ -2353,9 +2374,9 @@ func _launch_arrow(start: Vector2, target, damage: float, owner = null) -> void:
 		return
 	var aim: Vector2 = target.pos + Vector2(0,-7)
 	var velocity: Vector2 = target.velocity.limit_length(110.0)
-	var duration := clampf(start.distance_to(aim)/530.0,0.16,0.66)
+	var duration := clampf(start.distance_to(aim)/455.0,0.22,0.85)
 	for i in 2:
-		duration = clampf(start.distance_to(aim+velocity*duration)/530.0,0.16,0.66)
+		duration = clampf(start.distance_to(aim+velocity*duration)/455.0,0.22,0.85)
 	shots.append({"a":start,"b":aim+velocity*duration,"elapsed":0.0,"duration":duration,
 		"target":target,"damage":damage,"owner":owner})
 	sfx_at(start,"bow")
@@ -2597,13 +2618,16 @@ func _process(delta: float) -> void:
 	anim_t += delta
 	if speed > 0.0 and not frozen:
 		sim_acc+=minf(delta,0.1)
-		while sim_acc>=STEP:
-			sim_acc-=STEP
-			if Engine.max_fps>60:
+		# При большой нагрузке шаг логики 1/30 с, отрисовка остаётся независимой.
+		var step:=STEP*2 if villagers.size()>=24 or animals.size()>=110 else STEP
+		var smooth:=step>STEP or Engine.max_fps>60
+		while sim_acc>=step:
+			sim_acc-=step
+			if smooth:
 				for v in villagers: v.render_prev=v.pos
 				for a in animals: a.render_prev=a.pos
-			_sim(STEP*speed)
-		blend=sim_acc/STEP if Engine.max_fps>60 else 1.0
+			_sim(step*speed)
+		blend=sim_acc/step if smooth else 1.0
 	else:
 		blend=1.0
 		sim_acc=0.0
@@ -2619,7 +2643,7 @@ func _separate_villagers() -> void:
 		if v.inside or not v.alive:
 			continue
 		# Стройка или перенос могли закрыть клетку под жителем.
-		if not walkable_px(v.pos):
+		if not walkable_px(v.pos) and not v.guard_pass(v.pos):
 			var free_cells := land_cells_near(v.pos, 4, 1)
 			if not free_cells.is_empty():
 				v.interrupt()
@@ -2667,6 +2691,11 @@ func _sim(dt: float) -> void:
 			temp_mod = 0.0
 	_walk_horse(real_dt(dt))
 	crews.clear()
+	heat_sources.clear()
+	for b in buildings.values():
+		if b.done and ((b.type=="campfire" and campfire_lit(b)) or b.type=="workshop"):
+			heat_sources.append(Vector2(b.x+b.sx*0.5,b.y+b.sy*0.5)*T)
+	scanning_residents=true
 	for v in villagers.duplicate():
 		v.tick(dt)
 		v.reveal_cd -= dt
@@ -2675,6 +2704,7 @@ func _sim(dt: float) -> void:
 			reveal(cell_of(v.pos), 8 if v.prof == "explorer" else 4)
 		if v.hp <= 0.0 and v.alive:
 			_kill_villager(v)
+	scanning_residents=false
 	var near_view:=Rect2()
 	if camera!=null:
 		var view_size:=get_viewport_rect().size/camera.zoom
@@ -3402,7 +3432,6 @@ func _draw() -> void:
 						else: art.horse(self,horse_pos,horse_side,horse_phase if horse_moving else 0.0,false,0.0,0.0 if horse_moving else horse_wait)
 	_draw_falls()
 	province.draw_events()
-	if stronghold!=null: stronghold.draw_rain()
 	# A quiet, purely symbolic memorial; no extra PointLight2D slots.
 	for m in memorials:
 		var mp: Vector2 = m.p
@@ -4213,6 +4242,7 @@ func _draw_building(b: Dictionary) -> void:
 		health_strip(Vector2(bx,by+3),160*b.lvl-b.wounds,160*b.lvl)
 
 func _draw_overlay() -> void:
+	if stronghold!=null: stronghold.draw_rain()
 	for s in shots:
 		Flight.draw(self,s.a,s.b,s.elapsed,s.duration)
 	for f in fxs:

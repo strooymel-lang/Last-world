@@ -52,7 +52,7 @@ func _draw() -> void:
 	if glint > 0.0:
 		var spot := size * 0.5 + Vector2(float(shine.get_shader_parameter("sweep")) - 14.0, 55.0)
 		for layer in range(1, 11):
-			draw_circle(spot, layer * 4.4, Color(GOLD, 0.026 * glint * (1.0 - layer / 11.0)))
+			draw_circle(spot, layer * 4.4, Color("cad9ff", 0.026 * glint * (1.0 - layer / 11.0)))
 	var p := size * 0.5 - Vector2(0, 78)
 	var fade := 1.0 - smoothstep(FADE_START, DURATION, elapsed)
 	var pulse := exp(-maxf(0.0, elapsed - 0.54) * 5.0) * smoothstep(0.40, 0.54, elapsed)

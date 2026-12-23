@@ -32,6 +32,23 @@ static func run(root) -> void:
 	var saved:=World.new()
 	root.add_child(saved)
 	root.check("Армия после загрузки",saved.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and saved.animals.any(func(a):return a.enemy=="rider"))
+	var scout=saved.villagers[9]
+	root.check("Ограниченная вылазка к вражеским лучникам",saved.defense_zone(saved.center_of(saved.stronghold.gate()+Vector2i.DOWN*5)) and not saved.defense_zone(saved.center_of(saved.stronghold.gate()+Vector2i.DOWN*8)))
+	var fort=saved.stronghold
+	var invader=saved.animals.filter(func(a):return a.raider)[0]
+	invader.pos=saved.center_of(fort.gate()+Vector2i.DOWN*2)
+	scout.pos=saved.center_of(fort.gate()+Vector2i.UP*2)
+	scout.prof="swordsman"
+	scout.interrupt()
+	saved.sync_gates()
+	root.check("За ворота выходит только стража",not fort.intercept(saved.villagers[0]) and fort.intercept(scout))
+	for i in 45:
+		scout.tick(0.05)
+		saved._separate_villagers()
+	root.check("Стража прошла закрытые ворота и атаковала",scout.cell().y>fort.gate().y and invader.hp<invader.maxhp and not saved.walkable_px(saved.center_of(fort.gate())))
+	invader.alive=false
+	for i in 60: scout.tick(0.05)
+	root.check("Возврат после перехвата",fort.inside(scout.cell()))
 	saved.free()
 	for a in w.animals:
 		if a.raider: a.alive=false
@@ -61,7 +78,15 @@ static func run(root) -> void:
 	root.check("Разрушитель на десятой волне",giant.maxhp>=410)
 	f.data.charge=100
 	giant.hp=100
-	root.check("Залп 100 → 80 и перезарядка",f.volley() and giant.hp==80 and not f.volley())
+	root.check("Залп без мгновенного урона",f.volley() and giant.hp==100 and not f.volley() and f.rain.size()==w.raiders_alive())
+	f.arrows(0.3)
+	var dodge=f.rain[1].unit
+	var initial_hp:float=dodge.hp
+	dodge.pos.x+=100
+	root.check("Полёт залпа и звук",giant.hp==100 and f.rain[0].has("b") and ResourceLoader.exists("res://assets/s_volley.ogg"))
+	f.arrows(1.7)
+	f.arrows(1.0)
+	root.check("Залп 100 → 80 один раз и промах при уклонении",giant.hp==80 and dodge.hp==initial_hp and f.rain.is_empty())
 	f.data.kills=99
 	w.stock={}
 	w.hit_animal(giant,1000,null)

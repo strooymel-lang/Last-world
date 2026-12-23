@@ -481,7 +481,12 @@ func _build_ui() -> void:
 		golden.add_theme_color_override("font_color",Color("ffd264"))
 		golden.draw.connect(func():
 			for i in 3:
+				var phase:=clampf((0.65-world.stronghold.release_time-i*0.065)*2,0,1)
 				var pt:=Vector2(10+7*i,31)
+				if phase>0 and phase<1:
+					var tip:=pt+Vector2(-70-i*26,-70)*phase+Vector2.UP*180*phase*(1-phase)
+					golden.draw_line(tip,tip+Vector2(10,18),Color("ffdc7b"),3)
+					golden.draw_circle(tip,3,Color.WHITE)
 				golden.draw_line(pt,pt+Vector2(5,-17),Color.GOLD,2)
 				golden.draw_line(pt,pt+Vector2(-2,-6),Color.GOLD,2)
 			golden.draw_rect(Rect2(2,42,(golden.size.x-4)*world.stronghold.data.get("charge",0)/100,3),Color.GOLD))
@@ -1455,6 +1460,7 @@ func _place_scatter() -> void:
 
 func _process(delta: float) -> void:
 	_place_scatter()
+	if golden!=null and world.stronghold.release_time>0: golden.queue_redraw()
 	if build_type!="":
 		if world.ghost.has("move") and not world.buildings.has(world.ghost.move): _end_build()
 		else: site_pad.sync()
@@ -1534,7 +1540,7 @@ func _update_hud() -> void:
 	if scatter_btn!=null: scatter_btn.visible=world.province.crows_here()
 	if golden!=null:
 		var charge:=int(world.stronghold.data.get("charge",0))
-		golden.text="     Залп %d%%"%charge
+		golden.text="     Залп!" if not world.stronghold.rain.is_empty() else "     Залп %d%%"%charge
 		golden.disabled=charge<100 or world.raiders_alive()==0
 		golden.queue_redraw()
 	for k in top_labels:

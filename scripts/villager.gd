@@ -388,6 +388,17 @@ func _needs(dt: float) -> void:
 
 
 # ------------------------------------------------------------------ движение
+func guard_pass(point:Vector2)->bool:
+	if not G.is_fighter(prof): return false
+	var c:Vector2i=w.cell_of(point)
+	for gate in w.alarm_gates:
+		if Vector2i(gate.x,gate.y)==c: return true
+	return false
+
+func _in_range(a,point:Vector2)->bool:
+	if a.raider and G.is_fighter(prof): return w.defense_zone(point)
+	return w.settlement_area_contains(w.cell_of(point))
+
 func _move(dt: float) -> bool:
 	if path_i >= path.size():
 		return true
@@ -405,7 +416,7 @@ func _move(dt: float) -> bool:
 		sp *= 0.85 if state == "hunt" else 0.5
 	var stp := sp * dt * (1.38 if mounted else 1.0)
 	var before := pos
-	if (path_i < path.size() - 1 or goal in ["gather","lane"]) and not w.walkable_px(tgt):
+	if (path_i < path.size() - 1 or goal in ["gather","lane"]) and not w.walkable_px(tgt) and not guard_pass(tgt):
 		_blocked()
 		return true
 	if dist <= stp:
@@ -457,7 +468,7 @@ func _blocked() -> void:
 func _go(p, g: String, data: Dictionary) -> bool:
 	if p == null:
 		return false
-	if w.stronghold!=null:
+	if w.stronghold!=null and g!="return_guard":
 		for point in p:
 			if not w.stronghold.inside(w.cell_of(point)):
 				w.release_claim(self)
@@ -511,7 +522,9 @@ func _face(c: Vector2i) -> void:
 # ------------------------------------------------------------------ принятие решений
 var post:=0
 func _raid_threat():
-	if w.stronghold!=null and G.is_warrior(prof): return null
+	if w.stronghold!=null and G.is_fighter(prof):
+		if goal=="return_guard" or post!=0 or hp<=60 or not order.is_empty(): return null
+		return w.stronghold.threat(pos)
 	var thr = w.nearest_raider(pos)
 	if thr == null:
 		return null
@@ -560,8 +573,18 @@ func _take_cover() -> void:
 
 
 func think() -> void:
+	if w.stronghold!=null and G.is_fighter(prof) and not w.stronghold.inside(cell()):
+		if w.raid_on and hp>60 and order.is_empty() and w.stronghold.intercept(self): return
+		var homeward=w.guard_path(pos,w.stronghold.gate()+Vector2i.UP)
+		if homeward!=null:
+			act="Возвращается в крепость"
+			_go(homeward,"return_guard",{})
+			return
 	if w.raid_on and not G.is_fighter(prof) and _raid_think(): return
 	if thirst < 18.0 and _seek_water():
+		return
+	if post!=0 and w.raid_on and hp>60 and hunger>=18 and order.is_empty() and w.buildings.has(post):
+		_idle(0.35)
 		return
 	post=0
 	if hunger < 18.0 and _seek_food():
@@ -571,7 +594,7 @@ func think() -> void:
 	if not w.raid_on and G.is_fighter(prof) and order.is_empty():
 		var thief=w.province.threat(pos)
 		if thief!=null and _start_hunt(thief): return
-	if w.stronghold!=null and w.raid_on and G.is_warrior(prof) and prof!="archer" and hp>60 and order.is_empty():
+	if w.stronghold!=null and w.raid_on and G.is_fighter(prof) and hp>60 and order.is_empty() and (prof!="archer" or post==0):
 		if w.stronghold.intercept(self): return
 	if w.stronghold!=null and G.is_warrior(prof) and order.is_empty() and order_q.is_empty() and thirst>16 and energy>12 and (w.raid_on or not _can_tame()):
 		var intruder=w.nearest_raider(pos)
@@ -988,7 +1011,7 @@ func _arrive() -> void:
 			_begin_work("lane",2.8,"Прокладывает тропу")
 		"trade":
 			w.province.barter.arrive(self)
-		"post": _idle(0.01)
+		"post","return_guard": _idle(0.01)
 		"tame":
 			if _can_tame() and pos.distance_to(w.horse_pos) < 24:
 				_begin_work("tame", 4.0, "Приручает коня")
@@ -1339,13 +1362,13 @@ func _can_hunt(a) -> bool:
 	if prof=="hunter" and (a==null or not a.livestock() or w.raid_on or not w.short_of_food()): return false
 	if a!=null and a.livestock() and prof!="hunter": return false
 	if a!=null and (a.kind in ["fish","shark","dolphin"] or (a.kind=="bird" and prof!="archer")): return false
-	if a == null or not a.alive or not w.settlement_area_contains(w.cell_of(a.pos)):
+	if a == null or not a.alive or not _in_range(a,a.pos):
 		return false
 	if hunger < 18.0 or thirst < 18.0 or hp < 50.0:
 		return false
 	if a.pos.distance_to(pos) <= 24.0 and a.hostile():
 		return true
-	return w.time_s >= retry_after
+	return (a.raider and G.is_fighter(prof)) or w.time_s >= retry_after
 
 
 func _lose_prey() -> void:
@@ -1365,7 +1388,7 @@ func _lose_prey() -> void:
 func _start_hunt(a) -> bool:
 	if not _can_hunt(a):
 		return false
-	chase_left = 14.0
+	chase_left = 50.0 if a.raider else 14.0
 	best_distance = INF
 	chase_stall = 0.0
 	steer_mode = false
@@ -1373,7 +1396,7 @@ func _start_hunt(a) -> bool:
 	hunt_target = a
 	state = "hunt"
 	goal = "hunt"
-	act = "Охота: " + str(Animal.STATS[a.kind].name)
+	act = "Защищает поселение" if a.raider else "Охота: " + str(Animal.STATS[a.kind].name)
 	hunt_repath = 0.0
 	hunt_goal_pos = a.pos
 	path = PackedVector2Array()
@@ -1421,7 +1444,7 @@ func _hunt(dt: float) -> void:
 		_idle(0.3)
 		return
 	# Добыча покинула территорию поселения: житель прекращает погоню и сообщает об упущенной добыче.
-	if not w.settlement_area_contains(w.cell_of(a.pos)) or hunger < 18.0 or thirst < 18.0:
+	if not _in_range(a,a.pos) or hunger < 18.0 or thirst < 18.0:
 		_lose_prey()
 		return
 	if hp < 50.0 and a.hostile():
@@ -1437,27 +1460,27 @@ func _hunt(dt: float) -> void:
 			hunt_target = null
 			return
 		reach=24.0
-	if dist > reach:
+	if dist > reach or (prof!="archer" and a.raider and w.stronghold!=null and w.stronghold.inside(cell()) and not w.stronghold.inside(w.cell_of(a.pos))):
 		chase_left -= dt
 		chase_stall += dt
 		if dist < best_distance - 5.0:
 			best_distance = dist
 			chase_stall = 0.0
-		if chase_left <= 0.0 or chase_stall > 3.0 or (prof!="hunter" and not G.is_fighter(prof) and dist > 40.0):
+		if chase_left <= 0.0 or chase_stall > (25.0 if a.raider else 3.0) or (prof!="hunter" and not G.is_fighter(prof) and dist > 40.0):
 			_lose_prey()
 			return
 		var previous := pos
 		# В соседней клетке идём до дистанции удара, не возвращаемся к её центру.
-		if dist <= 48.0 and w.walkable_px(pos + d * 0.5) and _steer(d, minf(dt, (dist - reach + 1.0) / (SPEED * 1.65))):
-			if not w.settlement_area_contains(w.cell_of(pos)):
+		if dist > reach and dist <= 48.0 and w.walkable_px(pos + d * 0.5) and _steer(d, minf(dt, (dist - reach + 1.0) / (SPEED * 1.65))):
+			if not _in_range(a,pos):
 				pos = previous
 				_lose_prey()
 			return
 		hunt_repath -= dt
 		if hunt_repath <= 0.0 or (path_i >= path.size() and not steer_mode) or a.pos.distance_to(hunt_goal_pos) > 48.0:
-			hunt_repath = 0.3
+			hunt_repath = (0.8 + (id%5)*0.04) if a.raider else 0.3
 			hunt_goal_pos = a.pos
-			var p = w.path_any(pos, [w.cell_of(a.pos)])
+			var p = w.guard_path(pos,w.cell_of(a.pos)) if a.raider else w.path_any(pos, [w.cell_of(a.pos)])
 			if p == null:
 				# пути нет (заросли, берег): идём к цели напрямую, скользя вдоль препятствий
 				steer_mode = true
@@ -1480,7 +1503,7 @@ func _hunt(dt: float) -> void:
 					return
 		else:
 			_move(dt)
-		if not w.settlement_area_contains(w.cell_of(pos)) or state != "hunt":
+		if not _in_range(a,pos) or state != "hunt":
 			pos = previous
 			_lose_prey()
 	else:
