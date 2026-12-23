@@ -139,7 +139,16 @@ const NAMES_F := ["Алиса", "Вера", "Дарина", "Ева", "Злат�
 var settings := {"music": 0.6, "sfx": 0.8, "amb": 0.7, "low_gfx": false, "pan": 0.5, "quality": 1, "detail": 1, "motion": 1, "light": 1, "frames": 2}
 var want_continue := false
 var _tex := {}
-const TRACKS := ["hearth","valley","watch","frost","iron","siege","vigil","march","breach","rampart","embers","triumph","giants","market","moonwall","crown"]
+const TRACKS := ["hearth","valley","watch","frost","iron","siege","vigil","march","breach","rampart","embers","triumph","giants","market","moonwall","crown","meadow","river","dawn","fair","orchard","road","fireflies","lullaby","stars","snowfall","sleigh","wolves","shields","storm"]
+# Ситуации, где музыка берётся из плейлиста: ключ -> номера треков. Боссы и тревога играют свою тему.
+const PLAYLISTS := {
+	"day":[0,1,13,16,17,18,19,20,21], "night":[2,14,22,23,24], "winter":[3,25,26], "raid":[4,5,27,28,29],
+	"fort_day":[13,10,16,17,18,19,20,21], "fort_night":[14,22,23,24], "fort_raid":[8,9,27,28,29],
+}
+var _pl_key := ""
+var _pl_track := -1
+var _pl_time := 0.0
+var _pl_bags := {}
 const SFX_VARIANTS := {"chop": 3, "mine": 3, "sword": 2}
 var _music := AudioStreamPlayer.new()
 var _requested := -1
@@ -190,6 +199,44 @@ func score(w)->int:
 	if w.is_night(): return 14
 	return 13 if w.raid_wave%2==0 else 10
 
+func playlist_key(w,mood:int)->String:
+	if w==null or w.stronghold==null:
+		if mood<=1: return "day"
+		if mood==2: return "night"
+		if mood==3: return "winter"
+		return "raid"
+	if mood==10 or mood==13: return "fort_day"
+	if mood==14: return "fort_night"
+	if mood==8 or mood==9: return "fort_raid"
+	return ""
+
+# Новый вход в мир: следующий трек выбирается заново.
+func new_entry()->void:
+	_pl_key=""
+	_pl_track=-1
+
+# Следующий трек из перемешанного списка: без повторов, пока не сыграют все.
+func playlist(w)->int:
+	var mood:=score(w)
+	var key:=playlist_key(w,mood)
+	if key=="": return mood
+	var done:=false
+	if _pl_track>=0 and _get_track(_pl_track)!=null: done=_pl_time>=_get_track(_pl_track).get_length()-1.0
+	if key!=_pl_key or _pl_track<0 or done:
+		var last:=int(settings.get("last_track",-1))
+		var bag:Array=_pl_bags.get(key,[])
+		if bag.is_empty():
+			bag=PLAYLISTS[key].duplicate()
+			bag.shuffle()
+		if bag.size()>1 and bag.back()==last: bag.push_front(bag.pop_back())
+		_pl_track=bag.pop_back()
+		_pl_bags[key]=bag
+		_pl_key=key
+		_pl_time=0.0
+		settings.last_track=_pl_track
+		_settings_dirty=true
+	return _pl_track
+
 func _start_track(idx:=0)->void:
 	if idx != _requested and _get_track(idx) != null:
 		_requested = idx
@@ -200,6 +247,7 @@ func _process(delta: float) -> void:
 		save_settings()
 	if _requested < 0:
 		return
+	if _mus_track == _pl_track: _pl_time += delta
 	# Repeated HUD requests never reset the envelope. Only the latest cue wins.
 	if _requested != _mus_track:
 		_mus_fade = move_toward(_mus_fade, 0.0, delta / 0.9)
@@ -352,6 +400,7 @@ func load_settings() -> void:
 		return
 	var d = JSON.parse_string(f.get_as_text())
 	if d is Dictionary:
+		settings.last_track = int(d.get("last_track",-1))
 		var legacy := 0 if d.get("low_gfx",false) else 1
 		for k in ["music","sfx","amb","pan"]:
 			settings[k] = clampf(float(d.get(k,settings[k])),0,1)

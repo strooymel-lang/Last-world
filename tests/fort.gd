@@ -121,7 +121,7 @@ static func run(root) -> void:
 	for i in G.TRACKS.size():
 		var audio=G._get_track(i)
 		ok=ok and audio!=null and audio.get_length()>55
-	root.check("16 музыкальных файлов",ok)
+	root.check("Все музыкальные файлы",ok)
 	var archive=preload("res://scripts/archives.gd").new()
 	root.add_child(archive)
 	preload("res://tests/realms.gd").run(root)

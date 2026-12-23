@@ -110,6 +110,7 @@ func _watch_frames(dt: float, fps: float) -> void:
 
 
 func _ready() -> void:
+	G.new_entry()
 	world = World.new()
 	add_child(world)
 	cam = Camera2D.new()
@@ -1571,7 +1572,7 @@ func _process(delta: float) -> void:
 
 
 func _update_hud() -> void:
-	G._start_track(G.score(world))
+	G._start_track(G.playlist(world))
 	if scatter_btn!=null: scatter_btn.visible=world.province.crows_here()
 	if golden!=null:
 		var charge:=int(world.stronghold.data.get("charge",0))
