@@ -30,6 +30,24 @@ static func run(root:Node)->void:
 		var line:="PERF zoom %.1f · жителей %d · логика %.2f мс/шаг"%[zoom,w.villagers.size(),sim/60000.0]
 		for key in w.perf: line+=" · %s %.2f мс×%d"%[key,w.perf[key][0]/1000.0/w.perf[key][1],w.perf[key][1]]
 		print(line+" · кусков перерисовано за 60 кадров %d"%(w.chunk_repaints-before))
+	cam.zoom=Vector2(0.5,0.5)
+	for i in 3:
+		w._process(1.0/30)
+		await root.get_tree().process_frame
+	var at:Vector2i=w.cell_of(cam.position)/w.CHUNK
+	var target:=-1
+	for y in range(at.y*w.CHUNK,at.y*w.CHUNK+w.CHUNK):
+		for x in range(at.x*w.CHUNK,at.x*w.CHUNK+w.CHUNK):
+			if target<0 and w.objs[y*w.W+x]!=null: target=y*w.W+x
+	if target>=0 and w.chunks.has(at):
+		var before_mark:Array=w.chunks[at].tree_key
+		w.objs[target]=null
+		w._trees_changed(target)
+		w._update_chunks()
+		root.check("Убранное дерево сразу исчезает из кэша",w.chunks[at].tree_key!=before_mark and w.chunk_trees.visible)
+	cam.zoom=Vector2(2,2)
+	w._process(1.0/30)
+	root.check("Вблизи деревья снова живые",not w.chunk_trees.visible)
 	root.check("Земля рисуется кусками",not w.chunks.is_empty() and w.chunks.values().all(func(c):return c.painted))
 	var count:=w.chunk_repaints
 	w._update_chunks()

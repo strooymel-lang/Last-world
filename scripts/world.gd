@@ -242,7 +242,11 @@ var terrain_revision:=0
 # Земля разбита на куски 8x8 клеток: перерисовывается только то, что изменилось, и не всё в один кадр.
 const CHUNK:=8
 const CHUNKS_PER_FRAME:=5
-var chunks:={}          # Vector2i -> {base, over, key, water, painted, dirty}
+var chunks:={}          # Vector2i -> {base, over, trees, key, water, painted, dirty, tree_key}
+# Вдали деревья, камни и кусты лежат в тех же кусках и не рисуются заново каждый кадр.
+const TREE_CHECKS:=14
+var chunk_trees:Node2D
+var tree_cursor:=0
 var chunk_cursor:=0
 var chunk_base:Node2D
 var chunk_over:Node2D
@@ -261,6 +265,8 @@ func _ready() -> void:
 	terrain.add_child(chunk_base)
 	chunk_over=Node2D.new()
 	terrain.add_child(chunk_over)
+	chunk_trees=Node2D.new()
+	terrain.add_child(chunk_trees)
 	font = ThemeDB.fallback_font
 	bubble_style = StyleBoxFlat.new()
 	bubble_style.bg_color = Color(0.075, 0.09, 0.12, 0.96)
@@ -912,6 +918,7 @@ func _alloc() -> void:
 	objs.resize(n)
 	for i in n:
 		objs[i] = null
+		_trees_changed(i)
 
 
 func _noise(sd: int, freq: float, oct: int) -> FastNoiseLite:
@@ -1099,6 +1106,7 @@ func _gen_outcrop() -> void:
 						if tiles[i] > G.T_SHALLOW:
 							tiles[i] = G.T_DIRT
 							objs[i] = null
+							_trees_changed(i)
 							solid[i] = 0
 			for k in 8:
 				var cc := c + Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3))
@@ -1145,6 +1153,7 @@ func _gen_ruins() -> void:
 				if Vector2(dx, dy).length() < 5.2:
 					tiles[i] = G.T_COBBLE if rng.randf() < 0.5 else G.T_DIRT
 					objs[i] = null
+					_trees_changed(i)
 					solid[i] = 0
 		var placed: Array = []
 		var nh := rng.randi_range(3, 5)
@@ -1295,6 +1304,7 @@ func _ensure_path(a: Vector2i, b: Vector2i) -> void:
 		if tiles[i] == G.T_STONE:
 			tiles[i] = G.T_DIRT
 		objs[i] = null
+		_trees_changed(i)
 		_set_blocked(c, false)
 		if tiles[i] == G.T_SHALLOW:
 			astar.set_point_weight_scale(c, 2.0)
@@ -1417,6 +1427,7 @@ func remove_obj(c: Vector2i) -> void:
 	var i := c.y * W + c.x
 	var o = objs[i]
 	objs[i] = null
+	_trees_changed(i)
 	if o != null and (o.t == "ruin" or o.t == "cave"):
 		poi.erase(o)
 	if bgrid[i] == 0:
@@ -3450,18 +3461,26 @@ func _refresh_ground()->void:
 
 func _clear_chunks()->void:
 	for chunk in chunks.values():
-		chunk.base.queue_free()
-		chunk.over.queue_free()
+		for node in [chunk.base,chunk.over,chunk.trees]:
+			node.get_parent().remove_child(node)
+			node.queue_free()
 	chunks.clear()
 	chunk_heat.clear()
 
 func _chunk(at:Vector2i)->Dictionary:
 	if chunks.has(at): return chunks[at]
-	var chunk:={"base":Node2D.new(),"over":Node2D.new(),"key":[],"water":false,"painted":false,"dirty":false}
+	var chunk:={"base":Node2D.new(),"over":Node2D.new(),"trees":Node2D.new(),"tree_key":[],"key":[],"water":false,"painted":false,"dirty":false}
 	chunk_base.add_child(chunk.base)
 	chunk_over.add_child(chunk.over)
 	chunk.base.draw.connect(_paint_ground.bind(at))
 	chunk.over.draw.connect(_paint_ground_over.bind(at))
+	# нижние ряды должны рисоваться позже верхних, в каком бы порядке куски ни появились
+	var place:=0
+	for other in chunks:
+		if other.y<=at.y: place+=1
+	chunk_trees.add_child(chunk.trees)
+	chunk_trees.move_child(chunk.trees,place)
+	chunk.trees.draw.connect(_paint_trees.bind(at))
 	chunks[at]=chunk
 	return chunk
 
@@ -3485,6 +3504,7 @@ func _update_chunks()->void:
 			# новые куски и только что разведанная земля рисуются сразу, остальные по очереди
 			if not chunk.painted or chunk.dirty: _repaint_chunk(chunk,key)
 			else: stale.append([chunk,key])
+	_update_trees(first,last)
 	for i in mini(CHUNKS_PER_FRAME,stale.size()):
 		var item:Array=stale[(chunk_cursor+i)%stale.size()]
 		_repaint_chunk(item[0],item[1])
@@ -3497,6 +3517,99 @@ func _repaint_chunk(chunk:Dictionary,key:Array)->void:
 	chunk_repaints+=1
 	chunk.base.queue_redraw()
 	chunk.over.queue_redraw()
+	chunk.tree_key=[]
+
+func _trees_cached()->bool:
+	return camera!=null and camera.zoom.x<1.0
+
+# Что видно в куске: по этому отпечатку замечаем выросшие, обобранные и срубленные растения.
+func _tree_stamp(at:Vector2i)->Array:
+	var cells:=_chunk_cells(at)
+	var mark:=0
+	for y in range(cells.position.y,cells.end.y):
+		for x in range(cells.position.x,cells.end.x):
+			var o=objs[y*W+x]
+			if o!=null and revealed[y*W+x]:
+				mark=(mark*31+hash(o.t)+int(o.v)*8+(1 if int(o.amt)>0 else 0)+x*64+y)&0x3fffffff
+	return [mark,int(_snow_alpha()*20),G.ultra!=null]
+
+func _update_trees(first:Vector2i,last:Vector2i)->void:
+	var on:=_trees_cached()
+	chunk_trees.visible=on
+	if not on: return
+	var wide:=last.x-first.x+1
+	var total:=wide*(last.y-first.y+1)
+	for cy in range(first.y,last.y+1):
+		for cx in range(first.x,last.x+1):
+			var chunk:Dictionary=chunks[Vector2i(cx,cy)]
+			if chunk.tree_key.is_empty(): _check_trees(Vector2i(cx,cy))
+	for i in mini(TREE_CHECKS,total):
+		var n:=(tree_cursor+i)%total
+		_check_trees(first+Vector2i(n%wide,n/wide))
+	tree_cursor=(tree_cursor+TREE_CHECKS)%total
+
+func _check_trees(at:Vector2i)->void:
+	var chunk:Dictionary=chunks[at]
+	var stamp:=_tree_stamp(at)
+	if chunk.tree_key!=stamp:
+		chunk.tree_key=stamp
+		chunk.trees.queue_redraw()
+
+# Объект убран: его кусок обновляется в этом же кадре.
+func _trees_changed(i:int)->void:
+	var at:=Vector2i(i%W,i/W)/CHUNK
+	if chunks.has(at): chunks[at].tree_key=[]
+
+func _paint_trees(at:Vector2i)->void:
+	if not chunks.has(at): return
+	var canvas:Node2D=chunks[at].trees
+	var cells:=_chunk_cells(at)
+	for y in range(cells.position.y,cells.end.y):
+		for x in range(cells.position.x,cells.end.x):
+			var o=objs[y*W+x]
+			if o!=null and revealed[y*W+x]: _paint_obj_still(canvas,o)
+
+func _paint_obj_still(canvas:Node2D,o:Dictionary)->void:
+	var t:String=o.t
+	var bc:=Vector2(int(o.x)*T+T*0.5,int(o.y)*T+30)
+	if t in province.ORES:
+		canvas.draw_texture_rect_region(province.atlas,Rect2(bc-Vector2(18,31),Vector2(36,31)),province.sprite_src(province.ORES.find(t)))
+		return
+	var look:=_obj_art(o)
+	var size:=Vector2(int(look.fw),int(look.fh))
+	var src:=Rect2(Vector2(int(look.fr)*int(look.fw),0),size)
+	var dest:=Rect2(bc.round()+Vector2(-size.x*0.5,-size.y),size)
+	var mod:=Color.WHITE
+	if (t=="ruin" or t=="cave") and int(o.amt)<=0: mod=Color(0.75,0.75,0.8)
+	var white:=_snow_alpha() if look.snow!=null else 0.0
+	if white>=0.99 and G.ultra!=null and t in ["tree","bush"]:
+		canvas.draw_texture_rect_region(look.snow,dest,src,mod)
+	else:
+		canvas.draw_texture_rect_region(look.tex,dest,src,mod)
+		if white>0.0: canvas.draw_texture_rect_region(look.snow,dest,src,Color(mod.r,mod.g,mod.b,white))
+
+# Клетки перед теми, кто стоит: объекты там рисуются поверх них ещё раз, чтобы дерево по-прежнему заслоняло.
+func _near_cells(buckets:Array,x0:int,x1:int,y0:int,y1:int)->Dictionary:
+	var near:={}
+	for ry in buckets.size():
+		for it in buckets[ry]:
+			var left:int
+			var right:int
+			if int(it[1])==2:
+				left=int(it[2].x)-1
+				right=int(it[2].x)+int(it[2].sx)
+			else:
+				var cx:=int((horse_pos.x if int(it[1])==4 else it[2].pos.x)/T)
+				left=cx-1
+				right=cx+1
+			for y in range(y0+ry,mini(y1,y0+ry+2)+1):
+				for x in range(maxi(x0,left),mini(x1,right)+1):
+					near[y*W+x]=true
+	if selected.get("kind","") in ["obj","remains"]:
+		var i:=int(selected.ref.y)*W+int(selected.ref.x)
+		var row:=i/W
+		if row>=y0 and row<=y1: near[i]=true
+	return near
 
 func _chunk_cells(at:Vector2i)->Rect2i:
 	return Rect2i(at*CHUNK,Vector2i(CHUNK,CHUNK)).intersection(Rect2i(0,0,W,H))
@@ -3646,18 +3759,22 @@ func _draw() -> void:
 		var br := int(b.y) + int(b.sy) - 1
 		if br >= y0 and br <= y1 and int(b.x) <= x1 + 2 and int(b.x) + int(b.sx) >= x0 - 2:
 			buckets[br - y0].append([float(int(b.y) + int(b.sy)) * T - 1.0, 2, b])
-	_clock("d_sort",started)
-	var t_rows:=Time.get_ticks_usec()
 	_draw_stumps(x0, x1, y0, y1)
+	var cached:=_trees_cached()
+	if cached:
+		for i in _near_cells(buckets,x0,x1,y0,y1):
+			if objs[i]!=null and revealed[i]==1:
+				buckets[i/W-y0].append([(i/W)*T+30.0,3,objs[i]])
 	for ry in range(y0, y1 + 1):
 		var bk: Array = buckets[ry - y0]
-		for x in range(x0, x1 + 1):
-			var o = objs[ry * W + x]
-			if o != null and revealed[ry * W + x] == 1:
-				if bk.is_empty():
-					_draw_obj(o)
-				else:
-					bk.append([ry * T + 30.0, 3, o])
+		if not cached:
+			for x in range(x0, x1 + 1):
+				var o = objs[ry * W + x]
+				if o != null and revealed[ry * W + x] == 1:
+					if bk.is_empty():
+						_draw_obj(o)
+					else:
+						bk.append([ry * T + 30.0, 3, o])
 		if not bk.is_empty():
 			bk.sort_custom(func(p, q): return p[0] < q[0])
 			for it in bk:
@@ -3675,8 +3792,6 @@ func _draw() -> void:
 						if selected.get("kind","")=="horse": draw_arc(horse_pos,17,0,TAU,22,Color("ffcb70"),1.4)
 						if horse_rest>0: sleeping_horse(horse_pos,horse_side)
 						else: art.horse(self,horse_pos,horse_side,horse_phase if horse_moving else 0.0,false,0.0,0.0 if horse_moving else horse_wait)
-	_clock("d_rows",t_rows)
-	var t_prov:=Time.get_ticks_usec()
 	_draw_falls()
 	province.draw_events()
 	# A quiet, purely symbolic memorial; no extra PointLight2D slots.
@@ -3694,11 +3809,8 @@ func _draw() -> void:
 		for k in range(4, 0, -1):
 			draw_circle(mp + Vector2(0, -age * 1.5), float(k) * 4.0, Color(0.95, 0.87, 0.65, alpha * 0.055))
 		draw_circle(mp + Vector2(0, -age * 1.5), 2.0, Color(1.0, 0.95, 0.8, alpha * 0.7))
-	_clock("d_events",t_prov)
-	var t_over:=Time.get_ticks_usec()
 	_draw_fireworks()
 	_draw_overlay()
-	_clock("d_overlay",t_over)
 	_clock("draw",started)
 
 
@@ -3799,11 +3911,6 @@ func _obj_art(o: Dictionary) -> Dictionary:
 
 
 func _draw_obj(o: Dictionary) -> void:
-	var t_obj:=Time.get_ticks_usec()
-	_draw_obj_now(o)
-	_clock("d_obj",t_obj)
-
-func _draw_obj_now(o: Dictionary) -> void:
 	var t: String = o.t
 	var bc := Vector2(int(o.x) * T + T * 0.5, int(o.y) * T + 30)
 	if t in province.ORES:

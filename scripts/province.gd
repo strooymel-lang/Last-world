@@ -65,14 +65,16 @@ func setup(world,saved:Dictionary)->void:
 	if not data.has("trades"): data.trades=0
 	routes()
 
+func sprite_src(index:int)->Rect2:
+	if index==14: return Rect2(627,936,310,300)
+	if index==13: return Rect2(320,948,285,292)
+	if index==8: return Rect2(0,627,305,290)
+	return Rect2((index%4)*313.5,(index/4)*313.5,313,313)
+
 func sprite(index:int,feet:Vector2,size:Vector2,flip:=false,tint:=Color.WHITE)->void:
 	var rect:=Rect2(feet-Vector2(size.x/2,size.y),size)
 	if flip: rect.size.x*=-1
-	var src:=Rect2((index%4)*313.5,(index/4)*313.5,313,313)
-	if index==14: src=Rect2(627,936,310,300)
-	if index==13: src=Rect2(320,948,285,292)
-	if index==8: src=Rect2(0,627,305,290)
-	w.draw_texture_rect_region(atlas,rect,src,tint)
+	w.draw_texture_rect_region(atlas,rect,sprite_src(index),tint)
 
 func foundation(p:Vector2,width:float)->void:
 	var x:=width*0.46
