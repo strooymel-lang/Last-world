@@ -57,6 +57,8 @@ func update_checks() -> void:
 		check("звук салюта " + name, load("res://assets/s_%s.wav" % name) != null)
 	for kind in ["dwarf", "elf"]:
 		check("спрайт " + kind, G.tex(Animal.STATS[kind].tex).get_width() == 9 * int(Animal.STATS[kind].fw))
+	for other in w.villagers:
+		other.inside = other != v   # остальные не мешают: эльф выбирает ближайшего
 	var elf = w.spawn_animal("elf", v.pos + Vector2(120, 0))
 	elf.raider = true
 	w.shots.clear()
@@ -65,6 +67,8 @@ func update_checks() -> void:
 	check("эльф стреляет издалека", w.shots.size() == 1 and w.shots[0].hostile)
 	w._advance_arrows(2.0)
 	check("стрела эльфа бьёт по броне", v.armor < 100.0, str(v.armor))
+	for other in w.villagers:
+		other.inside = false
 	while w.villagers.size() < 9:
 		w.add_villager(w.cell_of(v.pos), "none")
 	w.raid_on = false
