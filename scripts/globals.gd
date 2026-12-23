@@ -126,6 +126,7 @@ var _mus_track := -1
 var _mus_fade := 0.0
 var _mus_cache := {}
 var _sfx_players: Array = []
+var _fw_players: Array = []
 var _sfx_cache := {}
 var _sfx_last := {}
 
@@ -248,6 +249,29 @@ func sfx(name: String, vol: float = 1.0, pitch: float = 0.0, ambient: bool = fal
 	chosen.stream = st
 	chosen.volume_db = linear_to_db(level * vol)
 	chosen.pitch_scale = pitch * randf_range(0.97, 1.03) if pitch > 0.0 else randf_range(0.93, 1.07)
+	chosen.play()
+
+
+# салют играет на своих каналах, чтобы не обрывать голоса и не обрываться самому
+func firework(name: String, vol: float = 1.0) -> void:
+	var level := float(settings.sfx)
+	if level <= 0.001:
+		return
+	if _fw_players.is_empty():
+		for i in 8:
+			var made := AudioStreamPlayer.new()
+			add_child(made)
+			_fw_players.append(made)
+	var chosen: AudioStreamPlayer = _fw_players[0]
+	for p in _fw_players:
+		if not p.playing:
+			chosen = p
+			break
+	_fw_players.erase(chosen)
+	_fw_players.append(chosen)   # в начале очереди всегда самый давний
+	chosen.stream = load("res://assets/%s.ogg" % name)
+	chosen.volume_db = linear_to_db(level * vol)
+	chosen.pitch_scale = randf_range(0.96, 1.04) if name != "fw_show" else 1.0
 	chosen.play()
 
 

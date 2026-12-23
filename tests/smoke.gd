@@ -53,8 +53,25 @@ func update_checks() -> void:
 	w.fireworks.clear()
 	w.victory_show()
 	check("салют на всё село после победы", w.fireworks.size() == 36)
-	for name in ["fwlaunch", "fwboom1", "fwboom2", "fwboom3"]:
-		check("звук салюта " + name, load("res://assets/s_%s.wav" % name) != null)
+	for name in ["fw_burst1", "fw_burst2", "fw_burst3", "fw_burst4", "fw_show"]:
+		check("звук салюта " + name, load("res://assets/%s.ogg" % name) != null)
+	w.raid_on = true
+	for unit in w.villagers:
+		unit.say = ""
+	w.talk_wait = 0.0
+	w.battle_lines.clear()
+	var a1: Villager = w.villagers[0]
+	var a2: Villager = w.villagers[1]
+	a1.bubble("За дом!")
+	a2.bubble("Бей их!")
+	check("при нападении говорит только один", a1.say == "За дом!" and a2.say == "")
+	w._talk_clock(2.6)
+	a2.bubble("За дом!")
+	check("ту же фразу подряд не повторяют", a2.say == "")
+	a2.bubble("Бей их!")
+	check("следующий говорит через паузу", a2.say == "Бей их!")
+	w.raid_on = false
+	w.attack_t = 0.0
 	for kind in ["dwarf", "elf"]:
 		check("спрайт " + kind, G.tex(Animal.STATS[kind].tex).get_width() == 9 * int(Animal.STATS[kind].fw))
 	for other in w.villagers:

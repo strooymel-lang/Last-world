@@ -328,6 +328,37 @@ func hint(key: String, text: String, cd: float = 90.0) -> bool:
 	return true
 
 
+const TALK_GAP := 2.5      # настоящих секунд между репликами во время нападения
+var talk_wait := 0.0
+var attack_t := 0.0
+var last_speaker := 0
+var speaker_wait := 0.0
+var battle_lines: Array = []
+
+
+func under_attack() -> bool:
+	return raid_on or attack_t > 0.0
+
+
+# Можно ли сейчас заговорить: один за раз, тот же житель не подряд, фраза не повторяется.
+func take_turn(v, text: String) -> bool:
+	if talk_wait > 0.0 or (v.id == last_speaker and speaker_wait > 0.0) or text in battle_lines:
+		return false
+	talk_wait = TALK_GAP
+	speaker_wait = TALK_GAP * 3.0
+	last_speaker = v.id
+	battle_lines.append(text)
+	if battle_lines.size() > 3:
+		battle_lines.pop_front()
+	return true
+
+
+func _talk_clock(delta: float) -> void:
+	talk_wait = maxf(0.0, talk_wait - delta)
+	speaker_wait = maxf(0.0, speaker_wait - delta)
+	attack_t = maxf(0.0, attack_t - delta)
+
+
 func log_say(v, text: String) -> void:
 	# Не засоряем чат одинаковыми репликами одного жителя.
 	if str(v.get("last_say")) == text and time_s - float(v.get("last_say_t")) < 90.0:
@@ -1669,9 +1700,9 @@ func _celebrate(b: Dictionary) -> void:
 	for i in count:
 		var dest := base + Vector2([0,-21,21,-49,49,0][i],[-36,-19,-25,-51,-60,-91][i])
 		fireworks.append({"p": dest, "age": -0.125*i, "color": BURST_COLORS[i], "origin": base + Vector2.DOWN*10})
+	G.firework("fw_burst%d" % randi_range(1, 4), 0.85)   # остальные ракеты звучат по мере взлёта
 	while fireworks.size() > 24:
 		fireworks.pop_front()
-	G.sfx("fwlaunch", 0.7)
 
 
 # салют на всё село после отбитой волны
@@ -1686,7 +1717,8 @@ func victory_show() -> void:
 	for i in 36:
 		var base: Vector2 = spots[i % spots.size()]
 		var dest := base + Vector2(randf_range(-40, 40), randf_range(-100, -40))
-		fireworks.append({"p": dest, "age": -0.16 * i, "color": BURST_COLORS[i % BURST_COLORS.size()], "origin": base})
+		fireworks.append({"p": dest, "age": -0.16 * i, "color": BURST_COLORS[i % BURST_COLORS.size()], "origin": base, "quiet": true})
+	G.firework("fw_show")
 	for v in villagers:
 		if v.alive and v.state != "sleep":
 			v.joy_t = randf_range(4.0, 6.0)
@@ -1696,10 +1728,8 @@ func _update_fireworks(dt: float) -> void:
 	for i in range(fireworks.size() - 1, -1, -1):
 		var before := float(fireworks[i].age)
 		fireworks[i].age += dt
-		if before < 0.0 and fireworks[i].age >= 0.0:
-			G.sfx("fwlaunch", 0.45)
-		if before < 0.25 and fireworks[i].age >= 0.25 and fireworks[i].age < 1.0:
-			G.sfx("fwboom%d" % randi_range(1, 3), 0.9)
+		if before < 0.0 and fireworks[i].age >= 0.0 and not fireworks[i].get("quiet", false):
+			G.firework("fw_burst%d" % randi_range(1, 4), 0.7)
 		if fireworks[i].age > 1.05:
 			fireworks.remove_at(i)
 
@@ -2273,6 +2303,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 	v.flinch=0.17
 	v.recoil=-1.0 if att!=null and att.pos.x>v.pos.x else 1.0
 	v.hp -= dmg
+	attack_t = 6.0
 	if att != null and not att.raider:
 		wild_attack_cd = 2.5
 	if att != null and att.alive:
@@ -2540,6 +2571,7 @@ var light_acc:=0.0
 const STEP:=1.0/60
 func _process(delta: float) -> void:
 	_purge_chat(delta)
+	_talk_clock(delta)
 	anim_t += delta
 	if speed > 0.0 and not frozen:
 		sim_acc+=minf(delta,0.1)
@@ -2965,6 +2997,8 @@ func _start_raid() -> void:
 
 
 func _raid_cleanup(win: bool) -> void:
+	attack_t = 0.0
+	battle_lines.clear()
 	sync_gates()
 	# после конца волны жители сразу возвращаются к своим делам
 	var k := 0

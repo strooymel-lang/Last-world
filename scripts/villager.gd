@@ -210,6 +210,8 @@ func _mood_tick(dt: float) -> void:
 
 
 func bubble(t: String, secs: float = 3.0, log: bool = true) -> void:
+	if w != null and w.under_attack() and not w.take_turn(self, t):
+		return
 	say = t
 	say_duration = secs
 	say_t = secs
