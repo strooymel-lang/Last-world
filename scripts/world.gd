@@ -3452,7 +3452,7 @@ func _paint_ground()->void:
 					terrain.draw_texture(art.plant(variant,false),Vector2(x*T+(hh>>3)%12-4,y*T+4+(hh>>6)%14))
 			if snow_tex != null and t > G.T_SHALLOW:
 				var hs := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
-				terrain.draw_texture_rect_region(snow_tex, Rect2(x * T, y * T, T, T), Rect2((hs % 4) * T, 0, T, T), Color(1, 1, 1, snow_cover*(1.0-float(thaw.get(i,0)))))
+				_snow_tile(x, y, hs % 4)
 				if bgrid[i] == 0 and objs[i] == null and not thaw.has(i):
 					if drift_tex != null and hs % 100 < 12:
 						_ground_sprite(drift_tex, Rect2(0, 0, 32, 16), center_of(Vector2i(x, y)) + Vector2(0, 10), hs % 2 == 0, Color(1, 1, 1, clampf((snow_cover - 0.25) * 2.0, 0.0, 1.0)))
@@ -3460,6 +3460,28 @@ func _paint_ground()->void:
 						_ground_sprite(man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
 
 	province.ground(terrain_view)
+
+# Непрозрачность снега задаётся в углах клетки (среднее четырёх соседних), поэтому у костра нет квадратов.
+func _snow_tile(x:int,y:int,variant:int)->void:
+	var pts:=PackedVector2Array()
+	var cols:=PackedColorArray()
+	var uvs:=PackedVector2Array()
+	var width:float=snow_tex.get_width()
+	var melted:=false
+	for corner in [Vector2i(0,0),Vector2i(1,0),Vector2i(1,1),Vector2i(0,1)]:
+		var sum:=0.0
+		if not thaw.is_empty():
+			for off in [Vector2i(-1,-1),Vector2i(0,-1),Vector2i(-1,0),Vector2i(0,0)]:
+				var n:Vector2i=Vector2i(x,y)+corner+off
+				sum+=float(thaw.get(n.y*W+n.x,0.0))
+		if sum>0: melted=true
+		pts.append(Vector2(x+corner.x,y+corner.y)*T)
+		cols.append(Color(1,1,1,snow_cover*(1.0-sum*0.25)))
+		uvs.append(Vector2((variant+corner.x)*T/width,corner.y))
+	if melted:
+		terrain.draw_primitive(pts,cols,uvs,snow_tex)
+	else:
+		terrain.draw_texture_rect_region(snow_tex,Rect2(x*T,y*T,T,T),Rect2(variant*T,0,T,T),Color(1,1,1,snow_cover))
 
 func _paint_mist()->void:
 	if stronghold!=null: return
@@ -3706,7 +3728,7 @@ func _draw_obj(o: Dictionary) -> void:
 func _draw_ultra_person(v: Villager, sc: Vector2i) -> void:
 	var action := 3 if v.dir==0 else (4 if v.dir==1 else 0)
 	var phase := sc.x
-	var left := v.dir==2
+	var left: bool = v.dir==2 or (v.dir<2 and v.facing<0)
 	if sc.y==3:
 		action = 2 if v.state=="hunt" else 1
 	if v.state=="hunt" and v.prof=="archer" and v.atk_cd>0.7:
@@ -4311,8 +4333,10 @@ func _draw_building(b: Dictionary) -> void:
 		draw_texture_rect(sc, Rect2(bc + Vector2(-sw * 0.5, -sh), Vector2(sw, sh)), false, Color(1, 1, 1, 0.35))
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32, 4)), Color(0, 0, 0, 0.75))
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32.0 * p, 4)), Color(0.95, 0.75, 0.25))
-		draw_string_outline(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
-		draw_string(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.7))
+		# у длинного забора десятки участков: подписи налезали друг на друга
+		if not b.type in ["wall","gate"] or (selected.get("kind","")=="building" and is_same(selected.get("ref"),b)):
+			draw_string_outline(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
+			draw_string(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.7))
 	if done and float(b.upg) > 0.0:
 		# новый уровень выкладывается поверх старого по кирпичику
 		var next_lv: int = mini(blv + 1, 3)

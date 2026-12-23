@@ -150,7 +150,9 @@ var _pl_track := -1
 var _pl_time := 0.0
 var _pl_bags := {}
 const SFX_VARIANTS := {"chop": 3, "mine": 3, "sword": 2}
+const XFADE := 6.0
 var _music := AudioStreamPlayer.new()
+var _music_old := AudioStreamPlayer.new()
 var _requested := -1
 var _mus_track := -1
 var _mus_fade := 0.0
@@ -165,8 +167,9 @@ var volley_until:=0
 func _ready() -> void:
 	load_settings()
 	Input.set_use_accumulated_input(false)
-	_music.volume_db = -80.0
-	add_child(_music)
+	for player in [_music, _music_old]:
+		player.volume_db = -80.0
+		add_child(player)
 	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -221,7 +224,7 @@ func playlist(w)->int:
 	var key:=playlist_key(w,mood)
 	if key=="": return mood
 	var done:=false
-	if _pl_track>=0 and _get_track(_pl_track)!=null: done=_pl_time>=_get_track(_pl_track).get_length()-1.0
+	if _pl_track>=0 and _get_track(_pl_track)!=null: done=_pl_time>=_get_track(_pl_track).get_length()-XFADE
 	if key!=_pl_key or _pl_track<0 or done:
 		var last:=int(settings.get("last_track",-1))
 		var bag:Array=_pl_bags.get(key,[])
@@ -248,19 +251,23 @@ func _process(delta: float) -> void:
 	if _requested < 0:
 		return
 	if _mus_track == _pl_track: _pl_time += delta
-	# Repeated HUD requests never reset the envelope. Only the latest cue wins.
-	if _requested != _mus_track:
-		_mus_fade = move_toward(_mus_fade, 0.0, delta / 0.9)
-		if _mus_fade == 0.0:
-			_music.volume_db = -80.0
-			_music.stop()
-			_mus_track = _requested
-			_music.stream = _get_track(_mus_track)
-			_music.play()
-	else:
-		_mus_fade = move_toward(_mus_fade, 1.0, delta / 1.45)
-	var gain := float(settings.music) * 0.95 * smoothstep(0.0, 1.0, _mus_fade)
-	_music.volume_db = linear_to_db(maxf(0.0001, gain))
+	# Новый трек нарастает, пока старый одновременно затихает. Начатый переход не обрывается.
+	if _requested != _mus_track and (_mus_fade >= 1.0 or _mus_track < 0):
+		var spare := _music_old
+		_music_old = _music
+		_music = spare
+		_mus_track = _requested
+		_mus_fade = 0.0
+		_music.stop()
+		_music.volume_db = -80.0
+		_music.stream = _get_track(_mus_track)
+		_music.play()
+	_mus_fade = move_toward(_mus_fade, 1.0, delta / XFADE)
+	var gain := float(settings.music) * 0.95
+	_music.volume_db = linear_to_db(maxf(0.0001, gain * sin(_mus_fade * PI * 0.5)))
+	_music_old.volume_db = linear_to_db(maxf(0.0001, gain * cos(_mus_fade * PI * 0.5)))
+	if _mus_fade >= 1.0 and _music_old.playing:
+		_music_old.stop()
 
 
 func tex(name: String) -> Texture2D:

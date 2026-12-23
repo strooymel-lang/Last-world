@@ -18,6 +18,8 @@ var skins:Dictionary={}
 var eagle:Texture2D=load("res://assets/eagle.png")
 var crow:Texture2D=load("res://assets/crow.png")
 var shark:Texture2D=load("res://assets/shark.png")
+var fish_tex:Texture2D=load("res://assets/sea_fish.png")
+var dolphin_tex:Texture2D=load("res://assets/sea_dolphin.png")
 var lightning:=0.0
 var repair_clock:=0.0
 var impact:=Vector2.ZERO
@@ -334,7 +336,7 @@ func skin(v,hd:=false)->Texture2D:
 		for col in img.get_width()/fw:
 			var x:=col*fw
 			var y:=row*fh
-			var back:=row%5==4 if hd else row==1
+			var back:=false if hd else row==1
 			var side:=row%5<3 if hd else row>=2
 			var anchor:=x+((31 if back else 25) if hd else (8 if back else (11 if side else 4)))
 			var top:=y+(26 if hd else 4)
@@ -757,12 +759,7 @@ func draw_creature(a)->void:
 	if a.kind=="bandit":
 		w._shadow(p,9)
 		if a.moving and phase>0: idx=13
-		var tail:=Vector2(-a.face*(15+3*sin(a.frame)), -3)
-		var hood:=p+Vector2(-a.face*2,-24)
-		w.draw_colored_polygon(PackedVector2Array([hood, p+tail,p+Vector2(0,-6)]),Color("591631"))
 		sprite(idx,p+Vector2(0,-absf(phase)),Vector2(29,32),a.face>0,Color("d1abbb"))
-		w.draw_line(hood,p+tail,Color("b66c44"),1.4)
-		w.draw_circle(hood,2,Color("ebba6b"))
 		if a.robbery.has("fuse"):
 			var u:=1-float(a.robbery.fuse)/0.85
 			var end:=Vector2(a.robbery.get("tx",a.robbery.x),a.robbery.get("ty",a.robbery.y))
@@ -796,27 +793,20 @@ func draw_creature(a)->void:
 			w.draw_texture_rect_region(shark,rect,Rect2(frame*64,part[0],64,part[1]),Color(1,1,1,part[2]))
 		w.draw_line(at+Vector2(-22,-1),at+Vector2(24,-1),Color(0.85,0.95,1,0.45),1.2)
 	else:
+		# пиксельные спрайты в одном стиле с акулой и жителями (tools/make_sea.py)
 		var dolphin:bool=a.kind=="dolphin"
 		var t:float=w.anim_t*(3.1 if dolphin else 5.0)+a.home.x
 		var leap:=maxf(0,sin(t*0.38)) if dolphin else 0.0
-		var span:=54.0 if dolphin else 27.0
-		var body:=Vector2(span,span*0.89)
+		var size:=Vector2(56,32) if dolphin else Vector2(28,18)
+		var frame:=int(t*2.0)%8
 		var at:=p+Vector2(0,sin(t)*1.3-7*leap)
-		var src:=Rect2(627 if dolphin else 314,628,310,306)
-		var dir:float=-a.face
-		for part in 2:
-			var h:=body.y*(0.53 if part==0 else 0.47)
-			var cut:=0.0 if part==0 else 0.53
-			var region:=Rect2(src.position+Vector2(0,src.size.y*cut),Vector2(src.size.x,src.size.y*h/body.y))
-			var pos:=at+Vector2(-span*0.5,body.y*(cut-0.53))
-			var tint:=Color.WHITE if part==0 else Color(0.59,0.87,1,0.58+leap*0.36)
-			w.draw_texture_rect_region(atlas,Rect2(pos,Vector2(dir*span,h)),region,tint)
-		if w.camera!=null and w.camera.zoom.x>=0.85:
-			var wake:=p-Vector2(a.face*span*0.34,0)
-			w.draw_line(p-Vector2(span*0.3,0),p+Vector2(span*0.3,0),Color(0.84,0.97,1,0.49),1)
-			for side in [-1,1]:
-				w.draw_line(wake,wake+Vector2(-a.face*11,side*(3+sin(t))),Color(0.76,0.94,1,0.44),1)
-				w.draw_circle(at+Vector2(a.face*span*0.4,-6+3*sin(t+side)),1.1,Color(0.82,0.97,1,0.65))
+		var side:=-1.0 if a.face<0 else 1.0
+		var belly:=size.y*0.68
+		for part in [[0.0,belly,1.0],[belly,size.y-belly,0.45+leap*0.55]]:
+			var rect:=Rect2(at+Vector2(-size.x*0.5,-size.y*0.65+part[0]),Vector2(size.x*side,part[1]))
+			w.draw_texture_rect_region(dolphin_tex if dolphin else fish_tex,rect,Rect2(frame*size.x,part[0],size.x,part[1]),Color(1,1,1,part[2]))
+		if leap<0.2 and w.camera!=null and w.camera.zoom.x>=0.85:
+			w.draw_line(at+Vector2(-size.x*0.4,-size.y*0.65+belly),at+Vector2(size.x*0.4,-size.y*0.65+belly),Color(0.84,0.97,1,0.45),1)
 	w.health_strip(p+Vector2(0,-34),a.hp,a.maxhp,a.kind=="bandit" or (w.selected.get("kind","")=="animal" and w.selected.ref==a),a.hostile())
 	if w.selected.get("kind","")=="animal" and w.selected.ref==a:
 		w.draw_arc(p+Vector2.UP*9,16,0,TAU,16,Color.GOLD,1.5)

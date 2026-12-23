@@ -202,7 +202,7 @@ func walker(c: CanvasItem,v,tex: Texture2D,src: Rect2,flip: bool,tint: Color,hd:
 	var a: float = v.gait*TAU
 	var lateral: bool = v.dir>=2
 	var lift := 1.3*absf(sin(a))
-	c.draw_set_transform(v.pos,0,Vector2(v.facing if lateral else 1.0,1))
+	c.draw_set_transform(v.pos,0,Vector2(v.facing if lateral or hd else 1.0,1))
 	for i in 2:
 		var phase := fposmod(float(v.gait)+i*0.5,1.0)
 		var step := 6.0-24*phase if phase<0.5 else -6.0*cos((phase-0.5)*TAU)
@@ -222,7 +222,8 @@ func walker(c: CanvasItem,v,tex: Texture2D,src: Rect2,flip: bool,tint: Color,hd:
 	if flip:
 		dest.size.x *= -1
 	c.draw_texture_rect_region(tex,dest,src,tint)
-	if lateral:
+	# в HD-кадре руки уже нарисованы, лишние палки поверх тела выглядели грязью
+	if lateral and not hd:
 		var elbow := Vector2(-4-2*cos(a),-12-lift)
 		var wrist := elbow+Vector2(1-3*cos(a),3-absf(cos(a)))
 		c.draw_line(Vector2(-4,-15-lift),elbow,Color("644536"),3.6)
