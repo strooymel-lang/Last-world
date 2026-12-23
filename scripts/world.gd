@@ -30,7 +30,7 @@ const MAX_VISIBLE_LIGHTS := 13
 const LIGHT_SCALE := {"campfire": 3.4, "tower": 2.6, "house": 1.7, "workshop": 2.0, "barracks": 2.0}
 const WEATHER_NAME := {"clear": "Ясно", "cloudy": "Облачно", "rain": "Дождь", "storm": "Гроза", "snow": "Снег"}
 const SEASON_NAME := ["Весна", "Лето", "Осень", "Зима"]
-const SEASON_BASE := [11.0, 21.0, 8.0, -9.0]
+const SEASON_BASE := [11.0, 21.0, 8.0, -14.0]
 const WEATHER_TEMP := {"clear": 0.0, "cloudy": -1.5, "rain": -4.0, "storm": -6.0, "snow": -3.0}
 const DAY_KEYS := [[0.0, Color(0.27, 0.32, 0.52)], [4.5, Color(0.28, 0.33, 0.53)], [5.5, Color(0.50, 0.45, 0.62)],
 	[6.5, Color(0.95, 0.68, 0.55)], [8.0, Color(1.0, 0.96, 0.9)], [10.0, Color(1, 1, 1)], [16.0, Color(1, 1, 1)],
@@ -227,12 +227,17 @@ var font: Font
 var bubble_style: StyleBoxFlat
 
 
+var mist:Node2D
+var mist_key:=[]
 var terrain:Node2D
 var terrain_key:=[]
 var terrain_view:=Rect2i()
 var terrain_revision:=0
 
 func _ready() -> void:
+	mist=Node2D.new()
+	add_child(mist)
+	mist.draw.connect(_paint_mist)
 	terrain=Node2D.new()
 	terrain.show_behind_parent=true
 	add_child(terrain)
@@ -619,9 +624,9 @@ func stock_cap() -> int:
 	for b in buildings.values():
 		if b.done:
 			if b.type == "campfire":
-				cap += 60 + 30 * (int(b.lvl) - 1)
+				cap += 180 + 90 * (int(b.lvl) - 1)
 			elif b.type == "storage":
-				cap += 120 + 60 * (int(b.lvl) - 1)
+				cap += 360 + 180 * (int(b.lvl) - 1)
 	return maxi(cap, 40)
 
 
@@ -873,6 +878,9 @@ func new_world(sd: int, endless := false) -> void:
 
 
 func _alloc() -> void:
+	thaw.clear()
+	heat_sources.clear()
+	warmth_tick=0
 	bear_year=-1
 	dragon_clock=0
 	var n := W * H
@@ -1816,7 +1824,7 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) ->
 			take_stock(str(k), int(G.BUILD[t].cost[k]))
 	var info: Dictionary = G.BUILD[t]
 	var rs2 := rot_size(t, rot)
-	var b := {"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": rs2.x, "sy": rs2.y, "rot": rot,
+	var b := {"price_scale":3,"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": rs2.x, "sy": rs2.y, "rot": rot,
 		"prog": 0.0, "done": false, "time": 4.0*float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0, "upg": 0.0, "upg_t": 1.0, "upg_stamp": 0.0, "pri": false}
 	next_bid += 1
 	buildings[b.id] = b
@@ -1925,7 +1933,7 @@ func demolish(b: Dictionary,destroyed:=false) -> void:
 	if b.type=="gate": alarm_gates.erase(b)
 	var frac := 0.0 if destroyed else refund_fraction(b)
 	for k in G.BUILD[b.type].cost:
-		add_stock(str(k), int(floor(float(G.BUILD[b.type].cost[k]) * frac)))
+		add_stock(str(k), int(floor(float(G.BUILD[b.type].cost[k]) * frac * int(b.get("price_scale",1))/3.0)))
 	for fc in footprint_cells(b):
 		bgrid[fc.y * W + fc.x] = 0
 		if tiles[fc.y * W + fc.x] != G.T_DEEP and objs[fc.y * W + fc.x] == null:
@@ -2080,20 +2088,59 @@ func fire_needing(v) -> Variant:
 	return best
 
 
-var heat_sources: Array=[]
+var heat_sources:Array[Vector3]=[]
 var scanning_residents:=false
-func near_fire(pos: Vector2) -> bool:
-	if scanning_residents:
-		for source in heat_sources:
-			if pos.distance_squared_to(source)<25600: return true
-		return false
-	for b in buildings.values():
-		if b.done and ((b.type == "campfire" and campfire_lit(b)) or b.type == "workshop"):
-			var c := Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy) * 0.5) * T)
-			if pos.distance_squared_to(c) < 160.0 * 160.0:
-				return true
-	return false
+var thaw:Dictionary={}
+var warmth_tick:=0.0
+var heat_revision:=0
+var winter_temp:=0.0
 
+func collect_heat()->void:
+	heat_sources.clear()
+	for b in buildings.values():
+		if not b.done or b.type!="campfire" or not campfire_lit(b): continue
+		var radius:=float(72+12*(int(b.lvl)-1))*lerpf(0.63,1.0,minf(1,float(b.get("fuel",100))/20))
+		heat_sources.append(Vector3((b.x+0.5)*T,(b.y+0.5)*T,radius))
+
+func heat_at(point:Vector2)->float:
+	if not scanning_residents: collect_heat()
+	var power:=0.0
+	for source in heat_sources:
+		var d:=point.distance_squared_to(Vector2(source.x,source.y))
+		if d<source.z*source.z: power=maxf(power,1.0-d/(source.z*source.z))
+	return power
+
+func near_fire(pos:Vector2)->bool:
+	return heat_at(pos)>0.1
+
+func update_thaw(dt:float)->void:
+	warmth_tick+=dt
+	if warmth_tick<0.5: return
+	var elapsed:=warmth_tick
+	warmth_tick=0
+	if snow_cover<=0:
+		if not thaw.is_empty(): thaw.clear(); heat_revision+=1
+		return
+	var hot:Dictionary={}
+	for source in heat_sources:
+		var cell:=cell_of(Vector2(source.x,source.y))
+		for y in range(maxi(0,cell.y-3),mini(H,cell.y+4)):
+			for x in range(maxi(0,cell.x-3),mini(W,cell.x+4)):
+				var d:=Vector2i(x,y).distance_squared_to(cell)
+				var power:=1.0-float(d*T*T)/(source.z*source.z)
+				var index:=y*W+x
+				if power>0: hot[index]=maxf(power,hot.get(index,0.0))
+	var changed:=false
+	for i in thaw.keys():
+		if not hot.has(i): hot[i]=0.0
+	for i in hot:
+		var old:=float(thaw.get(i,0.0))
+		var next:=move_toward(old,hot[i],elapsed*(0.14 if hot[i]>old else 0.05))
+		if next!=old:
+			changed=true
+			if next<=0: thaw.erase(i)
+			else: thaw[i]=next
+	if changed: heat_revision+=1
 
 func find_site(pos: Vector2,restoration_only:=false) -> Variant:
 	var best = null
@@ -2618,7 +2665,6 @@ func sync_gates()->void:
 var sim_acc:=0.0
 var blend:=1.0
 var light_acc:=0.0
-const STEP:=1.0/60
 func _process(delta: float) -> void:
 	_purge_chat(delta)
 	_talk_clock(delta)
@@ -2626,15 +2672,13 @@ func _process(delta: float) -> void:
 	if speed > 0.0 and not frozen:
 		sim_acc+=minf(delta,0.1)
 		# При большой нагрузке шаг логики 1/30 с, отрисовка остаётся независимой.
-		var step:=STEP*2 if villagers.size()>=24 or animals.size()>=110 else STEP
-		var smooth:=step>STEP or Engine.max_fps>60
+		var step:=1.0/24 if villagers.size()>=40 or animals.size()>=140 else 1.0/30
 		while sim_acc>=step:
 			sim_acc-=step
-			if smooth:
-				for v in villagers: v.render_prev=v.pos
-				for a in animals: a.render_prev=a.pos
+			for v in villagers: v.render_prev=v.pos
+			for a in animals: a.render_prev=a.pos
 			_sim(step*speed)
-		blend=sim_acc/step if smooth else 1.0
+		blend=sim_acc/step
 	else:
 		blend=1.0
 		sim_acc=0.0
@@ -2645,8 +2689,8 @@ func _process(delta: float) -> void:
 
 
 func _separate_villagers() -> void:
-	for i in villagers.size():
-		var v = villagers[i]
+	var bins:={}
+	for v in villagers:
 		if v.inside or not v.alive:
 			continue
 		# Стройка или перенос могли закрыть клетку под жителем.
@@ -2655,9 +2699,17 @@ func _separate_villagers() -> void:
 			if not free_cells.is_empty():
 				v.interrupt()
 				v.pos = center_of(free_cells[0])
-		for j in range(i):
-			var u = villagers[j]
-			if u.inside or not u.alive or v.pos.distance_squared_to(u.pos) >= 144.0:
+		var cell:=cell_of(v.pos)
+		var index:=cell.x+cell.y*W
+		var nearby:Array=[]
+		for dy in range(-1,2):
+			for dx in range(-1,2):
+				var key:=index+dy*W+dx
+				if bins.has(key): nearby.append_array(bins[key])
+		if not bins.has(index): bins[index]=[]
+		bins[index].append(v)
+		for u in nearby:
+			if v.pos.distance_squared_to(u.pos) >= 144.0:
 				continue
 			var delta: Vector2 = v.pos - u.pos
 			var axis := delta.normalized() if delta.length_squared() > 0.001 else Vector2.RIGHT.rotated(float(v.id + u.id) * 2.4)
@@ -2698,17 +2750,21 @@ func _sim(dt: float) -> void:
 			temp_mod = 0.0
 	_walk_horse(real_dt(dt))
 	crews.clear()
-	heat_sources.clear()
-	for b in buildings.values():
-		if b.done and ((b.type=="campfire" and campfire_lit(b)) or b.type=="workshop"):
-			heat_sources.append(Vector2(b.x+b.sx*0.5,b.y+b.sy*0.5)*T)
+	collect_heat()
+	update_thaw(dt)
+	winter_temp=ambient_temp()
 	scanning_residents=true
 	for v in villagers.duplicate():
 		v.tick(dt)
 		v.reveal_cd -= dt
 		if v.reveal_cd <= 0.0 and stronghold==null:
 			v.reveal_cd = 0.5
-			reveal(cell_of(v.pos), 8 if v.prof == "explorer" else 4)
+			var cell:=cell_of(v.pos)
+			var radius:=8 if v.prof=="explorer" else 4
+			if cell!=v.last_reveal or radius!=v.last_radius:
+				reveal(cell,radius)
+				v.last_reveal=cell
+				v.last_radius=radius
 		if v.hp <= 0.0 and v.alive:
 			_kill_villager(v)
 	scanning_residents=false
@@ -2721,7 +2777,7 @@ func _sim(dt: float) -> void:
 			animals.erase(a)
 			continue
 		var elapsed:float=dt+a.lod_dt
-		if camera!=null and a.kind in ["bird","fish","dolphin"] and elapsed<0.125 and not near_view.has_point(a.pos):
+		if camera!=null and elapsed<0.125 and not a.raider and (a.kind in ["bird","fish","dolphin"] or (a.kind in ["rabbit","deer","sheep","ram"] and a.state=="idle")) and not near_view.has_point(a.pos):
 			a.lod_dt=elapsed
 			continue
 		a.lod_dt=0
@@ -2755,7 +2811,9 @@ func _sim(dt: float) -> void:
 				hint("fire_out", "Костёр погас! Без огня холодно и темно. Жители разожгут его сами, если на складе есть дрова (2 шт.).", 200.0)
 	# башни
 	for b in buildings.values():
-		if b.done and b.type == "tower":
+		if b.done and b.type in ["clinic","glasshouse"]:
+			service_tick(b,dt)
+		elif b.done and b.type == "tower":
 			b.cd = maxf(0.0, float(b.cd) - dt)
 			if float(b.cd) <= 0.0:
 				var tp := tower_center(b)
@@ -2810,6 +2868,30 @@ func _sim(dt: float) -> void:
 		respawn_t = 70.0
 		_respawn_animals()
 
+
+func service_tick(b:Dictionary,dt:float)->void:
+	var period:=12.0 if b.type=="clinic" else 45.0
+	b.service=float(b.get("service",period))-dt
+	if b.service>0: return
+	b.service=period
+	if b.type=="clinic":
+		var patient=null
+		var worst:=1.0
+		var center:=Vector2(b.x+1.5,b.y+1.0)*T
+		for v in villagers:
+			if not v.alive or v.hp<=0 or v.pos.distance_squared_to(center)>65536: continue
+			var ratio:float=v.hp/v.hp_limit()
+			if ratio<worst and v.hp_limit()-v.hp>=10:
+				worst=ratio
+				patient=v
+		if patient!=null and take_stock("medicine",1): patient.heal(35)
+	else:
+		var capacity:=stock_cap()
+		if get_stock("berries")>=capacity and get_stock("medicine")>=capacity: return
+		if season()==3 and not take_stock("wood",2): return
+		add_stock("berries",6)
+		add_stock("medicine",1)
+		fx_text(center_of(Vector2i(b.x+1,b.y)),"Урожай",Color("aeec82"))
 
 func _regrow(dt: float) -> void:
 	for st in stumps.duplicate():
@@ -3223,7 +3305,7 @@ func _update_visuals(delta: float) -> void:
 	if camera != null:
 		cc2 = camera.get_screen_center_position()
 		vr = (get_viewport_rect().size / camera.zoom).length() * 0.5 + 100.0
-	if light_acc>=1.0/30:
+	if light_acc>=1.0/20:
 		_apply_light_budget(cc2, vr, light_acc)
 		light_acc=0.0
 
@@ -3248,7 +3330,9 @@ func _apply_light_budget(cc2: Vector2, vr: float, delta: float) -> void:
 			cand.append([l0.position.distance_to(cc2) - bonus, id0])
 	cand.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
 	var slot := {}
-	var budget := mini(MAX_ACTIVE_LIGHTS, int([0,5,7,9][int(G.settings.light)]))
+	var budget := mini(MAX_ACTIVE_LIGHTS, int([0,4,6,8][int(G.settings.light)]))
+	if camera!=null and camera.zoom.x<1: budget=mini(3,budget)
+	if night_f<0.1: budget=mini(2,budget)
 	for k in mini(cand.size(), budget):
 		slot[cand[k][1]] = true
 	var fading: Array = []
@@ -3318,7 +3402,11 @@ func _refresh_ground()->void:
 	var half:=get_viewport_rect().size/camera.zoom*0.5
 	var view:=Rect2i(Vector2i(((cp-half)/T).floor()),Vector2i((half*2/T).ceil())+Vector2i(2,2)).intersection(Rect2i(0,0,W,H))
 	if not terrain_view.encloses(view): terrain_view=view.grow(4).intersection(Rect2i(0,0,W,H))
-	var key:=[terrain_view,terrain_revision,int(anim_t*(1+int(G.settings.motion)))%4,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*80),province.junctions.size(),province.route_key,province.data.get("progress",0)]
+	var fog_key:=[terrain_view,terrain_revision,stronghold!=null]
+	if mist_key!=fog_key:
+		mist_key=fog_key
+		mist.queue_redraw()
+	var key:=[terrain_view,terrain_revision,int(anim_t*(1+int(G.settings.motion)))%4,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),heat_revision,province.junctions.size(),province.route_key,province.data.get("progress",0)]
 	if terrain_key!=key:
 		terrain_key=key
 		terrain.queue_redraw()
@@ -3357,14 +3445,34 @@ func _paint_ground()->void:
 					terrain.draw_texture(art.plant(variant,false),Vector2(x*T+(hh>>3)%12-4,y*T+4+(hh>>6)%14))
 			if snow_tex != null and t > G.T_SHALLOW:
 				var hs := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
-				terrain.draw_texture_rect_region(snow_tex, Rect2(x * T, y * T, T, T), Rect2((hs % 4) * T, 0, T, T), Color(1, 1, 1, snow_cover))
-				if bgrid[i] == 0 and objs[i] == null:
+				terrain.draw_texture_rect_region(snow_tex, Rect2(x * T, y * T, T, T), Rect2((hs % 4) * T, 0, T, T), Color(1, 1, 1, snow_cover*(1.0-float(thaw.get(i,0)))))
+				if bgrid[i] == 0 and objs[i] == null and not thaw.has(i):
 					if drift_tex != null and hs % 100 < 12:
 						_ground_sprite(drift_tex, Rect2(0, 0, 32, 16), center_of(Vector2i(x, y)) + Vector2(0, 10), hs % 2 == 0, Color(1, 1, 1, clampf((snow_cover - 0.25) * 2.0, 0.0, 1.0)))
 					if man_tex != null and hs % 131 == 0 and Vector2(Vector2i(x, y) - spawn_cell).length() < 10.0:
 						_ground_sprite(man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
 
 	province.ground(terrain_view)
+
+func _paint_mist()->void:
+	if stronghold!=null: return
+	for y in range(terrain_view.position.y,terrain_view.end.y):
+		var start:=-1
+		for x in range(terrain_view.position.x,terrain_view.end.x+1):
+			var idx:=y*W+x
+			if x<terrain_view.end.x and revealed[idx]==0:
+				if start<0: start=x
+				continue
+			if start>=0:
+				mist.draw_rect(Rect2(start*T,y*T,(x-start)*T,T),Color("040508"))
+				start=-1
+			if x==terrain_view.end.x: break
+			var n:=0
+			if x>0 and not revealed[idx-1]: n+=1
+			if x<W-1 and not revealed[idx+1]: n+=1
+			if y>0 and not revealed[idx-W]: n+=1
+			if y<H-1 and not revealed[idx+W]: n+=1
+			if n>0: mist.draw_rect(Rect2(x*T,y*T,T,T),Color(0.015,0.02,0.03,0.2*n))
 
 func _draw() -> void:
 	if camera == null or tile_tex.is_empty():
@@ -3455,25 +3563,6 @@ func _draw() -> void:
 		for k in range(4, 0, -1):
 			draw_circle(mp + Vector2(0, -age * 1.5), float(k) * 4.0, Color(0.95, 0.87, 0.65, alpha * 0.055))
 		draw_circle(mp + Vector2(0, -age * 1.5), 2.0, Color(1.0, 0.95, 0.8, alpha * 0.7))
-	# --- туман войны
-	var fog := Color(0.015, 0.02, 0.03, 1.0)
-	for y in range(y0, y1 + 1 if stronghold==null else y0):
-		for x in range(x0, x1 + 1):
-			var i2 := y * W + x
-			if revealed[i2] == 0:
-				draw_rect(Rect2(x * T, y * T, T, T), fog)
-			else:
-				var n := 0
-				if x > 0 and revealed[i2 - 1] == 0:
-					n += 1
-				if x < W - 1 and revealed[i2 + 1] == 0:
-					n += 1
-				if y > 0 and revealed[i2 - W] == 0:
-					n += 1
-				if y < H - 1 and revealed[i2 + W] == 0:
-					n += 1
-				if n > 0:
-					draw_rect(Rect2(x * T, y * T, T, T), Color(0.015, 0.02, 0.03, 0.2 * n))
 	_draw_fireworks()
 	_draw_overlay()
 
@@ -4053,45 +4142,36 @@ static func campfire_parts(progress: float) -> Vector2i:
 	return Vector2i(clampi(ceili(progress / 0.4 * 8.0), 0, 8), clampi(floori((progress - 0.4) / 0.6 * 7.0), 0, 6))
 
 
+const HEARTH=preload("res://assets/ultra_village.png")
 func _draw_campfire(b: Dictionary) -> void:
 	var at := Vector2((b.x + b.sx * 0.5) * T, (b.y + b.sy) * T - 9).round()
 	var level := clampi(int(b.get("lvl", 1)), 1, 3)
 	var size := 1.0 + (level - 1) * 0.18
 	var parts := Vector2i(8, 6) if b.done else campfire_parts(float(b.prog))
 	_shadow(at + Vector2(0, 2), 14.0 * size)
-	for i in parts.x:
-		var spot := at + Vector2(cos(i * TAU / 8.0) * 12.0, sin(i * TAU / 8.0) * 5.5) * size
-		draw_circle(spot, 3.2 * size, Color("4b4650"))
-		draw_circle(spot + Vector2(-0.6, -0.8), 2.2 * size, Color("8d8791") if level < 3 else Color("c2a15a"))
-	for i in parts.y:
-		var side := -1.0 if i % 2 == 0 else 1.0
-		var low := at + Vector2(side * (9.0 - i), 3.0 - (i % 3) * 2.0) * size
-		var high := at + Vector2(-side * (2.0 + i % 3), -7.0 - (i % 2) * 2.0) * size
-		draw_line(low, high, Color("3b2317"), 4.0 * size)
-		draw_line(low, high, Color("8a5a32"), 2.0 * size)
-	var burning: bool = b.done and campfire_lit(b)
+	var burning:bool=b.done and campfire_lit(b)
 	if burning:
-		# после стройки огонь разгорается за полторы секунды
-		var grow := clampf((anim_t - float(b.get("lit_at", -10.0))) / 1.5, 0.15, 1.0)
-		var seed_t := anim_t + float(b.id) * 1.7
-		var radius := (24.0 + sin(seed_t * 8.0) * 2.5) * size * grow
-		draw_texture_rect(G.tex("glow"), Rect2(at - Vector2(radius, radius + 8), Vector2(radius, radius) * 2), false, Color(1, 0.62, 0.18, 0.5))
-		for layer in [[Color("d8431c"), 1.0, 8.0], [Color("f89422"), 0.74, 5.8], [Color("ffe36b"), 0.45, 3.4]]:
-			for tongue in 3:
-				var x := (tongue - 1) * 4.5 * size * float(layer[1])
-				var flick := sin(seed_t * (9.0 + tongue * 2.3) + tongue * 2.1) * 0.5 + sin(seed_t * 15.7 + tongue) * 0.25
-				var height := (17.0 if tongue == 1 else 11.0) * size * float(layer[1]) * grow * (1.0 + flick * 0.45)
-				var half := float(layer[2]) * 0.6 * size * grow
-				var lean := sin(seed_t * 6.0 + tongue * 1.9) * 3.5 * float(layer[1])
-				var base := at + Vector2(x, -2)
-				draw_colored_polygon(PackedVector2Array([
-					base + Vector2(-half, -height * 0.25), base + Vector2(-half * 0.5 + lean * 0.4, -height * 0.65),
-					base + Vector2(lean, -height), base + Vector2(half * 0.7 + lean * 0.3, -height * 0.55),
-					base + Vector2(half, -height * 0.2), base + Vector2(0, 2)]), layer[0])
-		for k in 5:
-			var ph := fmod(seed_t * 0.9 + k * 0.2, 1.0)
-			draw_circle(at + Vector2(sin(ph * 9.0 + k * 2.0) * 7.0, -12.0 - ph * 30.0) * size, 1.3 * (1.0 - ph * 0.6), Color(1.0, 0.8 - ph * 0.35, 0.2, 1.0 - ph))
-	elif b.done:
+		var flicker:=sin(anim_t*8.4+b.id)*0.035 if G.settings.motion>0 else 0.0
+		var dim:=Vector2(36,46*(1+flicker))*size
+		draw_texture_rect_region(HEARTH,Rect2(at+Vector2(-dim.x/2,7-dim.y),dim),Rect2(442,309,76,98))
+		var span:=size*42*(1+flicker)
+		draw_texture_rect(G.tex("glow"),Rect2(at-Vector2(span,span+9),Vector2.ONE*span*2),false,Color(1,0.55,0.14,0.34))
+		if G.settings.motion>0 and camera.zoom.x>0.9:
+			for k in 3:
+				var phase:=fmod(anim_t*0.78+k*0.33+b.id,1.0)
+				draw_circle(at+Vector2(sin(phase*7+k)*6,-16-phase*26)*size,1.0,Color(1,0.78,0.33,1-phase))
+	else:
+		for i in parts.x:
+			var spot := at + Vector2(cos(i * TAU / 8.0) * 12.0, sin(i * TAU / 8.0) * 5.5) * size
+			draw_circle(spot, 3.2 * size, Color("4b4650"))
+			draw_circle(spot + Vector2(-0.6, -0.8), 2.2 * size, Color("8d8791") if level < 3 else Color("c2a15a"))
+		for i in parts.y:
+			var side := -1.0 if i % 2 == 0 else 1.0
+			var low := at + Vector2(side * (9.0 - i), 3.0 - (i % 3) * 2.0) * size
+			var high := at + Vector2(-side * (2.0 + i % 3), -7.0 - (i % 2) * 2.0) * size
+			draw_line(low, high, Color("3b2317"), 4.0 * size)
+			draw_line(low, high, Color("8a5a32"), 2.0 * size)
+	if b.done and not burning:
 		for k in 3:
 			var ph := fmod(anim_t * 0.25 + k * 0.33 + b.id * 0.2, 1.0)
 			draw_circle(at + Vector2(sin(ph * 6.0 + k) * 4.0, -8.0 - ph * 26.0), 2.0 + ph * 3.0, Color(0.55, 0.55, 0.6, 0.35 * (1.0 - ph)))
@@ -4442,7 +4522,7 @@ func to_dict() -> Dictionary:
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
-		"horse": [horse_pos.x, horse_pos.y],"horse_rest":horse_rest,"horse_walk":horse_walk, "raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover, "wild_attack_cd": wild_attack_cd}
+		"horse": [horse_pos.x, horse_pos.y],"horse_rest":horse_rest,"horse_walk":horse_walk, "raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover,"melt":thaw.duplicate(), "wild_attack_cd": wild_attack_cd}
 
 
 func load_dict(d: Dictionary) -> bool:
@@ -4485,7 +4565,7 @@ func load_dict(d: Dictionary) -> bool:
 			stock.wood=get_stock("wood")+24
 			stock.stone=get_stock("stone")+8
 			continue
-		var b := {"restoring":bool(bd.get("restoring",false)),"wounds":float(bd.get("wounds",0)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
+		var b := {"price_scale":int(bd.get("price_scale",1)),"service":float(bd.get("service",12.0 if bd.type=="clinic" else 45.0)),"restoring":bool(bd.get("restoring",false)),"wounds":float(bd.get("wounds",0)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
 			"tender": 0, "users": 0, "cd": 0.0, "rot": int(bd.get("rot", 0)), "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false, "fuel": float(bd.get("fuel", 100.0))}
 		# Старые сохранения уже оплатили перестройку.
@@ -4507,6 +4587,7 @@ func load_dict(d: Dictionary) -> bool:
 	for q in d.craft:
 		craft_queue.append({"id": str(q.id), "left": float(q.left), "name": str(q.name)})
 	_finish_setup()
+	for i in d.get("melt",{}): thaw[int(i)]=clampf(float(d.melt[i]),0,1)
 	villagers = []
 	for vd in d.v:
 		villagers.append(Villager.from_dict(vd, self))

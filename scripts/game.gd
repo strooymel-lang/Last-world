@@ -81,6 +81,11 @@ func _reset_monitor() -> void:
 
 
 func _watch_frames(dt: float, fps: float) -> void:
+	if holder.visible:
+		perf_note.hide()
+		warning_time=0
+		slow_time=0
+		return
 	if warning_time > 0.0:
 		warning_time -= dt
 		if warning_time <= 0.0:
@@ -96,7 +101,7 @@ func _watch_frames(dt: float, fps: float) -> void:
 	if G.settings.light + G.settings.motion + G.settings.detail + G.settings.frames == 0:
 		return
 	var target := float(G.FPS[int(G.settings.frames)])
-	slow_time = maxf(0.0, slow_time + (dt if fps < target * 0.73 else -dt * 2.0))
+	slow_time = maxf(0.0, slow_time + (dt if fps < minf(30.0,target * 0.73) else -dt * 2.0))
 	if slow_time >= 6.0:
 		slow_time = 0.0
 		perf_note.text = "  Низкая частота кадров · %d FPS  \n  Снизьте графику в меню ⋮  \n  Телефон может нагреваться  " % roundi(fps)
@@ -122,12 +127,13 @@ func _ready() -> void:
 		world.new_world(randi(),G.endless)
 		cam.position = world.center_of(world.spawn_cell)
 	cam.make_current()
+	_clamp_cam()
 	if not G.want_continue and get_tree().current_scene == self: save_game(true)
 	world.milestone.connect(G.record_feat)
 	world.message.connect(_toast)
 	world.banner.connect(_banner)
 	world.hint_posted.connect(func(_t): glove_t = 20.0)
-	world.game_over.connect(_on_game_over)
+	world.game_over.connect(_on_game_over,CONNECT_DEFERRED)
 	_build_ui()
 	_build_overlay()
 	perf_note = Label.new()
@@ -198,6 +204,9 @@ func _exit_to_menu() -> void:
 
 func _on_game_over() -> void:
 	over = true
+	world.frozen=true
+	for child in root.get_children():
+		if child!=holder and child is CanvasItem: child.hide()
 	G.flush_feats()
 	G.delete_save()
 	var box := _open_panel("Посёлок погиб")
@@ -214,8 +223,20 @@ func _screen_to_world(p: Vector2) -> Vector2:
 
 
 func _clamp_cam() -> void:
-	cam.position.x = clampf(cam.position.x, 0.0, 120.0 * T)
-	cam.position.y = clampf(cam.position.y, 0.0, 120.0 * T)
+	var bounds:=Vector2(world.W,world.H)*T
+	var half:Vector2=(get_viewport().get_visible_rect().size/(cam.zoom*2)).min(bounds*0.5)
+	cam.position=cam.position.clamp(half,bounds-half)
+	if world.stronghold==null:
+		var cell:=world.cell_of(cam.position)
+		if not world.revealed[cell.y*world.W+cell.x] and not world._near_revealed(cell,3):
+			var nearest:=world.center_of(world.spawn_cell)
+			for v in world.villagers:
+				if v.pos.distance_squared_to(cam.position)<nearest.distance_squared_to(cam.position): nearest=v.pos
+			var toward:=cam.position.direction_to(nearest)
+			for i in 170:
+				if world._near_revealed(world.cell_of(cam.position),2): break
+				cam.position+=toward*T
+			cam.position=cam.position.clamp(half,bounds-half)
 
 
 func _pinch_dist() -> float:
@@ -226,6 +247,7 @@ func _pinch_dist() -> float:
 
 
 func _on_touch(ev: InputEvent) -> void:
+	if over: return
 	if ev is InputEventScreenTouch:
 		if ev.pressed:
 			touches[ev.index] = ev.position
@@ -253,12 +275,14 @@ func _on_touch(ev: InputEvent) -> void:
 			if pinch_d > 10.0 and d > 10.0:
 				var z := clampf(cam.zoom.x * d / pinch_d, 0.55, 3.6)
 				cam.zoom = Vector2(z, z)
+				_clamp_cam()
 			pinch_d = d
 	elif ev is InputEventMouseButton and ev.pressed:
 		if ev.button_index == MOUSE_BUTTON_WHEEL_UP:
 			cam.zoom = Vector2.ONE * clampf(cam.zoom.x * 1.1, 0.55, 3.6)
 		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			cam.zoom = Vector2.ONE * clampf(cam.zoom.x / 1.1, 0.55, 3.6)
+		_clamp_cam()
 
 
 func _input(ev: InputEvent) -> void:
@@ -626,6 +650,7 @@ func _cycle_speed() -> void:
 
 # =================================================================== панели
 func _close_panel() -> void:
+	if over and panel_kind=="Посёлок погиб": return
 	holder.visible = false
 	gesture.reset()
 	craft_rows.clear()
@@ -658,7 +683,7 @@ func _open_panel(title: String, kind: String = "") -> VBoxContainer:
 	t.add_theme_font_size_override("font_size", 26)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(t)
-	hb.add_child(_btn("X", _close_panel, 56))
+	if not over: hb.add_child(_btn("X", _close_panel, 56))
 	# Разделы переключаются нижней постоянной панелью.
 	var sc := ScrollContainer.new()
 	sc.follow_focus=false
@@ -844,7 +869,7 @@ func _show_build() -> void:
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
 		lb.add_theme_font_size_override("font_size", 15)
 		var miss_txt := ""
-		var tt := "%s\n%s\n%d с" % [info.name, _cost_text(info.cost), 2*int(info.time)]
+		var tt := "%s\n%s\n%d с" % [info.name, _cost_text(info.cost), 4*int(info.time)]
 		if need > world.hall_level():
 			tt += " · Ратуша ур. %d" % need
 		elif locked:
@@ -1465,6 +1490,7 @@ func _place_scatter() -> void:
 
 
 func _process(delta: float) -> void:
+	if over: return
 	_place_scatter()
 	if golden!=null and world.stronghold.release_time>0: golden.queue_redraw()
 	if build_type!="":

@@ -26,6 +26,7 @@ var bursts:Array=[]
 
 func setup(world,saved:Dictionary)->void:
 	w=world
+	map_open_water()
 	lightning=0
 	bursts.clear()
 	data=saved.duplicate(true)
@@ -409,6 +410,41 @@ func distribute()->void:
 		var owner=owners[w.rng.randi()%owners.size()]
 		if w.take_stock(item,2): owner.pocket[item]=2
 
+var offshore:=PackedByteArray()
+var sea_cells:Array[Vector2i]=[]
+func map_open_water()->void:
+	offshore.resize(w.W*w.H)
+	offshore.fill(0)
+	sea_cells.clear()
+	for y in range(2,w.H-2):
+		for x in range(2,w.W-2):
+			var i:int=y*w.W+x
+			if w.tiles[i]!=G.T_DEEP: continue
+			var clear:=true
+			for dy in range(-2,3):
+				for dx in range(-2,3):
+					if w.tiles[i+dy*w.W+dx]>G.T_SHALLOW:
+						clear=false
+						break
+				if not clear: break
+			if clear:
+				offshore[i]=1
+				sea_cells.append(Vector2i(x,y))
+	for a in w.animals:
+		if a.kind not in ["fish","dolphin","shark"] or sea_cells.is_empty(): continue
+		if not open_water(a.pos):
+			var nearest:Vector2=w.center_of(sea_cells[0])
+			for c in sea_cells:
+				var point:Vector2=w.center_of(c)
+				if point.distance_squared_to(a.pos)<nearest.distance_squared_to(a.pos): nearest=point
+			a.pos=nearest
+		if not open_water(a.home): a.home=a.pos
+		a.timer=0
+
+func open_water(pos:Vector2)->bool:
+	var c:Vector2i=w.cell_of(pos)
+	return offshore[c.y*w.W+c.x]!=0
+
 func restock()->void:
 	if w==null: return
 	var targets:={"bird":16,"fish":22,"dolphin":4,"shark":5}
@@ -416,13 +452,17 @@ func restock()->void:
 		if a.alive and targets.has(a.kind): targets[a.kind]-=1
 	for kind in targets:
 		for j in maxi(targets[kind],0):
+			if kind!="bird":
+				if not sea_cells.is_empty():
+					w.spawn_animal(kind,w.center_of(sea_cells[w.rng.randi_range(0,sea_cells.size()-1)]))
+				continue
 			for attempt in 180:
 				var c:=Vector2i(w.rng.randi_range(3,w.W-4),w.rng.randi_range(3,w.H-4))
 				if kind=="bird":
 					if j<3: c=w.spawn_cell+Vector2i(w.rng.randi_range(-10,10),w.rng.randi_range(-10,10))
 					elif c.distance_to(w.spawn_cell)<21: continue
 				var p:Vector2=w.center_of(c)
-				if kind!="bird" and not w.in_deep_px(p): continue
+				if kind!="bird" and not open_water(p): continue
 				if kind=="bird" and (w.in_water_px(p) or not sky_clear(p)): continue
 				w.spawn_animal(kind,p)
 				break
@@ -463,7 +503,7 @@ func behave(a,dt:float)->void:
 		for v in w.villagers:
 			if not v.alive or v.swim>0 or not w.in_water_px(v.pos): continue
 			var dist:float=a.pos.distance_to(v.pos)
-			if dist>220: continue
+			if dist>220 or not open_water(v.pos): continue
 			a.target=v.pos
 			if dist<26 and a.atk_cd<=0:
 				w.hurt_villager(v,28,"акулы",a)
@@ -471,7 +511,11 @@ func behave(a,dt:float)->void:
 				a.attack_pose=0.18
 			break
 	var next:Vector2=a.pos.move_toward(a.target,a.STATS[a.kind].speed*dt)
-	if next.x<16 or next.y<16 or next.x>=w.W*32-16 or next.y>=w.H*32-16 or (a.kind!="bird" and not w.in_water_px(next)):
+	if next.x<16 or next.y<16 or next.x>=w.W*32-16 or next.y>=w.H*32-16 or (a.kind!="bird" and not open_water(next)):
+		if a.kind!="bird":
+			a.target=a.home
+			a.timer=1.25 if a.pos.distance_to(a.home)>8 else 0.0
+			return
 		a.timer=0
 		return
 	if absf(next.x-a.pos.x)>0.01: a.face=1 if next.x>a.pos.x else -1
@@ -752,8 +796,27 @@ func draw_creature(a)->void:
 			w.draw_texture_rect_region(shark,rect,Rect2(frame*64,part[0],64,part[1]),Color(1,1,1,part[2]))
 		w.draw_line(at+Vector2(-22,-1),at+Vector2(24,-1),Color(0.85,0.95,1,0.45),1.2)
 	else:
-		var lift:=5*maxf(0,sin(a.frame*0.34)) if a.kind=="dolphin" else 0.0
-		sprite(idx,p+Vector2(a.face*a.attack_pose*20,6+phase*1.6-lift),Vector2(width,width*0.74),a.face>0,Color(0.78,0.93,1,0.79+lift*0.04))
+		var dolphin:bool=a.kind=="dolphin"
+		var t:float=w.anim_t*(3.1 if dolphin else 5.0)+a.home.x
+		var leap:=maxf(0,sin(t*0.38)) if dolphin else 0.0
+		var span:=54.0 if dolphin else 27.0
+		var body:=Vector2(span,span*0.89)
+		var at:=p+Vector2(0,sin(t)*1.3-7*leap)
+		var src:=Rect2(627 if dolphin else 314,628,310,306)
+		var dir:float=-a.face
+		for part in 2:
+			var h:=body.y*(0.53 if part==0 else 0.47)
+			var cut:=0.0 if part==0 else 0.53
+			var region:=Rect2(src.position+Vector2(0,src.size.y*cut),Vector2(src.size.x,src.size.y*h/body.y))
+			var pos:=at+Vector2(-span*0.5,body.y*(cut-0.53))
+			var tint:=Color.WHITE if part==0 else Color(0.59,0.87,1,0.58+leap*0.36)
+			w.draw_texture_rect_region(atlas,Rect2(pos,Vector2(dir*span,h)),region,tint)
+		if w.camera!=null and w.camera.zoom.x>=0.85:
+			var wake:=p-Vector2(a.face*span*0.34,0)
+			w.draw_line(p-Vector2(span*0.3,0),p+Vector2(span*0.3,0),Color(0.84,0.97,1,0.49),1)
+			for side in [-1,1]:
+				w.draw_line(wake,wake+Vector2(-a.face*11,side*(3+sin(t))),Color(0.76,0.94,1,0.44),1)
+				w.draw_circle(at+Vector2(a.face*span*0.4,-6+3*sin(t+side)),1.1,Color(0.82,0.97,1,0.65))
 	w.health_strip(p+Vector2(0,-34),a.hp,a.maxhp,a.kind=="bandit" or (w.selected.get("kind","")=="animal" and w.selected.ref==a),a.hostile())
 	if w.selected.get("kind","")=="animal" and w.selected.ref==a:
 		w.draw_arc(p+Vector2.UP*9,16,0,TAU,16,Color.GOLD,1.5)

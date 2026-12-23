@@ -101,10 +101,10 @@ static func run(root)->void:
 	if store!=null:
 		normal.finish_building(store)
 		normal.province.strike(store,180)
-		normal.stock.wood=40
-		normal.stock.stone=20
+		normal.stock.wood=120
+		normal.stock.stone=60
 		normal.province.mend()
-		root.check("За восстановление списаны материалы",normal.province.data.rebuild.is_empty() and normal.stock.wood==10 and not normal.buildings.has(store.id))
+		root.check("За восстановление списаны материалы",normal.province.data.rebuild.is_empty() and normal.stock.wood==30 and not normal.buildings.has(store.id))
 	normal.free()
 	for endless in [false,true]:
 		var test:=World.new()
@@ -133,7 +133,7 @@ static func run(root)->void:
 		house.done=true
 		fence.done=true
 		fence.lvl=2
-		test.stock={"wood":80,"stone":45}
+		test.stock={"wood":240,"stone":135}
 		test.raid_on=true
 		test.province.strike(house,2000)
 		test.province.strike(fence,2000)
@@ -150,3 +150,42 @@ static func run(root)->void:
 			var second=test.find_site(worker.pos,true)
 			root.check("Затем жилой дом",second!=null and second.type=="house")
 		test.free()
+	var winter:=World.new()
+	root.add_child(winter)
+	winter.new_world(875,true)
+	winter.time_s=9.5*G.DAY_LEN
+	winter.snow_cover=1.0
+	var hearth:=winter.center_of(winter.spawn_cell)
+	var fire=winter.nearest_building_of(hearth,["campfire"])
+	var tile:=winter.spawn_cell.y*winter.W+winter.spawn_cell.x
+	winter.collect_heat()
+	winter.update_thaw(4)
+	root.check("Зимой тепло ослабевает с расстоянием",winter.season()==3 and winter.heat_at(hearth)>winter.heat_at(hearth+Vector2(32,0)) and winter.heat_at(hearth+Vector2(100,0))==0 and winter.thaw.has(tile))
+	var cold=winter.villagers[0]
+	cold.interrupt()
+	cold.pos=hearth+Vector2(0,32)
+	cold.warmth=20
+	cold.think()
+	root.check("Замёрзший житель греется",cold.work_kind=="warm")
+	fire.fuel=0
+	winter.collect_heat()
+	winter.update_thaw(25)
+	root.check("Остывание после угасания",winter.heat_at(hearth)==0 and not winter.thaw.has(tile))
+	var offshore:=true
+	var count_sea:=0
+	for a in winter.animals:
+		if a.kind not in ["shark","fish","dolphin"]: continue
+		count_sea+=1
+		for j in 60:
+			a.tick(0.1)
+			offshore=offshore and winter.province.open_water(a.pos)
+	root.check("Морские животные держатся глубины",offshore and count_sea>0)
+	winter.stock={"wood":2,"medicine":1}
+	cold.hp=20
+	winter.service_tick({"type":"clinic","x":fire.x,"y":fire.y,"service":0.1},0.2)
+	root.check("Лазарет лечит за лекарство",cold.hp==55 and winter.get_stock("medicine")==0 and G.tex("b_clinic")!=null)
+	var greenhouse={"type":"glasshouse","x":fire.x,"y":fire.y}
+	winter.service_tick(greenhouse,45)
+	winter.service_tick(greenhouse,45)
+	root.check("Зимой теплице нужно топливо",winter.get_stock("wood")==0 and winter.get_stock("berries")==6 and winter.get_stock("medicine")==1 and G.tex("b_glasshouse")!=null)
+	winter.free()

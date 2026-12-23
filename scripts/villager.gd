@@ -41,7 +41,10 @@ const BREAK_AT := 60.0
 const OVERWORK := 80.0
 var fatigue := 0.0
 var rest_left := 0.0
+var last_reveal:=Vector2i(-1,-1)
+var last_radius:=0
 var warmth := 85.0
+var heat_retry:=0.0
 var prof := "none"
 var job_locked := false
 var job_wait := 0.0
@@ -309,6 +312,13 @@ func tick(dt: float) -> void:
 	atk_cd = maxf(0.0, atk_cd - dt)
 	_mood_tick(dt)
 	_needs(dt)
+	heat_retry=maxf(0,heat_retry-dt)
+	if warmth<28 and heat_retry<=0 and not w.raid_on and not inside and goal not in ["warm","fire","shore","drink","eat_storage","return_guard"] and state not in ["sleep","hunt"] and work_kind!="warm" and order.is_empty():
+		heat_retry=8
+		if w.nearest_building_of(pos,["campfire"],true)!=null:
+			interrupt()
+			post=0
+			_seek_warmth()
 	_strain(dt)
 	_swim_tick(dt)
 	if camped and goal!="shore": return
@@ -335,7 +345,7 @@ func tick(dt: float) -> void:
 			if timer <= 0.0:
 				think()
 		"walk":
-			if (goal == "warm" and w.near_fire(pos) and not w.in_water_px(pos)) or _move(dt):
+			if (goal == "warm" and w.heat_at(pos)>=0.58 and not w.in_water_px(pos)) or _move(dt):
 				_arrive()
 		"work":
 			_work(dt * (0.75 if fatigue >= OVERWORK and work_kind not in ["warm","eat","drink","build","upgrade"] else 1.0))
@@ -366,14 +376,14 @@ func _needs(dt: float) -> void:
 	thirst = maxf(0.0, thirst - dt * (0.2 if sl else 0.42))
 	if not sl:
 		energy = maxf(0.0, energy - dt * (0.2 if (state == "work" or state == "hunt") else 0.12))
-	var amb: float = w.ambient_temp()
-	var fire: bool = inside or w.near_fire(pos)
-	if fire:
-		warmth = minf(100.0, warmth + dt * 1.6)
-	elif amb < 8.0:
-		warmth = maxf(0.0, warmth - dt * (8.0 - amb) * 0.013)
-	else:
-		warmth = minf(100.0, warmth + dt * 0.5)
+	var amb:float=w.winter_temp if w.scanning_residents else w.ambient_temp()
+	var heat:float=w.heat_at(pos)
+	if inside: warmth=minf(100,warmth+dt*1.1)
+	elif heat>0.1: warmth=minf(100,warmth+dt*heat*3.8)
+	elif amb<8:
+		var chill:=clampf((8-amb)*0.017,0.0,0.85)
+		warmth=maxf(0,warmth-dt*chill*(1.6 if w.in_water_px(pos) else 1.0))
+	else: warmth=minf(100,warmth+dt*0.5)
 	var dmg := 0.0
 	if hunger <= 0.0:
 		dmg += 0.4
@@ -487,6 +497,7 @@ func _go(p, g: String, data: Dictionary) -> bool:
 			if not w.stronghold.inside(w.cell_of(point)):
 				w.release_claim(self)
 				return false
+	if g!="post": post=0
 	path = p
 	path_i = 0
 	goal = g
@@ -597,12 +608,13 @@ func think() -> void:
 	if w.raid_on and not G.is_fighter(prof) and _raid_think(): return
 	if thirst < 18.0 and _seek_water():
 		return
-	if post!=0 and w.raid_on and hp>60 and hunger>=18 and order.is_empty() and w.buildings.has(post):
+	if post!=0 and prof=="archer" and hp>60 and hunger>=18 and order.is_empty() and w.buildings.has(post) and warmth>35 and energy>20 and (w.raid_on or not w.is_night()):
 		_idle(0.35)
 		return
 	post=0
 	if hunger < 18.0 and _seek_food():
 		return
+	if warmth<43 and not w.raid_on and order.is_empty() and _seek_warmth(): return
 	if needs_service() and order.is_empty() and _go_service():
 		return
 	if not w.raid_on and G.is_fighter(prof) and order.is_empty():
@@ -610,7 +622,7 @@ func think() -> void:
 		if thief!=null and _start_hunt(thief): return
 	if w.stronghold!=null and w.raid_on and G.is_fighter(prof) and hp>60 and order.is_empty() and (prof!="archer" or post==0):
 		if w.stronghold.intercept(self): return
-	if w.stronghold!=null and G.is_warrior(prof) and order.is_empty() and order_q.is_empty() and thirst>16 and energy>12 and (w.raid_on or not _can_tame()):
+	if w.stronghold!=null and G.is_warrior(prof) and order.is_empty() and order_q.is_empty() and thirst>16 and energy>12 and (w.raid_on or (not w.is_night() and energy>20 and not _can_tame())):
 		var intruder=w.nearest_raider(pos)
 		if intruder==null or not w.stronghold.inside(w.cell_of(intruder.pos)):
 			if w.stronghold.station(self): return
@@ -634,8 +646,6 @@ func think() -> void:
 	if hunger < 38.0 and _seek_food():
 		return
 	if (energy < 22.0 or (night and energy < 95.0 and prof != "guard" and not G.is_warrior(prof))) and _seek_sleep():
-		return
-	if warmth < 32.0 and _seek_warmth():
 		return
 	if not w.raid_on and thr == null and _break_due() and w._can_pause(self) and w.nearest_hostile(pos, 170.0) == null:
 		_start_rest()
@@ -731,10 +741,10 @@ func _seek_sleep() -> bool:
 
 
 func _seek_warmth() -> bool:
-	if w.near_fire(pos):
-		_begin_work("warm", 14.0, "Греется у огня")
+	if w.heat_at(pos)>=0.58:
+		_begin_work("warm", 48.0, "Греется у огня")
 		return true
-	var fb = w.nearest_building_of(pos, ["campfire", "workshop"], true)
+	var fb = w.nearest_building_of(pos, ["campfire"], true)
 	if fb == null:
 		return false
 	var p = _visit(fb)
@@ -1083,7 +1093,7 @@ func _arrive() -> void:
 			_face(w.nearest_water_cell(cell()))
 			_begin_work("drink", 2.5, "Пьёт воду")
 		"warm":
-			_begin_work("warm", 14.0, "Греется у огня")
+			_begin_work("warm", 48.0, "Греется у огня")
 		"fire":
 			_begin_work("fire", 3.5, "Разжигает костёр")
 		"shore":
@@ -1189,7 +1199,7 @@ func _work(dt: float) -> void:
 				_idle(0.2)
 			return
 		"warm":
-			if warmth >= 92.0:
+			if warmth >= 92.0 or not w.near_fire(pos):
 				_idle(0.3)
 				return
 		"gather", "mine":

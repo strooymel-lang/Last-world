@@ -101,23 +101,25 @@ const OBJ := {
 	"cave": {"name": "Пещера", "res": "", "time": 8.0, "yield": 0, "solid": true, "amt": 1},
 }
 
-const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "farm", "well", "workshop", "sawmill", "mine", "wall", "gate", "tower", "barracks"]
+const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "farm", "well", "workshop", "sawmill", "mine", "wall", "gate", "tower", "barracks","clinic","glasshouse"]
 const HALL_UP := {2: {"cost": {"wood": 80, "stone": 50, "plank": 20}, "pop": 6, "time": 90.0}, 3: {"cost": {"wood": 150, "stone": 100, "iron": 15, "plank": 40}, "pop": 10, "time": 140.0}}
 const BUILD := {
 
-	"townhall": {"name": "Ратуша", "desc": "Центр посёлка: уровни развития, новые здания. Одна на посёлок.", "cost": {"wood": 60, "stone": 40, "iron": 4}, "time": 70.0, "size": [3, 3], "tex": "b_townhall", "solid": true},
-	"campfire": {"name": "Костёр", "desc": "Тепло, свет, готовка. Хранит до 60 каждого ресурса.", "cost": {"wood": 5, "stone": 3}, "time": 3.0, "size": [1, 1], "tex": "b_campfire", "solid": false},
-	"house": {"name": "Дом", "desc": "Тёплый сон для 2 жителей.", "cost": {"wood": 20, "stone": 6}, "time": 18.0, "size": [2, 2], "tex": "b_house", "solid": true},
-	"storage": {"name": "Склад", "desc": "Увеличивает запас каждого ресурса на 120.", "cost": {"wood": 30, "stone": 8}, "time": 30.0, "size": [3, 2], "tex": "b_storage", "solid": true},
-	"farm": {"name": "Ферма", "desc": "Зерно. Нужен фермер.", "cost": {"wood": 15, "stone": 2}, "time": 20.0, "size": [3, 2], "tex": "b_farm", "solid": false},
-	"well": {"name": "Колодец", "desc": "Питьевая вода в посёлке.", "cost": {"stone": 12, "wood": 6}, "time": 12.0, "size": [1, 1], "tex": "b_well", "solid": true},
-	"workshop": {"name": "Мастерская", "desc": "Инструменты: топор, кирка, копьё.", "cost": {"wood": 25, "stone": 15, "iron": 3}, "time": 40.0, "size": [3, 2], "tex": "b_workshop", "solid": true},
-	"sawmill": {"name": "Лесопилка", "desc": "Распиливает брёвна на доски.", "cost": {"wood": 30, "stone": 6, "iron": 2}, "time": 35.0, "size": [3, 2], "tex": "b_sawmill", "solid": true},
-	"mine": {"name": "Шахта", "desc": "Камень, железо, уголь без истощения. Только на горной породе.", "cost": {"wood": 30, "stone": 10, "iron": 4}, "time": 45.0, "size": [2, 2], "tex": "b_mine", "solid": true},
-	"barracks": {"name": "Казарма", "desc": "Открывает стражников, мечников, копейщиков и лучников. Улучшения повышают силу и защиту воинов. На 3-м уровне копейщики смогут приручать коней.", "cost": {"wood": 40, "stone": 30, "iron": 6}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "solid": true},
-	"gate": {"name":"Ворота","desc":"Соединяются с забором. Закрываются при тревоге.","cost":{"wood":10,"stone":4},"time":8.0,"size":[1,1],"tex":"b_gate","solid":false},
-	"wall": {"name": "Забор", "desc": "Частокол. Преграда для зверей.", "cost": {"wood": 4, "stone": 2}, "time": 4.0, "size": [1, 1], "tex": "b_wall", "solid": true},
-	"tower": {"name": "Смотровая башня", "desc": "Открывает обзор, стреляет по хищникам.", "cost": {"wood": 25, "stone": 15, "iron": 2}, "time": 40.0, "size": [1, 1], "tex": "b_tower", "solid": true},
+	"townhall": {"name": "Ратуша", "desc": "Центр посёлка: уровни развития, новые здания. Одна на посёлок.", "cost": {"wood": 180, "stone": 120, "iron": 12}, "time": 70.0, "size": [3, 3], "tex": "b_townhall", "solid": true},
+	"campfire": {"name": "Костёр", "desc": "Тепло, свет, готовка. Хранит до 180 каждого ресурса.", "cost": {"wood": 15, "stone": 9}, "time": 3.0, "size": [1, 1], "tex": "b_campfire", "solid": false},
+	"house": {"name": "Дом", "desc": "Тёплый сон для 2 жителей.", "cost": {"wood": 60, "stone": 18}, "time": 18.0, "size": [2, 2], "tex": "b_house", "solid": true},
+	"storage": {"name": "Склад", "desc": "Увеличивает запас каждого ресурса на 360.", "cost": {"wood": 90, "stone": 24}, "time": 30.0, "size": [3, 2], "tex": "b_storage", "solid": true},
+	"farm": {"name": "Ферма", "desc": "Зерно. Нужен фермер.", "cost": {"wood": 45, "stone": 6}, "time": 20.0, "size": [3, 2], "tex": "b_farm", "solid": false},
+	"well": {"name": "Колодец", "desc": "Питьевая вода в посёлке.", "cost": {"stone": 36, "wood": 18}, "time": 12.0, "size": [1, 1], "tex": "b_well", "solid": true},
+	"workshop": {"name": "Мастерская", "desc": "Инструменты: топор, кирка, копьё.", "cost": {"wood": 75, "stone": 45, "iron": 9}, "time": 40.0, "size": [3, 2], "tex": "b_workshop", "solid": true},
+	"sawmill": {"name": "Лесопилка", "desc": "Распиливает брёвна на доски.", "cost": {"wood": 90, "stone": 18, "iron": 6}, "time": 35.0, "size": [3, 2], "tex": "b_sawmill", "solid": true},
+	"mine": {"name": "Шахта", "desc": "Камень, железо, уголь без истощения. Только на горной породе.", "cost": {"wood": 90, "stone": 30, "iron": 12}, "time": 45.0, "size": [2, 2], "tex": "b_mine", "solid": true},
+	"barracks": {"name": "Казарма", "desc": "Открывает стражников, мечников, копейщиков и лучников. Улучшения повышают силу и защиту воинов. На 3-м уровне копейщики смогут приручать коней.", "cost": {"wood": 120, "stone": 90, "iron": 18}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "solid": true},
+	"gate": {"name":"Ворота","desc":"Соединяются с забором. Закрываются при тревоге.","cost":{"wood":30,"stone":12},"time":8.0,"size":[1,1],"tex":"b_gate","solid":false},
+	"wall": {"name": "Забор", "desc": "Частокол. Преграда для зверей.", "cost": {"wood": 12, "stone": 6}, "time": 4.0, "size": [1, 1], "tex": "b_wall", "solid": true},
+	"tower": {"name": "Смотровая башня", "desc": "Открывает обзор, стреляет по хищникам.", "cost": {"wood": 75, "stone": 45, "iron": 6}, "time": 40.0, "size": [1, 1], "tex": "b_tower", "solid": true},
+	"clinic":{"name":"Лазарет","desc":"Каждые 12 секунд лечит самого раненого рядом на 35 ОЗ за 1 лекарство.","cost":{"wood":105,"stone":72,"plank":21},"time":42.0,"size":[3,2],"tex":"b_clinic","solid":true,"lvl":2},
+	"glasshouse":{"name":"Теплица","desc":"Каждые 45 секунд даёт 6 ягод и 1 лекарство. Зимой расходует 2 дерева на отопление.","cost":{"wood":135,"stone":90,"iron":24,"plank":30},"time":54.0,"size":[3,2],"tex":"b_glasshouse","solid":true,"lvl":3},
 }
 
 const RECIPES := [
@@ -240,7 +242,7 @@ func tex(name: String) -> Texture2D:
 		_tex[name]=ImageTexture.create_from_image(img)
 		return _tex[name]
 	if name=="i_sword": return tex("i_spear")
-	var t = load("res://assets/%s.png" % name)
+	var t = load("res://assets/%s.svg"%name) if name in ["b_clinic","b_glasshouse"] else load("res://assets/%s.png" % name)
 	_tex[name] = t
 	return t
 

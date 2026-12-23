@@ -130,8 +130,9 @@ func worksite(kind:String) -> bool:
 				if w.buildings.values().any(func(b):return b.type=="tower" and Vector2i(b.x,b.y).distance_to(cell)<3): continue
 				return w.place_building(kind,cell)!=null
 		return false
-	for attempt in 90:
+	for attempt in (642 if kind=="workshop" else 90):
 		var c: Vector2i=w.spawn_cell+Vector2i(w.rng.randi_range(-13,10),w.rng.randi_range(-12,10))
+		if attempt>=90: c=w.spawn_cell+Vector2i((attempt-90)%24-13,(attempt-90)/24-12)
 		if kind=="house":
 			if attempt>=36: break
 			c=w.spawn_cell+Vector2i([-13,-10,-5,3,9,12][attempt%6],[9,12,3,5,-5,-11][attempt/6])

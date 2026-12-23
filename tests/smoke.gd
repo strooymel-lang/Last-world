@@ -896,7 +896,7 @@ func _ready() -> void:
 	for k in g.BUILD:
 		if int(g.BUILD[k].get("lvl", 1)) > 1:
 			bad.append(k)
-	check("все здания 1 уровня доступны без ратуши", bad.is_empty(), str(bad))
+	check("Только лазарет и теплица требуют развития ратуши", bad==["clinic","glasshouse"] and g.BUILD.clinic.lvl==2 and g.BUILD.glasshouse.lvl==3, str(bad))
 	check("без ратуши максимум уровня здания = 1", w.max_bld_level() == 1, str(w.max_bld_level()))
 
 	print("PHASE заборы")
@@ -1128,25 +1128,25 @@ func _ready() -> void:
 	w.new_world(777)
 	# --- отмена недостроенного здания возвращает ресурсы: 100% при нулевом прогрессе, не меньше 50% позже
 	w.stock = {}
-	w.add_stock("wood", 30)
-	w.add_stock("stone", 10)
+	w.add_stock("wood", 90)
+	w.add_stock("stone", 30)
 	var cc2 = find_free(w, "house", 0, [])
 	check("нашлось место под дом для отмены", cc2 != null)
 	if cc2 != null:
 		var hb = w.place_building("house", cc2, false, 0)
-		check("дом поставлен за ресурсы", hb != null and w.get_stock("wood") == 10 and w.get_stock("stone") == 4, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
+		check("дом поставлен за ресурсы", hb != null and w.get_stock("wood") == 30 and w.get_stock("stone") == 12, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
 		if hb != null:
 			var hid: int = int(hb.id)
 			check("доля возврата при нулевом прогрессе = 100%", is_equal_approx(w.refund_fraction(hb), 1.0))
 			w.demolish(hb)
-			check("отмена в самом начале вернула всё", w.get_stock("wood") == 30 and w.get_stock("stone") == 10, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
+			check("отмена в самом начале вернула всё", w.get_stock("wood") == 90 and w.get_stock("stone") == 30, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
 			check("здание удалено, место свободно", not w.buildings.has(hid) and w.can_place("house", cc2, 0))
 		var hb2 = w.place_building("house", cc2, false, 0)
 		if hb2 != null:
 			hb2.prog = 0.8
 			check("доля возврата при прогрессе 80% = 50%", is_equal_approx(w.refund_fraction(hb2), 0.5))
 			w.demolish(hb2)
-			check("отмена на 80% вернула половину (wood 10+10, stone 4+3)", w.get_stock("wood") == 20 and w.get_stock("stone") == 7, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
+			check("отмена на 80% вернула половину (wood 30+30, stone 12+9)", w.get_stock("wood") == 60 and w.get_stock("stone") == 21, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
 		var hb3 = w.place_building("house", cc2, true, 0)
 		hb3.done = true
 		hb3.prog = 1.0
