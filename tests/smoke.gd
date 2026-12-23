@@ -1695,5 +1695,6 @@ func _ready() -> void:
 	update_checks()
 	check_barracks_training()
 	await check_intro_duration()
+	await preload("res://tests/perf.gd").run(self)
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

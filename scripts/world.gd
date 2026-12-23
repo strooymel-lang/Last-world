@@ -232,6 +232,12 @@ var mist_key:=[]
 var terrain:Node2D
 var terrain_key:=[]
 var visible_water:=false
+var perf:={}   # имя -> [микросекунды, вызовы]; читает tests/perf.gd
+func _clock(key:String,from:int)->void:
+	var row:Array=perf.get(key,[0,0])
+	row[0]+=Time.get_ticks_usec()-from
+	row[1]+=1
+	perf[key]=row
 var terrain_view:=Rect2i()
 var terrain_revision:=0
 
@@ -3418,6 +3424,7 @@ func _refresh_ground()->void:
 
 func _paint_ground()->void:
 	if camera==null or tile_tex.is_empty(): return
+	var started:=Time.get_ticks_usec()
 	var x0:=terrain_view.position.x
 	var x1:=terrain_view.end.x-1
 	var y0:=terrain_view.position.y
@@ -3460,6 +3467,7 @@ func _paint_ground()->void:
 						_ground_sprite(man_tex, Rect2(0, 0, 24, 28), center_of(Vector2i(x, y)) + Vector2(0, 10), false, Color(1, 1, 1, clampf((snow_cover - 0.6) * 2.5, 0.0, 1.0)))
 
 	province.ground(terrain_view)
+	_clock("ground",started)
 
 # Непрозрачность снега задаётся в углах клетки (среднее четырёх соседних), поэтому у костра нет квадратов.
 func _snow_tile(x:int,y:int,variant:int,snow_tex:Texture2D)->void:
@@ -3506,6 +3514,7 @@ func _paint_mist()->void:
 func _draw() -> void:
 	if camera == null or tile_tex.is_empty():
 		return
+	var started:=Time.get_ticks_usec()
 	var cp := camera.get_screen_center_position()
 	var vs := get_viewport_rect().size / camera.zoom
 	var x0 := maxi(0, int(floor((cp.x - vs.x * 0.5) / T)) - 1)
@@ -3594,6 +3603,7 @@ func _draw() -> void:
 		draw_circle(mp + Vector2(0, -age * 1.5), 2.0, Color(1.0, 0.95, 0.8, alpha * 0.7))
 	_draw_fireworks()
 	_draw_overlay()
+	_clock("draw",started)
 
 
 func _tree_tex(v: int, dead := false) -> Array:
