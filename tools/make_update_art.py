@@ -1,5 +1,5 @@
-"""Вороны, гном, эльф и звуки салюта. Запуск из корня репозитория: python3 tools/make_update_art.py"""
-import math, wave
+"""Вороны, гном и эльф. Запуск из корня репозитория: python3 tools/make_update_art.py"""
+import math
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -94,28 +94,6 @@ def sheet(make, n, w, h, path):
         out.paste(make(i), (i * w, 0))
     out.save(path)
 
-def save_wav(path, data, rate=22050):
-    data = data / max(1e-6, np.abs(data).max()) * 0.85
-    with wave.open(path, "wb") as f:
-        f.setnchannels(1); f.setsampwidth(2); f.setframerate(rate)
-        f.writeframes((data * 32767).astype("<i2").tobytes())
-
-def sounds():
-    r = 22050
-    t = np.arange(int(r * 0.34)) / r
-    rng = np.random.default_rng(7)
-    whistle = np.sin(math.tau * (500 * t + 2100 * t * t)) * 0.5 + rng.normal(0, 0.16, t.size)
-    save_wav("assets/s_fwlaunch.wav", whistle * np.minimum(1, t * 25) * np.minimum(1, (t[-1] - t) * 14))
-    for k, (seed, low) in enumerate(((1, 70), (2, 95), (3, 55))):
-        rng = np.random.default_rng(seed)
-        t = np.arange(int(r * 0.9)) / r
-        noise = rng.normal(0, 1, t.size)
-        thump = np.sin(math.tau * low * t * (1 - 0.25 * t)) * np.exp(-t * 9) * 2.2
-        blast = noise * np.exp(-t * 14) * 1.2
-        crackle = noise * (rng.random(t.size) > 0.985) * np.exp(-t * 3.2) * 5.0
-        save_wav("assets/s_fwboom%d.wav" % (k + 1), thump + blast + crackle)
-
 sheet(crow, 12, 40, 32, "assets/crow.png")
 sheet(lambda i: man("dwarf", i), 9, 26, 30, "assets/a_dwarf.png")
 sheet(lambda i: man("elf", i), 9, 26, 30, "assets/a_elf.png")
-sounds()
