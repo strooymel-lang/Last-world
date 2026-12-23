@@ -3646,6 +3646,8 @@ func _draw() -> void:
 		var br := int(b.y) + int(b.sy) - 1
 		if br >= y0 and br <= y1 and int(b.x) <= x1 + 2 and int(b.x) + int(b.sx) >= x0 - 2:
 			buckets[br - y0].append([float(int(b.y) + int(b.sy)) * T - 1.0, 2, b])
+	_clock("d_sort",started)
+	var t_rows:=Time.get_ticks_usec()
 	_draw_stumps(x0, x1, y0, y1)
 	for ry in range(y0, y1 + 1):
 		var bk: Array = buckets[ry - y0]
@@ -3673,6 +3675,8 @@ func _draw() -> void:
 						if selected.get("kind","")=="horse": draw_arc(horse_pos,17,0,TAU,22,Color("ffcb70"),1.4)
 						if horse_rest>0: sleeping_horse(horse_pos,horse_side)
 						else: art.horse(self,horse_pos,horse_side,horse_phase if horse_moving else 0.0,false,0.0,0.0 if horse_moving else horse_wait)
+	_clock("d_rows",t_rows)
+	var t_prov:=Time.get_ticks_usec()
 	_draw_falls()
 	province.draw_events()
 	# A quiet, purely symbolic memorial; no extra PointLight2D slots.
@@ -3690,8 +3694,11 @@ func _draw() -> void:
 		for k in range(4, 0, -1):
 			draw_circle(mp + Vector2(0, -age * 1.5), float(k) * 4.0, Color(0.95, 0.87, 0.65, alpha * 0.055))
 		draw_circle(mp + Vector2(0, -age * 1.5), 2.0, Color(1.0, 0.95, 0.8, alpha * 0.7))
+	_clock("d_events",t_prov)
+	var t_over:=Time.get_ticks_usec()
 	_draw_fireworks()
 	_draw_overlay()
+	_clock("d_overlay",t_over)
 	_clock("draw",started)
 
 
@@ -3792,6 +3799,11 @@ func _obj_art(o: Dictionary) -> Dictionary:
 
 
 func _draw_obj(o: Dictionary) -> void:
+	var t_obj:=Time.get_ticks_usec()
+	_draw_obj_now(o)
+	_clock("d_obj",t_obj)
+
+func _draw_obj_now(o: Dictionary) -> void:
 	var t: String = o.t
 	var bc := Vector2(int(o.x) * T + T * 0.5, int(o.y) * T + 30)
 	if t in province.ORES:
