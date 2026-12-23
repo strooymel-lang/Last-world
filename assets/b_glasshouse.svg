@@ -8,11 +8,11 @@
 <path stroke="#d2f4dc" opacity=".65" stroke-width="3" d="M22 16L12 35M45 16L39 34M74 16L83 35"/>
 <path fill="url(#plant)" d="M6 44H90V70H6z"/>
 <path fill="#89765b" d="M4 68H92V76H4z"/>
-<path stroke="#63432a" stroke-width="3" d="M3 38H93M11 26H85M16 14H80M5 52H91M21 68V38L29 14M75 68V38L67 14M5 68V38M91 38V68"/>
+<path fill="none" stroke="#63432a" stroke-width="3" d="M3 38H93M11 26H85M16 14H80M5 52H91M21 68V38L29 14M75 68V38L67 14M5 68V38M91 38V68"/>
 <path stroke="#dbab64" d="M4 36H92M5 67H91M16 12H80"/>
 <path fill="#a26939" d="M34 74V32L48 9 62 32V74z"/>
 <path fill="url(#glass)" d="M37 70V38H59V70zM40 31L48 18 56 31z"/>
 <path d="M48 38V71M37 54H59M30 35L48 6 66 35" fill="none" stroke-width="3"/>
-<path stroke="#edbc69" d="M30 33L48 4 66 33M32 74H64"/>
+<path fill="none" stroke="#edbc69" d="M30 33L48 4 66 33M32 74H64"/>
 <path fill="#70513c" d="M9 69H30L28 77H11zM66 69H87L85 77H68z"/>
 </g></svg>

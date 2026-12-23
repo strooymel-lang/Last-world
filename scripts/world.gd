@@ -231,6 +231,7 @@ var mist:Node2D
 var mist_key:=[]
 var terrain:Node2D
 var terrain_key:=[]
+var visible_water:=false
 var terrain_view:=Rect2i()
 var terrain_revision:=0
 
@@ -1830,6 +1831,7 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) ->
 	buildings[b.id] = b
 	if t == "barracks":
 		barracks_ids.append(int(b.id))
+	terrain_key.clear()
 	for fc in footprint_cells(b):
 		_clear_footprint(fc)
 		bgrid[fc.y * W + fc.x] = b.id
@@ -1892,6 +1894,7 @@ func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 	b.sx = rs.x
 	b.sy = rs.y
 	b.rot = rot
+	terrain_key.clear()
 	for fc in footprint_cells(b):
 		_clear_footprint(fc)
 		bgrid[fc.y * W + fc.x] = int(b.id)
@@ -1930,6 +1933,7 @@ func refund_fraction(b: Dictionary) -> float:
 
 
 func demolish(b: Dictionary,destroyed:=false) -> void:
+	terrain_key.clear()
 	if b.type=="gate": alarm_gates.erase(b)
 	var frac := 0.0 if destroyed else refund_fraction(b)
 	for k in G.BUILD[b.type].cost:
@@ -3406,7 +3410,8 @@ func _refresh_ground()->void:
 	if mist_key!=fog_key:
 		mist_key=fog_key
 		mist.queue_redraw()
-	var key:=[terrain_view,terrain_revision,int(anim_t*(1+int(G.settings.motion)))%4,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),heat_revision,province.junctions.size(),province.route_key,province.data.get("progress",0)]
+	var wave_frame:=int(anim_t*(1+int(G.settings.motion)))%4 if visible_water else 0
+	var key:=[terrain_view,terrain_revision,wave_frame,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),heat_revision,province.junctions.size(),province.route_key,province.data.get("progress",0)]
 	if terrain_key!=key:
 		terrain_key=key
 		terrain.queue_redraw()
@@ -3419,6 +3424,7 @@ func _paint_ground()->void:
 	var y1:=terrain_view.end.y-1
 	var detail := int(G.settings.detail)
 	var hd := G.ultra != null and camera.zoom.x >= 1.4 and hd_tiles.size() == tile_tex.size()
+	visible_water=false
 	var wf := int(anim_t * (1.0 + int(G.settings.motion)))
 	var flowers := 13 if detail == 1 else 23
 	var snow_tex: Texture2D = G.tex("t_snow") if snow_cover > 0.001 else null
@@ -3433,6 +3439,7 @@ func _paint_ground()->void:
 			var t := int(tiles[i])
 			var v := int(tvar[i])
 			if t <= 1:
+				visible_water=true
 				v = (v + wf) % 4
 			if hd and hd_tiles[t] != null:
 				terrain.draw_texture_rect_region(hd_tiles[t], Rect2(x*T,y*T,T,T),Rect2(v*64,0,64,64))
