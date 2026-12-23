@@ -4,6 +4,9 @@ static func run(root)->void:
 	var w:=World.new()
 	root.add_child(w)
 	w.new_world(341,false)
+	var cam:=Camera2D.new()
+	w.add_child(cam)
+	w.camera=cam
 	var a:=Ambient.new()
 	a.world=w
 	root.add_child(a)
