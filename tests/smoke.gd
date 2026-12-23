@@ -1296,6 +1296,12 @@ func _ready() -> void:
 				if wa.in_map(bc2):
 					saved.append([bc2, wa.solid[bc2.y * World.W + bc2.x]])
 					wa._set_blocked(bc2, true)
+		# камни вокруг первого дерева не должны закрывать и второе: берём дальнее и всё ещё достижимое
+		for pair in trees:
+			var other: Vector2i = pair[1]
+			if (other - ca).length_squared() > 16 and wa.path_any(qv.pos, wa.target_cells(other)) != null:
+				cb = other
+				break
 		var r2: bool = run_queue(wa, qv, {"type": "gather", "cell": ca}, {"type": "gather", "cell": cb})
 		check("очередь: первая цель недостижима (обнесена камнями), берётся вторая", r2, "goal=%s q=%d" % [str(qv.goal), qv.order_q.size()])
 		for sv in saved:
