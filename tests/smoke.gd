@@ -66,7 +66,7 @@ func update_checks() -> void:
 	w._advance_arrows(2.0)
 	check("стрела эльфа бьёт по броне", v.armor < 100.0, str(v.armor))
 	while w.villagers.size() < 9:
-		w.add_villager(w.cell_of(v.pos))
+		w.add_villager(w.cell_of(v.pos), "none")
 	w.raid_on = false
 	w._start_raid()
 	check("в волне есть гномы и эльфы", w.animals.any(func(a): return a.raider and a.kind == "dwarf") and w.animals.any(func(a): return a.kind == "elf"))
