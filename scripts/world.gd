@@ -24,7 +24,7 @@ const OBJ_SPR := {
 	"mush": ["o_mush", 24, 16, 2], "ruin": ["o_ruin", 64, 56, 2], "ruinwall": ["o_ruinwall", 32, 32, 3],
 	"cave": ["o_cave", 48, 40, 1],
 }
-const TARGET := {"wood": 80, "stone": 50, "iron": 25, "coal": 20, "berries": 40, "mushrooms": 25}
+const TARGET := {"wood": 80, "stone": 50, "iron": 25, "coal": 20, "berries": 40, "mushrooms": 25, "apples": 30}
 const MAX_ACTIVE_LIGHTS := 9
 const MAX_VISIBLE_LIGHTS := 13
 const LIGHT_SCALE := {"campfire": 3.4, "tower": 2.6, "house": 1.7, "workshop": 2.0, "barracks": 2.0}
@@ -901,6 +901,7 @@ func new_world(sd: int, endless := false) -> void:
 		_start_settlement()
 	_pasture()
 	province.setup(self,{})
+	_plant_apples()
 	_restock_flock()
 
 
@@ -1014,6 +1015,37 @@ func _put(cx: int, cy: int, t: String, v: int = -1) -> void:
 	if bool(G.OBJ[t].solid):
 		solid[i] = 1
 
+
+# Яблони: несколько деревьев у поселения. Свой генератор случайных чисел: остальной мир не меняется.
+func _plant_apples() -> void:
+	var gen := RandomNumberGenerator.new()
+	gen.seed = seed_val ^ 0xA991E
+	var reach := 15.0 if stronghold == null else float(stronghold.R - 3)
+	var doors := {}
+	for b in buildings.values():
+		doors[entrance(b)] = true
+	for v in villagers:
+		doors[v.cell()] = true
+	var planted := 0
+	for attempt in 900:
+		if planted >= 9: break
+		var spot := Vector2.from_angle(gen.randf() * TAU) * gen.randf_range(6.0, reach)
+		var c := spawn_cell + Vector2i(roundi(spot.x), roundi(spot.y))
+		if not _cell_free(c.x, c.y) or doors.has(c): continue
+		var i := c.y * W + c.x
+		if int(tiles[i]) != G.T_GRASS and int(tiles[i]) != G.T_DARK: continue
+		if stronghold != null and stronghold.streets.has(c): continue
+		_put(c.x, c.y, "apple", gen.randi() % 6)
+		objs[i].amt = 4 if season() == 2 else 0
+		_trees_changed(i)
+		planted += 1
+
+# Плоды есть только осенью. Вызывается в момент смены сезона, не каждый кадр.
+func _season_apples() -> void:
+	var amt := 4 if season() == 2 else 0
+	for o in objs:
+		if o != null and o.t == "apple":
+			o.amt = amt
 
 func _cell_free(cx: int, cy: int) -> bool:
 	if cx < 2 or cy < 2 or cx >= W - 2 or cy >= H - 2:
@@ -1497,6 +1529,9 @@ func find_resource(res: String, pos: Vector2, vid: int, maxd: int = 45) -> Varia
 func find_forage(pos: Vector2, vid: int) -> Variant:
 	var a = find_resource("berries", pos, vid, 30)
 	var b = find_resource("mushrooms", pos, vid, 30)
+	var fruit = find_resource("apples", pos, vid, 30)
+	if fruit != null and (a == null or pos.distance_squared_to(center_of(Vector2i(fruit.x,fruit.y))) < pos.distance_squared_to(center_of(Vector2i(a.x,a.y)))):
+		a = fruit
 	if a == null:
 		return b
 	if b == null:
@@ -2002,6 +2037,14 @@ func demolish(b: Dictionary,destroyed:=false) -> void:
 const SettlementArt = preload("res://scripts/settlement_art.gd")
 var facades := SettlementArt.new()
 var hd_tiles: Array = []
+# Трава своя для каждого набора: 8 вариантов клетки; строки - луг, чаща, луг зимой, чаща зимой.
+const GRASS:=[preload("res://assets/grass_0.png"),preload("res://assets/grass_1.png"),preload("res://assets/grass_2.png")]
+const GRASS_FAR:=[preload("res://assets/grass_far_0.png"),preload("res://assets/grass_far_1.png"),preload("res://assets/grass_far_2.png")]
+
+func grass_src(x: int, y: int, v: int, dark: bool, cell: int) -> Rect2:
+	var pick := (((x * 92837111) ^ (y * 689287499) ^ (v * 283923481)) >> 7) & 7
+	var row := (1 if dark else 0) + (2 if season() == 3 else 0)
+	return Rect2(pick * cell, row * cell, cell, cell)
 var amber: ShaderMaterial
 
 func _refresh_graphics() -> void:
@@ -2022,8 +2065,8 @@ func _refresh_graphics() -> void:
 		material = null
 	# Новые травы - только на «Ультра». Ниже - тайлы из первых версий: они проще и мельче.
 	var rich := G.ultra != null
-	tile_tex[G.T_GRASS] = art.meadow(false) if rich else G.tex("t_grass")
-	tile_tex[G.T_DARK] = art.meadow(true) if rich else G.tex("t_dark")
+	tile_tex[G.T_GRASS] = GRASS[G.texture_slot()]
+	tile_tex[G.T_DARK] = GRASS[G.texture_slot()]
 	if not G.classic_rich():
 		facades.cache.clear()
 	if rich and hd_tiles.is_empty():
@@ -2031,7 +2074,8 @@ func _refresh_graphics() -> void:
 		var noise := RandomNumberGenerator.new()
 		noise.seed = 817
 		for i in tile_tex.size():
-			var img: Image = tile_tex[i].get_image()
+			# траве запекать нечего: у неё свой лист
+			var img: Image = null if i == G.T_GRASS or i == G.T_DARK else tile_tex[i].get_image()
 			if img == null or img.is_empty():
 				hd_tiles.append(null)
 				continue
@@ -2825,6 +2869,8 @@ func _sim(dt: float) -> void:
 	var in_flight := shots.size()
 	var old_season:=season()
 	time_s += dt
+	if old_season != season():
+		_season_apples()
 	if old_season!=3 and season()==3:
 		weather="snow"
 		weather_t=110.0
@@ -3019,7 +3065,7 @@ func _kill_villager(v) -> void:
 	if v.mounted:
 		release_mount(v)
 	villagers.erase(v)
-	memorials.append({"p": v.pos, "t": 10.0, "texture":province.skin(v)})
+	memorials.append({"p": v.pos, "t": 10.0, "v": v})
 	sfx_at(v.pos, "memorial")
 	dead_count += 1
 	msg("%s погиб от %s." % [v.vname, v.death_cause])
@@ -3478,6 +3524,8 @@ func _apply_light_budget(cc2: Vector2, vr: float, delta: float) -> void:
 			elif b0.type == "tower":
 				bonus = 150.0
 		if on0 and l0.position.distance_squared_to(cc2) < (vr + 360.0) * (vr + 360.0):
+			# уже горящий источник держит своё место: иначе два костра на границе лимита мигают по очереди
+			if l0.energy > 0.05: bonus += 64.0
 			cand.append([l0.position.distance_to(cc2) - bonus, id0])
 	cand.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
 	var slot := {}
@@ -3587,7 +3635,7 @@ func _chunk(at:Vector2i)->Dictionary:
 func _chunk_key(at:Vector2i,chunk:Dictionary)->Array:
 	# вдали волны неразличимы, поэтому вода там не анимируется
 	var wave:int=chunk_wave if chunk.water and camera.zoom.x>=0.85 else 0
-	return [wave,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),int(leaf_litter*16),season()==0,int(G.settings.quality),chunk_heat.get(at,0),province.junctions.size(),province.route_key,province.data.get("progress",0),stronghold!=null,G.ultra!=null]
+	return [wave,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),int(leaf_litter*16),season()==0,season()==3,int(G.settings.quality),chunk_heat.get(at,0),province.junctions.size(),province.route_key,province.data.get("progress",0),stronghold!=null,G.ultra!=null]
 
 func _update_chunks()->void:
 	if tile_tex.is_empty() or terrain_view.size.x<=0 or terrain_view.size.y<=0: return
@@ -3631,7 +3679,7 @@ func _tree_stamp(at:Vector2i)->Array:
 			var o=objs[y*W+x]
 			if o!=null and revealed[y*W+x]:
 				mark=(mark*31+hash(o.t)+int(o.v)*8+(1 if int(o.amt)>0 else 0)+x*64+y)&0x3fffffff
-	return [mark,int(_snow_alpha()*20),G.ultra!=null]
+	return [mark,int(_snow_alpha()*20),G.ultra!=null,G.texture_slot(),season()]
 
 func _update_trees(first:Vector2i,last:Vector2i)->void:
 	var on:=_trees_cached()
@@ -3674,21 +3722,9 @@ func _paint_trees(at:Vector2i)->void:
 func _paint_obj_still(canvas:Node2D,o:Dictionary)->void:
 	var t:String=o.t
 	var bc:=Vector2(int(o.x)*T+T*0.5,int(o.y)*T+30)
-	if t in province.ORES:
-		canvas.draw_texture_rect_region(province.atlas,Rect2(bc-Vector2(18,31),Vector2(36,31)),province.sprite_src(province.ORES.find(t)))
-		return
-	var look:=_obj_art(o)
-	var size:=Vector2(int(look.fw),int(look.fh))
-	var src:=Rect2(Vector2(int(look.fr)*int(look.fw),0),size)
-	var dest:=Rect2(bc.round()+Vector2(-size.x*0.5,-size.y),size)
 	var mod:=Color.WHITE
 	if (t=="ruin" or t=="cave") and int(o.amt)<=0: mod=Color(0.75,0.75,0.8)
-	var white:=_snow_alpha() if look.snow!=null else 0.0
-	if white>=0.99 and G.ultra!=null and t in ["tree","bush"]:
-		canvas.draw_texture_rect_region(look.snow,dest,src,mod)
-	else:
-		canvas.draw_texture_rect_region(look.tex,dest,src,mod)
-		if white>0.0: canvas.draw_texture_rect_region(look.snow,dest,src,Color(mod.r,mod.g,mod.b,white))
+	_put_obj_art(canvas,t,_obj_art(o),bc,mod)
 
 # Клетки перед теми, кто стоит: объекты там рисуются поверх них ещё раз, чтобы дерево по-прежнему заслоняло.
 func _near_cells(buckets:Array,x0:int,x1:int,y0:int,y1:int)->Dictionary:
@@ -3738,11 +3774,15 @@ func _paint_ground(at:Vector2i)->void:
 			if t <= 1:
 				water=true
 				v = (v + wf) % 4
-			if hd and hd_tiles[t] != null:
+			if t == G.T_GRASS or t == G.T_DARK:
+				var far := camera.zoom.x < 0.85
+				var cell := 16 if far else 64
+				canvas.draw_texture_rect_region((GRASS_FAR if far else GRASS)[G.texture_slot()], Rect2(x*T,y*T,T,T), grass_src(x,y,v,t==G.T_DARK,cell))
+			elif hd and hd_tiles[t] != null:
 				canvas.draw_texture_rect_region(hd_tiles[t], Rect2(x*T,y*T,T,T),Rect2(v*64,0,64,64))
 			else:
 				canvas.draw_texture_rect_region(tile_tex[t], Rect2(x*T,y*T,T,T),Rect2(v*32,0,32,32))
-			if G.ultra != null and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
+			if G.ultra != null and season() != 3 and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < flowers + 9:
 					var variant := (14 if hh%100 < flowers-8 else 10) + hh%4
@@ -3909,10 +3949,8 @@ func _draw() -> void:
 		var mp: Vector2 = m.p
 		var alpha := clampf(float(m.t) / 3.0, 0.0, 1.0)
 		var age := 10.0 - float(m.t)
-		if m.has("texture"):
-			draw_set_transform(mp, PI * 0.5, Vector2.ONE)
-			draw_texture_rect_region(m.texture, Rect2(-8,-12,16,24), Rect2(0,0,16,24), Color(0.86,0.9,1,alpha))
-			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		if m.has("v"):
+			_draw_fading_villager(m.v, mp, age)
 		for j in 5:
 			var haze := Vector2(sin(age + j * 3.1) * 9, -age * 0.7 + j - 2)
 			draw_circle(mp + haze, 4 + age * 0.45, Color(0.8,0.9,1,0.14 * alpha * smoothstep(5.0,8.0,age)))
@@ -3974,6 +4012,21 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 				draw_texture_rect_region(_tree_snow(int(st.v)), dest, src, Color(1, 1, 1, _snow_alpha()))
 
 
+# Прощание: тот же человек в той же одежде и в том же наборе графики плавно тает, поднимаясь.
+# Картинка берётся в момент рисования, поэтому смена качества видна сразу.
+func _draw_fading_villager(v: Villager, at: Vector2, age: float) -> void:
+	var fade := clampf(1.0 - (age - 1.0) / 5.0, 0.0, 1.0)
+	if fade <= 0.0: return
+	var rise := Vector2(0, -age * 1.8)
+	var tone := Color(1,1,1).lerp(Color(0.8,0.88,1.0), clampf(age/3.0,0.0,1.0))
+	tone.a = fade
+	if G.ultra != null:
+		G.ultra.person(self,v.prof,at+Vector2(0,2)+rise,3,0,false,false,province.skin(v,true),tone)
+	else:
+		var tint: Color = G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE
+		tone *= Color(tint.r,tint.g,tint.b,1.0)
+		draw_texture_rect_region(province.skin(v),Rect2((at+rise).round()+Vector2(-8,-21),Vector2(16,24)),Rect2(0,0,16,24),tone)
+
 func _draw_falls() -> void:
 	for fl in falls:
 		var tt := float(fl.t)
@@ -3998,6 +4051,11 @@ func _draw_falls() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+# Кусты и залежи: лист 11 кадров 80×72, по строке на набор графики.
+const NATURE6=preload("res://assets/nature6.png")
+const APPLE_TREE=preload("res://assets/apple_tree.png")
+const NATURE_COL:={"bush":0,"rock":4,"iron":5,"coal":6,"gold":7,"copper":8,"emerald":9,"crystal":10}
+
 # Что рисовать для объекта на карте: текстура, снежный слой (или null), размер кадра и номер кадра.
 func _obj_art(o: Dictionary) -> Dictionary:
 	var t: String = o.t
@@ -4005,47 +4063,59 @@ func _obj_art(o: Dictionary) -> Dictionary:
 	if t == "tree":
 		var info := _tree_tex(int(o.v))
 		a = {"tex": info[0], "snow": _tree_snow(int(o.v)), "fw": info[1], "fh": info[2], "fr": info[3]}
-	elif (t == "bush" or t == "mush") and G.ultra != null:
-		var idx := (6 if t == "bush" else 8) + (1 if int(o.amt) <= 0 else 0)
+	elif t == "apple":
+		# 0 листва, 1 плоды, 2 обобранная осенью, 3 голая зима; 4 и 5 - снег на листве и на ветках
+		var state := 3 if season() == 3 else (1 if int(o.amt) > 0 else (2 if season() == 2 else 0))
+		var low := G.texture_slot() == 0
+		a = {"tex": APPLE_TREE, "snow": APPLE_TREE, "fw": 128, "fh": 160, "fr": state, "row": G.texture_slot(), "snow_fr": 5 if state == 3 else 4, "size": Vector2(52,65) if low else Vector2(64,80), "drop": 4.0 if low else 5.0}
+	elif NATURE_COL.has(t):
+		var col:int=NATURE_COL[t]+(1 if t=="bush" and int(o.amt)<=0 else 0)
+		a = {"tex": NATURE6, "snow": NATURE6 if t=="bush" else null, "fw": 80, "fh": 72, "fr": col, "row": G.texture_slot(), "snow_fr": col+2, "size": Vector2(40,36), "drop": 3.0}
+	elif t == "mush" and G.ultra != null:
+		var idx := 8 + (1 if int(o.amt) <= 0 else 0)
 		var tex: Texture2D = art.plant(idx, false)
-		a = {"tex": tex, "snow": art.plant(idx, true) if t == "bush" else null, "fw": tex.get_width(), "fh": tex.get_height(), "fr": 0}
+		a = {"tex": tex, "snow": null, "fw": tex.get_width(), "fh": tex.get_height(), "fr": 0}
 	else:
 		var sp: Array = OBJ_SPR[t]
 		a = {"tex": G.tex(sp[0]), "snow": null, "fw": int(sp[1]), "fh": int(sp[2]), "fr": int(o.v) % int(sp[3])}
-		if t == "bush" or t == "mush":
+		if t == "mush":
 			# как в первых версиях: первый кадр - с урожаем, второй - обобранный
 			a.fr = 0 if int(o.amt) > 0 else 1
-		if t == "bush" or t == "dead":
+		if t == "dead":
 			a.snow = G.tex("o_%s_snow" % t)
 	return a
 
 
+# Рисует объект так, чтобы низ кадра встал в точку bc (на карте или в кэше куска).
+func _put_obj_art(canvas: CanvasItem, t: String, look: Dictionary, bc: Vector2, mod: Color) -> void:
+	var frame:=Vector2(int(look.fw),int(look.fh))
+	var size:Vector2=look.get("size",frame)
+	var row:=int(look.get("row",0))*int(look.fh)
+	var src:=Rect2(Vector2(int(look.fr)*int(look.fw),row),frame)
+	var dest:=Rect2(bc.round()+Vector2(-size.x*0.5,-size.y+float(look.get("drop",0.0))),size)
+	var white:=_snow_alpha() if look.snow!=null else 0.0
+	# у новых деревьев снежный вариант - целая картинка: под полным снегом вторую не рисуем
+	if white>=0.99 and G.ultra!=null and t=="tree":
+		canvas.draw_texture_rect_region(look.snow,dest,src,mod)
+		return
+	canvas.draw_texture_rect_region(look.tex,dest,src,mod)
+	if white>0.0:
+		var over:=Rect2(Vector2(int(look.get("snow_fr",look.fr))*int(look.fw),row),frame)
+		canvas.draw_texture_rect_region(look.snow,dest,over,Color(mod.r,mod.g,mod.b,white))
+
 func _draw_obj(o: Dictionary) -> void:
 	var t: String = o.t
 	var bc := Vector2(int(o.x) * T + T * 0.5, int(o.y) * T + 30)
-	if t in province.ORES:
-		province.sprite(province.ORES.find(t),bc,Vector2(36,31))
-		if selected.get("kind","")=="obj" and selected.ref==o: draw_arc(bc+Vector2(0,-12),16,0,TAU,20,Color.GOLD,2)
-		return
 	var base:=bc
-	var sway:bool=t in ["tree","bush"] and G.settings.motion>0 and (camera==null or camera.zoom.x>=1.0)
+	var sway:bool=t in ["tree","bush","apple"] and G.settings.motion>0 and (camera==null or camera.zoom.x>=1.0)
 	if sway:
 		var wind:=sin(anim_t*1.56+bc.x*0.012)+0.42*sin(anim_t*2.7+bc.y*0.025)
 		draw_set_transform(bc,wind*(0.059 if weather=="storm" else 0.026),Vector2.ONE)
 		bc=Vector2.ZERO
-	var look := _obj_art(o)
-	var src := Rect2(int(look.fr) * int(look.fw), 0, int(look.fw), int(look.fh))
 	var mod := Color.WHITE
 	if (t == "ruin" or t == "cave") and int(o.amt) <= 0:
 		mod = Color(0.75, 0.75, 0.8)
-	var white := _snow_alpha() if look.snow != null else 0.0
-	# у новых растений снежный вариант - целая картинка: под полным снегом вторую не рисуем
-	if white >= 0.99 and G.ultra != null and t in ["tree", "bush"]:
-		_spr(look.snow, src, bc, false, mod)
-	else:
-		_spr(look.tex, src, bc, false, mod)
-		if white > 0.0:
-			_spr(look.snow, src, bc, false, Color(mod.r, mod.g, mod.b, white))
+	_put_obj_art(self,t,_obj_art(o),bc,mod)
 	if sway:
 		draw_set_transform(Vector2.ZERO)
 		bc=base
@@ -4082,7 +4152,7 @@ func _draw_ultra_person(v: Villager, sc: Vector2i) -> void:
 func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 	var base := center_of(v.gdata.cell)+Vector2(0,14)
 	var side := -1.0 if base.x<v.pos.x else 1.0
-	var gather: bool = obj.t in ["bush","mush"]
+	var gather: bool = obj.t in ["bush","mush","apple"]
 	var wood: bool = obj.t in ["tree","dead"]
 	var phase := fposmod(v.frame/6.0,1.0)
 	var hit := smoothstep(0.18,0.46,phase)*(1-smoothstep(0.59,0.99,phase))
@@ -4095,7 +4165,7 @@ func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 		draw_texture_rect_region(body,Rect2(-8,-21,-16 if side>0 else 16,24),Rect2(0,48,16,24))
 	draw_set_transform(Vector2.ZERO)
 	var shoulder := v.pos+Vector2(side*(2+tilt*12),-13)
-	var contact := base+Vector2(-side*2,-11 if wood else -6)
+	var contact := base+Vector2(-side*2,-11 if wood else (-22 if obj.t=="apple" else -6))
 	if not wood and not gather:
 		contact = center_of(v.gdata.cell)+(v.pos-center_of(v.gdata.cell)).limit_length(10)
 	var hand := shoulder+Vector2(3*side,3)
@@ -4379,14 +4449,22 @@ func _draw_animal(a: Animal) -> void:
 		draw_arc(a.pos + Vector2(0, -8), 16.0, 0.0, TAU, 18, Color(1, 0.4, 0.3), 2.0)
 
 
-func _farm_tex(x: float, y: float, sx: int, sy: int, rot: int, mod: Color) -> void:
+const FARM_WINTER=preload("res://assets/farm_winter.png")
+# Зимой вместо грядок мёрзлая земля с инеем; строка листа - по набору графики.
+func _farm_art() -> Array:
 	var tex: Texture2D = G.tex("b_farm")
+	if season() != 3: return [tex, Rect2(Vector2.ZERO, tex.get_size())]
+	return [FARM_WINTER, Rect2(Vector2(0, G.texture_slot()*tex.get_height()), tex.get_size())]
+
+func _farm_tex(x: float, y: float, sx: int, sy: int, rot: int, mod: Color) -> void:
+	var look := _farm_art()
+	var src: Rect2 = look[1]
 	if rot != 0:
 		draw_set_transform(Vector2(x + sx * T * 0.5, y + sy * T * 0.5), rot * PI / 2.0, Vector2.ONE)
-		draw_texture_rect(tex, Rect2(-tex.get_size() * 0.5, tex.get_size()), false, mod)
+		draw_texture_rect_region(look[0], Rect2(-src.size * 0.5, src.size), src, mod)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
-		draw_texture_rect(tex, Rect2(x, y, sx * T, sy * T), false, mod)
+		draw_texture_rect_region(look[0], Rect2(x, y, sx * T, sy * T), src, mod)
 
 
 func _seconds_text(point: Vector2, remaining: float) -> void:
@@ -4401,7 +4479,7 @@ func _draw_farm(b: Dictionary) -> void:
 	var frot: int = int(b.get("rot", 0))
 	var p := 1.0 if b.done else float(b.prog)
 	_farm_tex(x, y, int(b.sx), int(b.sy), frot, Color(1, 1, 1, 0.4 + 0.6 * p))
-	if b.done and int(b.stage) > 0:
+	if b.done and int(b.stage) > 0 and season() != 3:
 		var cr: Texture2D = G.tex("c_crop")
 		# зелёные всходы -> крупная зелень -> спелая жёлтая
 		var frame := 2 if int(b.stage) >= 2 else (1 if float(b.grow) >= 30.0 else 0)
@@ -4499,25 +4577,52 @@ static func campfire_parts(progress: float) -> Vector2i:
 	return Vector2i(clampi(ceili(progress / 0.4 * 8.0), 0, 8), clampi(floori((progress - 0.4) / 0.6 * 7.0), 0, 6))
 
 
-const HEARTH=preload("res://assets/ultra_village.png")
+const FIRE_BASE=preload("res://assets/fire_base.png")
+const FIRE_FLAME=preload("res://assets/fire_flame.png")
+const FIRE_FRAMES:=16
+
+# Радиус тепла: один и тот же для жителей, таяния снега и свечения на земле.
+func heat_radius(b: Dictionary) -> float:
+	return float(72+12*(int(b.get("lvl",1))-1))*lerpf(0.63,1.0,minf(1,float(b.get("fuel",100))/20))
+
+# [кадр, следующий кадр, доля перехода]. Пламя движется всегда, даже с выключенной анимацией мира.
+func flame_frame(id: int) -> Array:
+	var rate:=14.0 if G.texture_slot()>0 and G.settings.motion>0 else 9.0
+	var t:=anim_t*rate+id*5.37
+	var i:=int(t)%FIRE_FRAMES
+	return [i,(i+1)%FIRE_FRAMES,fposmod(t,1.0)]
+
+# Отдельный слой огня поверх неподвижных камней и дров.
+func _draw_flame(at: Vector2, size: float, id: int, alpha := 1.0) -> void:
+	var tier:=G.texture_slot()
+	var f:=flame_frame(id)
+	var dest:=Rect2(at+Vector2(-13,-33)*size,Vector2(26,39)*size)
+	draw_texture_rect_region(FIRE_FLAME,dest,Rect2(int(f[0])*48,tier*72,48,72),Color(1,1,1,alpha))
+	if tier>0:
+		draw_texture_rect_region(FIRE_FLAME,dest,Rect2(int(f[1])*48,tier*72,48,72),Color(1,1,1,alpha*float(f[2])))
+
 func _draw_campfire(b: Dictionary) -> void:
 	var at := Vector2((b.x + b.sx * 0.5) * T, (b.y + b.sy) * T - 9).round()
 	var level := clampi(int(b.get("lvl", 1)), 1, 3)
 	var size := 1.0 + (level - 1) * 0.18
 	var parts := Vector2i(8, 6) if b.done else campfire_parts(float(b.prog))
-	_shadow(at + Vector2(0, 2), 14.0 * size)
 	var burning:bool=b.done and campfire_lit(b)
+	var close:=camera==null or camera.zoom.x>0.9
 	if burning:
-		var flicker:=sin(anim_t*8.4+b.id)*0.035 if G.settings.motion>0 else 0.0
-		var dim:=Vector2(36,46*(1+flicker))*size
-		draw_texture_rect_region(HEARTH,Rect2(at+Vector2(-dim.x/2,7-dim.y),dim),Rect2(442,309,76,98))
-		var span:=size*42*(1+flicker)
-		draw_texture_rect(G.tex("glow"),Rect2(at-Vector2(span,span+9),Vector2.ONE*span*2),false,Color(1,0.55,0.14,0.34))
-		if G.settings.motion>0 and camera.zoom.x>0.9:
-			for k in 3:
-				var phase:=fmod(anim_t*0.78+k*0.33+b.id,1.0)
-				draw_circle(at+Vector2(sin(phase*7+k)*6,-16-phase*26)*size,1.0,Color(1,0.78,0.33,1-phase))
+		var warm:=heat_radius(b)
+		var heart:=Vector2((b.x+0.5)*T,(b.y+0.5)*T)
+		# свечение постоянной яркости: мигает только само пламя
+		draw_texture_rect(G.tex("glow"),Rect2(heart-Vector2.ONE*warm,Vector2.ONE*warm*2),false,Color(1,0.55,0.14,0.22))
+		var tier:=G.texture_slot()
+		draw_texture_rect_region(FIRE_BASE,Rect2(at-Vector2(20,18.5)*size,Vector2(40,28)*size),Rect2(tier*80,0,80,56))
+		if level==3: draw_arc(at,17.0*size,0.15,PI-0.15,12,Color("c2a15a"),1.6)
+		_draw_flame(at,size,int(b.id))
+		if tier>0 and G.settings.motion>0 and close:
+			for k in 2+tier:
+				var phase:=fmod(anim_t*(0.55+0.08*k)+k*0.29+b.id*0.17,1.0)
+				draw_circle(at+Vector2(sin(phase*7+k*2.1)*(3+phase*6),-18-phase*30)*size,1.1*(1-phase*0.5),Color(1,0.76,0.3,1-phase))
 	else:
+		_shadow(at + Vector2(0, 2), 14.0 * size)
 		for i in parts.x:
 			var spot := at + Vector2(cos(i * TAU / 8.0) * 12.0, sin(i * TAU / 8.0) * 5.5) * size
 			draw_circle(spot, 3.2 * size, Color("4b4650"))
@@ -4881,7 +4986,7 @@ func to_dict() -> Dictionary:
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
-		"horse": [horse_pos.x, horse_pos.y],"horse_rest":horse_rest,"horse_walk":horse_walk, "raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover, "leaf_litter": leaf_litter,"melt":thaw.duplicate(), "wild_attack_cd": wild_attack_cd}
+		"horse": [horse_pos.x, horse_pos.y],"horse_rest":horse_rest,"horse_walk":horse_walk, "raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover, "apples": true, "leaf_litter": leaf_litter,"melt":thaw.duplicate(), "wild_attack_cd": wild_attack_cd}
 
 
 func load_dict(d: Dictionary) -> bool:
@@ -4979,6 +5084,8 @@ func load_dict(d: Dictionary) -> bool:
 	horse_walk=float(d.get("horse_walk",0))
 	_pasture()
 	province.setup(self,d.get("province",{}))
+	# миры из прежних версий получают яблони один раз, на свободных клетках
+	if not bool(d.get("apples",false)): _plant_apples()
 	if season() == 3:
 		_update_snow(0)
 		_winter_visitor()

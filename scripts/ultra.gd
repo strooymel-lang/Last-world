@@ -23,14 +23,14 @@ func sprite(canvas: CanvasItem, index: int, feet: Vector2, size: Vector2, flip :
 	canvas.draw_texture_rect_region(village,dest,src,tint)
 
 
-func person(canvas: CanvasItem, job: String, feet: Vector2, action: int, phase: int, left: bool, wet := false, sheet:Texture2D=null) -> void:
+func person(canvas: CanvasItem, job: String, feet: Vector2, action: int, phase: int, left: bool, wet := false, sheet:Texture2D=null, tint:=Color.WHITE) -> void:
 	var row := int(ROLES.get(job,5))*5+action
 	var dest := Rect2(feet.round()+Vector2(-14,-28),Vector2(-35 if left else 35,28))
 	if left:
 		dest.position.x -= 7
 	var src := Rect2(phase*80,row*64,80,64)
-	canvas.draw_texture_rect_region(sheet if sheet!=null else people,dest,src,Color("bfe2ff") if wet else Color.WHITE)
-	if job=="spearman" and not wet:
+	canvas.draw_texture_rect_region(sheet if sheet!=null else people,dest,src,Color("bfe2ff") if wet else tint)
+	if job=="spearman" and not wet and tint.a>0.99:
 		var side := -1 if left else 1
 		var base := feet+Vector2(4*side,-10)
 		var tip := base+Vector2(15*side,-4) if action==2 else base+Vector2(3*side,-18)

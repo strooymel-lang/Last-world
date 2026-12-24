@@ -23,13 +23,13 @@ const TILE_COL := [Color(0.07, 0.16, 0.24), Color(0.14, 0.35, 0.42), Color(0.55,
 const RES_NAME := {
 	"copper":"Медь","gold":"Золото","emerald":"Изумруд","sword":"Меч",
 	"wood": "Дерево", "stone": "Камень", "iron": "Железо", "coal": "Уголь", "plank": "Доски",
-	"berries": "Ягоды", "mushrooms": "Грибы", "meat": "Мясо", "fish": "Рыба", "grain": "Зерно", "bread": "Хлеб",
+	"berries": "Ягоды", "mushrooms": "Грибы", "meat": "Мясо", "fish": "Рыба", "grain": "Зерно", "bread": "Хлеб", "apples": "Яблоки",
 	"axe": "Топор", "pickaxe": "Кирка", "spear": "Копьё", "crystal": "Кристалл", "medicine": "Лекарство",
 }
-const RES_ORDER := ["wood", "plank", "stone", "iron", "coal", "crystal", "berries", "mushrooms", "meat", "fish", "grain", "bread",
+const RES_ORDER := ["wood", "plank", "stone", "iron", "coal", "crystal", "berries", "mushrooms", "apples", "meat", "fish", "grain", "bread",
 	"axe", "pickaxe", "spear", "medicine","sword","copper","gold","emerald"]
-const FOOD_VAL := {"bread": 38.0, "meat": 30.0, "fish": 24.0, "grain": 14.0, "berries": 12.0, "mushrooms": 10.0}
-const FOOD_ORDER := ["bread", "meat", "fish", "grain", "berries", "mushrooms"]
+const FOOD_VAL := {"bread": 38.0, "meat": 30.0, "fish": 24.0, "grain": 14.0, "berries": 12.0, "mushrooms": 10.0, "apples": 13.0}
+const FOOD_ORDER := ["bread", "meat", "fish", "grain", "apples", "berries", "mushrooms"]
 
 const PROF_ORDER := ["builder", "hunter", "farmer", "miner", "fisher", "explorer", "gatherer", "guard", "swordsman", "spearman", "archer", "none"]
 const WANT_TOOLS_ALL := {"miner": ["axe", "pickaxe"], "guard": ["spear"]}
@@ -96,6 +96,7 @@ const OBJ := {
 	"crystal": {"name": "Кристалл", "res": "crystal", "time": 9.0, "yield": 1, "solid": true, "amt": 3},
 	"bush": {"name": "Ягодный куст", "res": "berries", "time": 2.5, "yield": 1, "solid": false, "amt": 1},
 	"mush": {"name": "Грибы", "res": "mushrooms", "time": 2.0, "yield": 1, "solid": false, "amt": 3},
+	"apple": {"name": "Яблоня", "res": "apples", "time": 3.0, "yield": 2, "solid": false, "amt": 0},
 	"ruin": {"name": "Развалины дома", "res": "", "time": 6.0, "yield": 0, "solid": true, "amt": 1},
 	"ruinwall": {"name": "Руины стены", "res": "", "time": 0.0, "yield": 0, "solid": true, "amt": 0},
 	"cave": {"name": "Пещера", "res": "", "time": 8.0, "yield": 0, "solid": true, "amt": 1},

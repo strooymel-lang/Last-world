@@ -850,7 +850,7 @@ func check_horse_and_trees() -> void:
 	check("деревья: на Низкой простые (сосна и дуб)", int(low[1]) == 40 and int(low_oak[1]) == 48 and int(low_oak[3]) == 1)
 	check("деревья: выше Низкой подробные", int(high[1]) == 64 and int(high[2]) == 80)
 	check("кусты: на Низкой из первой версии, обобранный - второй кадр", low_bush.tex == g.tex("o_bush") and int(low_bush.fr) == 0 and int(low_picked.fr) == 1 and high_bush.tex != g.tex("o_bush"))
-	check("трава: на Низкой простые тайлы, выше новые", low_grass == g.tex("t_grass") and high_grass != g.tex("t_grass"))
+	check("трава: у Низкой и Ультра разные листы", low_grass == World.GRASS[0] and high_grass == World.GRASS[2])
 	check("снег: есть слой у дерева и куста на обоих уровнях", low_tree.snow == g.tex("o_oak_snow") and low_bush.snow == g.tex("o_bush_snow") and high_tree.snow != high_tree.tex and high_bush.snow != null)
 	var low_seat: Rect2 = low_rider[2]
 	var high_seat: Rect2 = high_rider[2]
@@ -1621,6 +1621,35 @@ func _ready() -> void:
 	check("140 кадров профессий",occupied==140)
 	var glow: Image = g.tex("glow").get_image()
 	check("свет затухает в прозрачность",glow.get_pixel(0,0).a==0 and glow.get_pixel(47,47).a>0.95 and glow.get_pixel(0,48).a==0)
+	# кнопка ворон принадлежит ферме, на которую смотрят
+	var farm = null
+	for y in range(-14, 15):
+		for x in range(-14, 15):
+			var cell: Vector2i = gs.world.spawn_cell + Vector2i(x, y)
+			if farm == null and gs.world.can_place("farm", cell):
+				farm = gs.world.place_building("farm", cell, true)
+	check("место под проверочную ферму найдено", farm != null)
+	if farm != null:
+		var center: Vector2 = gs.world.province.middle(farm)
+		var old_flock: Array = gs.world.province.data.crows
+		var old_cam: Vector2 = gs.cam.position
+		gs.world.province.data.crows = [{"field": farm.id, "x": center.x - 16, "y": center.y, "time": 0.0, "phase": "peck"}]
+		gs.cam.position = center
+		gs.cam.force_update_scroll()
+		gs._place_scatter()
+		check("кнопка ворон видна у фермы с воронами", gs.scatter_btn.visible)
+		gs.cam.position = center + Vector2(900, 700)
+		gs.cam.force_update_scroll()
+		gs._place_scatter()
+		check("кнопка ворон скрыта, когда камера ушла", not gs.scatter_btn.visible)
+		gs.cam.position = center
+		gs.cam.force_update_scroll()
+		gs.world.province.data.crows = []
+		gs._place_scatter()
+		check("кнопка ворон скрыта без ворон", not gs.scatter_btn.visible)
+		gs.world.province.data.crows = old_flock
+		gs.cam.position = old_cam
+		gs.world.demolish(farm)
 	g.settings.light = 2
 	g.apply_settings()
 	check("качество текстур не зависит от освещения",g.ultra!=null and gs.world.material==null)

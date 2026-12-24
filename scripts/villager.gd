@@ -670,7 +670,7 @@ func think() -> void:
 		return
 	if carry_total() > 0 and _deliver():
 		return
-	if w.stronghold!=null and not G.is_fighter(prof) and _job_gather(w.rank_needs(["wood","stone","berries","mushrooms"])): return
+	if w.stronghold!=null and not G.is_fighter(prof) and _job_gather(w.rank_needs(["wood","stone","berries","mushrooms","apples"])): return
 	act = "Ждёт работы"
 	timer = randf_range(1.5, 2.5)
 
@@ -833,7 +833,7 @@ func _do_job() -> bool:
 		"miner":
 			return _job_miner()
 		"gatherer":
-			return _job_gather(w.rank_needs(["berries", "mushrooms"]))
+			return _job_gather(w.rank_needs(["berries", "mushrooms", "apples"]))
 		"hunter":
 			if not w.short_of_food(): return false
 			var a = w.find_prey(pos)
@@ -1205,7 +1205,7 @@ func _work(dt: float) -> void:
 		"gather", "mine":
 			if snd_t <= 0.0:
 				snd_t = 1.0
-				if work_kind=="mine" or w.obj_at(gdata.cell).t not in ["bush","mush"]:
+				if work_kind=="mine" or w.obj_at(gdata.cell).t not in ["bush","mush","apple"]:
 					w.sfx_at(pos, "chop" if (work_kind == "gather" and _gather_is_wood()) else "mine")
 	timer -= dt
 	if timer <= 0.0:

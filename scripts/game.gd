@@ -387,7 +387,7 @@ func _banner(text: String, kind: String) -> void:
 		col = Color(0.7, 1.0, 0.55)
 		bg = Color(0.03, 0.16, 0.05, 0.9)
 		edge = Color(0.55, 0.95, 0.45)
-	elif kind=="watch":
+	elif kind in ["watch","night"]:
 		col=Color("ffd990")
 		bg=Color("271829ee")
 		edge=Color("dfab56")
@@ -402,7 +402,7 @@ func _banner(text: String, kind: String) -> void:
 	sb.set_corner_radius_all(12)
 	sb.set_content_margin_all(10)
 	banner_panel.add_theme_stylebox_override("panel", sb)
-	var compact:=kind=="watch"
+	var compact:=kind in ["watch","night"]
 	var half:=245 if compact else (270 if kind in ["danger","win"] else 385)
 	banner_lbl.custom_minimum_size.x=half*2-32
 	banner_panel.offset_left=-half
@@ -421,7 +421,7 @@ func _banner(text: String, kind: String) -> void:
 		for i in 3:
 			banner_tw.tween_property(banner_panel, "modulate:a", 0.5, 0.25)
 			banner_tw.tween_property(banner_panel, "modulate:a", 1.0, 0.25)
-	banner_tw.tween_interval(2.6 if compact else 4.0)
+	banner_tw.tween_interval(4.5 if kind=="night" else (2.6 if compact else 4.0))
 	banner_tw.tween_property(banner_panel, "modulate:a", 0.0, 0.8)
 	banner_tw.tween_callback(func(): banner_panel.visible = false)
 
@@ -1390,10 +1390,24 @@ func _show_card() -> void:
 				if int(o.amt) > 0:
 					card_box.add_child(_btn("Отправить исследовать", _order.bind("loot")))
 			else:
+				if o.t == "apple":
+					card_box.add_child(_btn("Срубить яблоню · +4 дерева", _fell_apple.bind(o)))
 				body.text = "Запас: %d %s" % [int(o.amt), str(G.RES_NAME.get(oi.res, ""))]
+				if o.t == "apple" and int(o.amt) <= 0:
+					body.text = "Плодов нет. Яблоки созревают осенью."
 				if int(o.amt) > 0:
 					card_box.add_child(_btn("Добыть", _order.bind("gather")))
 
+
+# Яблоню можно убрать, чтобы освободить место под постройку.
+func _fell_apple(o: Dictionary) -> void:
+	var cell := Vector2i(o.x, o.y)
+	if not is_same(world.obj_at(cell), o): return
+	world.remove_obj(cell)
+	world.add_stock("wood", 4)
+	world.selected = {}
+	card.visible = false
+	_update_hud()
 
 func _clear_remains(item: Dictionary) -> void:
 	if world.clear_remains(item):
@@ -1426,7 +1440,7 @@ func _order(kind: String) -> void:
 		var o: Dictionary = s.ref
 		pos = world.center_of(Vector2i(o.x, o.y))
 		od = {"type": kind, "cell": Vector2i(o.x, o.y)}
-		prefer = "explorer" if kind == "loot" else ("miner" if o.t != "bush" and o.t != "mush" else "gatherer")
+		prefer = "explorer" if kind == "loot" else ("miner" if o.t not in ["bush","mush","apple"] else "gatherer")
 	var best: Villager = null
 	var bs := 1e9
 	for v in world.villagers:
@@ -1453,6 +1467,17 @@ func _order(kind: String) -> void:
 
 
 # =================================================================== кадр
+const NIGHT_WARNING := "Ночью могут напасть бандиты. Постройте вышку или казарму для защиты поселения"
+# Раз за игровой день, днём и только когда не заслоняет другое объявление.
+func _night_warning() -> void:
+	if banner_panel == null or banner_panel.visible or world.frozen or world.speed <= 0 or world.raid_on: return
+	var hour := world.hour()
+	if hour < 8.0 or hour >= 20.0: return
+	var day := world.day_num()
+	if int(world.province.data.get("warned_day", 0)) == day: return
+	world.province.data.warned_day = day
+	_banner(NIGHT_WARNING, "night")
+
 func _style_scatter() -> void:
 	var looks := {"normal": Color("8a2f23"), "hover": Color("a83b2b"), "pressed": Color("c9772f")}
 	for state_name in looks:
@@ -1473,8 +1498,23 @@ func _style_scatter() -> void:
 	scatter_btn.text = "Разогнать ворон"
 
 
+# Ферма с воронами, на которую сейчас смотрит камера или которую игрок выбрал. Иначе кнопки нет.
+func _crow_field() -> Variant:
+	if not world.province.crows_here(): return null
+	var field = world.buildings.get(int(world.province.data.crows[0].field))
+	if field == null: return null
+	var area := Rect2(field.x*32, field.y*32, field.sx*32, field.sy*32)
+	var center := cam.get_screen_center_position()
+	var view := get_viewport().get_visible_rect().size / cam.zoom
+	if not Rect2(center - view*0.5, view).intersects(area): return null
+	var picked: bool = world.selected.get("kind","") == "building" and is_same(world.selected.get("ref"), field)
+	return field if picked or area.grow(96).has_point(center) else null
+
 func _place_scatter() -> void:
-	if scatter_btn == null or not scatter_btn.visible:
+	if scatter_btn == null:
+		return
+	scatter_btn.visible = _crow_field() != null
+	if not scatter_btn.visible:
 		return
 	var screen: Vector2 = get_viewport().get_canvas_transform() * world.province.flock_point()
 	var size := scatter_btn.get_combined_minimum_size()
@@ -1497,6 +1537,7 @@ func _process(delta: float) -> void:
 	if ui_t <= 0.0:
 		ui_t = 0.25
 		_update_hud()
+		_night_warning()
 		_refresh_inventory()
 		_refresh_detail()
 		if card.visible and world.selected.get("kind")=="horse":
@@ -1568,7 +1609,6 @@ func _process(delta: float) -> void:
 
 func _update_hud() -> void:
 	G.game_music(G.playlist(world))
-	if scatter_btn!=null: scatter_btn.visible=world.province.crows_here()
 	if golden!=null:
 		var charge:=int(world.stronghold.data.get("charge",0))
 		golden.text="     Залп!" if not world.stronghold.rain.is_empty() else "     Залп %d%%"%charge

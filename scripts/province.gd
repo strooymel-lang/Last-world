@@ -380,7 +380,8 @@ func tick(dt:float)->void:
 	interval=6
 	routes()
 	if w.raid_on: return
-	if data.danger<=0: raid()
+	# новые ночные налёты начинаются только в темноте
+	if data.danger<=0 and w.is_night(): raid()
 	tools()
 	distribute()
 
@@ -753,6 +754,18 @@ func repair_one(queue:Array,amount:float)->bool:
 			return true
 	return false
 
+# Разбойник в том же художественном стиле, что и жители выбранного набора: тёмный плащ, повязка, мешок.
+const BANDIT_HD=preload("res://assets/bandit_hd.png")
+const BANDIT_LOW=preload("res://assets/bandit_low.png")
+func draw_bandit(a)->void:
+	var step:int=int(a.frame)%4 if a.moving else 0
+	if G.ultra!=null:
+		G.ultra.person(w,"archer",a.pos+Vector2(0,2),0,step,a.face<0,false,BANDIT_HD)
+		return
+	var row:=3 if a.attack_pose>0 else (2 if a.moving else 0)
+	var size:=Vector2(-16 if a.face>0 and row>=2 else 16,24)
+	w.draw_texture_rect_region(BANDIT_LOW,Rect2(a.pos.round()+Vector2(-8,-21),size),Rect2(step*16,row*24,16,24))
+
 func draw_creature(a)->void:
 	var p:Vector2=a.pos
 	var idx:=8+EXTRA.find(a.kind)
@@ -760,8 +773,7 @@ func draw_creature(a)->void:
 	var phase:=sin(float(a.frame))
 	if a.kind=="bandit":
 		w._shadow(p,9)
-		if a.moving and phase>0: idx=13
-		sprite(idx,p+Vector2(0,-absf(phase)),Vector2(29,32),a.face>0,Color("d1abbb"))
+		draw_bandit(a)
 		if a.robbery.has("fuse"):
 			var u:=1-float(a.robbery.fuse)/0.85
 			var end:=Vector2(a.robbery.get("tx",a.robbery.x),a.robbery.get("ty",a.robbery.y))
