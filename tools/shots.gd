@@ -1,0 +1,100 @@
+extends Node
+# Снимки экрана настоящей игры для визуальной проверки (запуск на сервере сборки под xvfb).
+
+var gs: Node
+var w: World
+var base: Vector2i
+
+func _ready() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build/shots"))
+	_run()
+
+func _wait(n: int) -> void:
+	for i in n: await get_tree().process_frame
+
+func _shot(name: String) -> void:
+	await _wait(12)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://build/shots/%s.png" % name))
+	print("SHOT ", name)
+
+func _stage() -> void:
+	# ровная поляна с образцами всего нового
+	base = w.spawn_cell + Vector2i(-8, -4)
+	for b in w.buildings.values():
+		var r := Rect2i(b.x, b.y, b.sx, b.sy)
+		if r.intersects(Rect2i(base - Vector2i(1, 1), Vector2i(19, 11))): w.demolish(b)
+	for y in range(-1, 11):
+		for x in range(-1, 18):
+			var c := base + Vector2i(x, y)
+			var i := c.y * World.W + c.x
+			w.remove_obj(c)
+			w.tiles[i] = G.T_DARK if x > 13 else G.T_GRASS
+			w.revealed[i] = 1
+	w.stumps.clear()
+	w.animals.clear()
+	for k in w.stock: w.stock[k] = 500
+	w.stock.wood = 500
+	w.stock.stone = 500
+	w.stock.iron = 200
+	w.place_building("campfire", base + Vector2i(1, 1), true)
+	w.place_building("house", base + Vector2i(3, 0), true)
+	var farm = w.place_building("farm", base + Vector2i(7, 1), true)
+	farm.stage = 1
+	farm.grow = 30.0
+	farm = w.place_building("farm", base + Vector2i(11, 1), true)
+	farm.stage = 2
+	var row := ["bush", "bush", "rock", "iron", "coal", "gold", "copper", "emerald", "crystal"]
+	for i in row.size():
+		w._put(base.x + 1 + i * 2 - (1 if i > 0 else 0), base.y + 4, row[i], i % 6)
+	w.obj_at(base + Vector2i(2, 4)).amt = 0
+	for i in 3: w._put(base.x + 2 + i * 3, base.y + 8, "apple", i)
+	w._put(base.x + 11, base.y + 8, "tree", 0)
+	while w.villagers.size() > 4: w.villagers.pop_back()
+	for i in w.villagers.size():
+		var v = w.villagers[i]
+		v.pos = w.center_of(base + Vector2i(11 + i, 6))
+		v.render_prev = v.pos
+		v.state = "idle"
+		v.act = ""
+		v.bubble_t = 0.0
+	var bandit = w.spawn_animal("bandit", w.center_of(base + Vector2i(14, 8)))
+	bandit.render_prev = bandit.pos
+	for i in w.villagers.size() + 1: pass
+
+func _run() -> void:
+	await _wait(2)
+	var scene: PackedScene = load("res://scenes/game.tscn")
+	gs = scene.instantiate()
+	add_child(gs)
+	await _wait(5)
+	w = gs.world
+	w.frozen = true
+	_stage()
+	gs.layer.visible = false
+	for quality in [[0, "low"], [1, "medium"], [3, "ultra"]]:
+		G.choose_profile(quality[0])
+		for season in [[3.5, "summer"], [6.5, "autumn"], [9.5, "winter"], [9.95, "night"]]:
+			w.time_s = G.DAY_LEN * float(season[0])
+			w.weather = "clear"
+			w.snow_cover = 0.85 if w.season() == 3 else 0.0
+			w._season_apples()
+			w.memorials.clear()
+			var ghost = w.villagers[3]
+			w.memorials.append({"p": w.center_of(base + Vector2i(15, 6)), "t": 8.0, "v": ghost})
+			gs.cam.zoom = Vector2(2.3, 2.3)
+			gs.cam.position = w.center_of(base + Vector2i(8, 4))
+			w._clear_chunks()
+			await _shot("%s_%s" % [quality[1], season[1]])
+		w.time_s = G.DAY_LEN * 3.5
+		w.snow_cover = 0.0
+		gs.cam.zoom = Vector2(0.6, 0.6)
+		w._clear_chunks()
+		await _wait(30)
+		await _shot("%s_far" % quality[1])
+	gs.layer.visible = true
+	gs._banner(gs.NIGHT_WARNING, "night")
+	gs.cam.zoom = Vector2(2.3, 2.3)
+	await _wait(30)
+	await _shot("hud_warning")
+	get_tree().quit()
