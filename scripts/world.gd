@@ -4310,8 +4310,8 @@ func _draw_villager_art(v: Villager) -> void:
 			draw_circle(sp, 1.3, Color(0.88, 0.72, 0.36, 1.0 - ph * 0.7))
 	if selected.get("kind", "") == "villager" and selected.ref == v:
 		draw_arc(v.pos + Vector2(0, -6), 12.0, 0.0, TAU, 18, Color(1, 0.9, 0.3), 2.0)
-		draw_string_outline(font, v.pos + Vector2(-24, -54 if v.mounted else -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
-		draw_string(font, v.pos + Vector2(-24, -54 if v.mounted else -32), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1))
+		draw_string_outline(font, v.pos + Vector2(-24, -54 if v.mounted else -40), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
+		draw_string(font, v.pos + Vector2(-24, -54 if v.mounted else -40), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1))
 	_draw_emote(v)
 	if v.say_t > 0.0 and v.say != "":
 		var lines := _wrap_speech(v.say, 206.0, 12)

@@ -176,8 +176,13 @@ func _zoo(tag: String) -> void:
 		for x in range(-30, 31):
 			var c := w.spawn_cell + Vector2i(x, y)
 			if w.in_map(c): w.revealed[c.y * World.W + c.x] = 1 if x < 4 else 0
+	w.terrain_revision += 1
+	w.terrain_key.clear()
 	gs.cam.zoom = Vector2(0.55, 0.55)
 	gs.cam.position = w.center_of(w.spawn_cell)
 	w._clear_chunks()
-	await _wait(60)
+	gs.layer.visible = true
+	gs.root.modulate.a = 1.0
+	await _wait(90)
 	await _shot("%s_fog" % tag)
+	gs.layer.visible = false
