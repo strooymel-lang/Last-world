@@ -134,6 +134,7 @@ static func run(root)->void:
 		fence.done=true
 		fence.lvl=2
 		test.stock={"wood":240,"stone":135}
+		test.auto_build=true
 		test.raid_on=true
 		test.province.strike(house,2000)
 		test.province.strike(fence,2000)

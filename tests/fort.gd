@@ -18,6 +18,7 @@ static func run(root) -> void:
 	var pop:=w.villagers.size()
 	f.data.birth=0
 	f.data.plan=0
+	w.auto_build=true
 	f.economy(0.1)
 	root.check("Пополнение за еду и запуск стройки",w.villagers.size()==pop+1 and f.total("workshop")==1)
 	w._auto_assign_jobs()
