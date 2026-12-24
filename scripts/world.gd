@@ -3764,7 +3764,10 @@ func _paint_ground(at:Vector2i)->void:
 	var wf := chunk_wave if camera.zoom.x >= 0.85 else 0
 	var flowers := 13 if detail == 1 else 23
 	var snow_tex: Texture2D = G.tex("t_snow") if snow_cover > 0.001 else null
-	# --- земля
+	# --- земля: сначала все клетки, потом пучки, потом снег. Одинаковые картинки подряд
+	# склеиваются в один вызов отрисовки - зимой на отдалении это главный расход кадра.
+	var tufts:=[]
+	var snowed:=[]
 	for y in range(cells.position.y, cells.end.y):
 		for x in range(cells.position.x, cells.end.x):
 			var i := y * W + x
@@ -3789,10 +3792,13 @@ func _paint_ground(at:Vector2i)->void:
 					var variant := (14 if hh%100 < flowers-8 else 10) + hh%4
 					# 0-3 пучки травы, 4-7 цветы; лист нарисован вдвое крупнее, чтобы не было пикселей
 					var kind:int=(4 if variant>=14 else 0)+variant%4
-					canvas.draw_texture_rect_region(TUFTS,Rect2(x*T+(hh>>3)%14,y*T+8+(hh>>6)%16,18,14),Rect2(kind*36,(G.texture_slot()-1)*28,36,28))
+					tufts.append([Rect2(x*T+(hh>>3)%14,y*T+8+(hh>>6)%16,18,14),Rect2(kind*36,(G.texture_slot()-1)*28,36,28)])
 			if snow_tex != null and t > G.T_SHALLOW:
-				var hs := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
-				_snow_tile(canvas, x, y, hs % 4, snow_tex)
+				snowed.append(Vector2i(x,y))
+	for tuft in tufts:
+		canvas.draw_texture_rect_region(TUFTS,tuft[0],tuft[1])
+	for c in snowed:
+		_snow_tile(canvas, c.x, c.y, (((c.x * 73856093) ^ (c.y * 19349663)) & 0xFFFF) % 4, snow_tex)
 	chunks[at].water=water
 	_clock("ground",started)
 
