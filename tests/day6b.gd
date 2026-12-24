@@ -10,6 +10,7 @@ static func run(root) -> void:
 		storm(root, endless)
 		repair(root, endless)
 	clouds(root)
+	for endless in [false, true]: choice(root, endless)
 	G.settings = saved
 	G.apply_settings()
 
@@ -86,6 +87,8 @@ static func repair(root, endless: bool) -> void:
 	var two = w.add_villager(w.access_cells(b)[0], "builder")
 	w.stock.wood = 20
 	w.raid_on = false
+	root.check("Без приказа ремонт не начинается (%s)" % mode, not one._job_mend())
+	w.restore_all()
 	var took: bool = one._job_mend()
 	var again = w.find_damaged(two.pos, two)
 	root.check("Строитель берёт ремонт (%s)" % mode, took and one.goal == "mend")
@@ -136,3 +139,44 @@ static func clouds(root) -> void:
 	cloud.free()
 	camera.free()
 	w.free()
+
+static func choice(root, endless: bool) -> void:
+	var mode := "бесконечный" if endless else "стандартный"
+	var w := _make(root, endless)
+	var b := _building(w)
+	var cell := Vector2i(b.x, b.y)
+	var type: String = b.type
+	root.check("По умолчанию решает игрок (%s)" % mode, not w.auto_build)
+	for k in ["wood", "stone", "iron", "plank"]: w.stock[k] = 500
+	w.restore_queue().clear()
+	if endless: w.stronghold.data.gaps = [[type, cell.x, cell.y, 0, 1]]
+	else: w.province.data.rebuild = [[type, cell.x, cell.y, 0, 1]]
+	w.demolish(b, true)
+	w.animals.clear()
+	for i in 5:
+		w.province.repair_clock = 0.0
+		w.province.tick(0.1)
+	root.check("Сами не отстраивают (%s)" % mode, w.bgrid[cell.y * World.W + cell.x] == 0 and w.restore_queue().size() == 1)
+	w.restore_all()
+	w.province.repair_clock = 0.0
+	w.province.tick(0.1)
+	var site = w.get_building(w.bgrid[cell.y * World.W + cell.x])
+	root.check("«Отстроить всё» возвращает разрушенное (%s)" % mode, site != null and not site.done and w.restore_queue().is_empty() and not w.restore_order)
+	if site != null:
+		var farmer = w.add_villager(w.access_cells(site)[0], "farmer")
+		farmer.goal = "build"
+		farmer.gdata = {"bid": site.id}
+		farmer._begin_work("build", 9999.0, "Строит")
+		var before: float = site.prog
+		farmer._work(1.0)
+		root.check("Строит только строитель (%s)" % mode, site.prog == before and farmer.state != "work")
+	w.auto_build = true
+	var loaded := _make(root, endless)
+	loaded.load_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	root.check("Выбор сохраняется (%s)" % mode, loaded.auto_build)
+	var data: Dictionary = w.to_dict()
+	data.erase("auto_build")
+	loaded.load_dict(JSON.parse_string(JSON.stringify(data)))
+	root.check("Старое сохранение: решает игрок (%s)" % mode, not loaded.auto_build)
+	w.free()
+	loaded.free()

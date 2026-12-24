@@ -368,9 +368,10 @@ func tick(dt:float)->void:
 		repair_clock-=w.real_dt(dt)
 		if repair_clock<=0:
 			repair_clock=1.0
-			if threat(w.center_of(w.spawn_cell))==null:
+			if (w.auto_build or w.restore_order) and threat(w.center_of(w.spawn_cell))==null:
 				if w.stronghold!=null: w.stronghold.mend()
 				else: mend()
+				if w.restore_queue().is_empty(): w.restore_order=false
 	interval-=dt
 	if interval>0: return
 	interval=6

@@ -815,6 +815,20 @@ func _show_menu() -> void:
 	box.add_child(_btn("В главное меню", _exit_to_menu, 220, "BtnClose"))
 
 
+func _toggle_auto_build() -> void:
+	world.auto_build = not world.auto_build
+	_show_build()
+
+
+func _restore_all() -> void:
+	world.restore_all()
+	if not world.villagers.any(func(v): return v.alive and v.prof == "builder"):
+		_toast("Нет строителя. Назначьте его во вкладке «Жители».")
+	else:
+		_toast("Строители получили приказ отстроить всё")
+	_show_build()
+
+
 func _show_build() -> void:
 	var box := _open_panel("Строительство", "build")
 	var hint := Label.new()
@@ -822,6 +836,22 @@ func _show_build() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
 	hint.add_theme_font_size_override("font_size", 16)
 	box.add_child(hint)
+	var choice := HBoxContainer.new()
+	choice.add_theme_constant_override("separation", 8)
+	box.add_child(choice)
+	var auto := _btn("Жители сами: ВКЛ" if world.auto_build else "Жители сами: ВЫКЛ", _toggle_auto_build, 0, "BtnGo" if world.auto_build else "BtnMenu")
+	var waiting: int = world.restore_count()
+	var all := _btn("Отстроить всё (%d)" % waiting, _restore_all, 0, "BtnBuild")
+	all.disabled = waiting == 0
+	for button in [auto, all]:
+		button.custom_minimum_size.y = 54
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		choice.add_child(button)
+	var note := Label.new()
+	note.text = "Строители сами возводят, улучшают ратушу и восстанавливают разрушенное." if world.auto_build else "Вы решаете сами. «Отстроить всё» - строители вернут разрушенное и починят повреждённое."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD
+	note.add_theme_font_size_override("font_size", 15)
+	box.add_child(note)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL

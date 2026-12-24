@@ -184,17 +184,17 @@ func economy(seconds:float) -> void:
 			w.add_stock(want,4)
 			w.msg("Обменяли 10 ед. "+G.RES_NAME[surplus]+" на 4 ед. "+G.RES_NAME[want])
 	if data.plan>0: return
-	if not data.get("gaps",[]).is_empty() or w.buildings.values().any(func(b):return b.get("wounds",0)>0 or (not b.done and b.get("restoring",false))):
+	if w.auto_build and not data.get("gaps",[]).is_empty() or w.auto_build and w.buildings.values().any(func(b):return b.get("wounds",0)>0 or (not b.done and b.get("restoring",false))):
 		data.plan=2
 		return
-	if reinforce():
+	if w.auto_build and reinforce():
 		data.plan=4
 		return
 	data.plan=15
 	if w.craft_queue.size()<3:
 		if w.get_stock("grain")>=8: w.start_craft("bread")
 		if w.get_stock("wood")>30 and w.get_stock("plank")<45: w.start_craft("plank")
-	if w.buildings.values().any(func(b):return not b.done): return
+	if not w.auto_build or w.buildings.values().any(func(b):return not b.done): return
 	for k in ["well","campfire","storage","barracks","sawmill","workshop","farm","house","tower"]:
 		var needed:=1
 		if k=="house": needed=ceili((w.villagers.size()+2)/2.0)

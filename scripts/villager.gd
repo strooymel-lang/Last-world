@@ -662,7 +662,7 @@ func think() -> void:
 			return
 	if (carry_total() >= 6 or (prof=="hunter" and carry_total()>0)) and _deliver():
 		return
-	if not G.is_fighter(prof) and not w.raid_on and (prof=="builder" or not w.villagers.any(func(v):return v.alive and v.prof=="builder")) and (_job_build(true) or _job_mend()):
+	if prof=="builder" and not w.raid_on and (_job_build(true) or _job_mend()):
 		return
 	if not G.is_fighter(prof) and _job_fire():
 		return
@@ -1186,7 +1186,7 @@ func _work(dt: float) -> void:
 	match work_kind:
 		"build":
 			var b = w.get_building(int(gdata.bid))
-			if b == null or b.done or (prof != "builder" and (G.is_fighter(prof) or not b.get("restoring",false))) or not w.access_cells(b).has(cell()):
+			if b == null or b.done or prof != "builder" or not w.access_cells(b).has(cell()):
 				_idle(0.2)
 				return
 			b.prog = float(b.prog) + w.site_seconds(b, dt) / float(b.time)
@@ -1216,6 +1216,7 @@ func _work(dt: float) -> void:
 					return
 				mb.wounds = maxf(0.0, float(mb.wounds) - (80.0 if w.stronghold!=null else 40.0))
 				if mb.wounds <= 0.0:
+					mb.fix = false
 					add_skill("builder", 0.3)
 					w.msg("Отремонтировано · " + str(G.BUILD[mb.type].name))
 					_idle(0.2)

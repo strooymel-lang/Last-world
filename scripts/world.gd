@@ -30,6 +30,9 @@ const MAX_VISIBLE_LIGHTS := 13
 const LIGHT_SCALE := {"campfire": 3.4, "tower": 2.6, "house": 1.7, "workshop": 2.0, "barracks": 2.0}
 const Skins := preload("res://scripts/skins.gd")
 var bar_queue: Array = []
+# Жители ставят и восстанавливают постройки сами только с разрешения игрока.
+var auto_build := false
+var restore_order := false
 var bar_shown := {}
 const WEATHER_NAME := {"clear": "Ясно", "cloudy": "Облачно", "rain": "Дождь", "storm": "Гроза", "snow": "Снег"}
 const SEASON_NAME := ["Весна", "Лето", "Осень", "Зима"]
@@ -887,6 +890,8 @@ func _quantile(arr: PackedFloat32Array, q: float) -> float:
 
 
 func new_world(sd: int, endless := false) -> void:
+	auto_build = false
+	restore_order = false
 	stronghold=null
 	seed_val = sd
 	rng.seed = sd
@@ -2255,13 +2260,29 @@ func find_damaged(pos: Vector2, who) -> Variant:
 	var best = null
 	var bd := INF
 	for b in buildings.values():
-		if not b.done or float(b.get("wounds",0))<=0: continue
+		if not b.done or float(b.get("wounds",0))<=0 or not (auto_build or b.get("fix",false)): continue
 		if villagers.any(func(v):return v!=who and v.alive and v.goal=="mend" and int(v.gdata.get("bid",0))==b.id): continue
 		var d:=pos.distance_to(Vector2(b.x*T,b.y*T))+(0.0 if b.type in ["gate","wall"] else 100000.0)
 		if d<bd:
 			bd=d
 			best=b
 	return best
+
+
+func restore_queue() -> Array:
+	return stronghold.data.get("gaps",[]) if stronghold!=null else province.data.get("rebuild",[])
+
+
+# Сколько построек ждут восстановления или ремонта.
+func restore_count() -> int:
+	return restore_queue().size()+buildings.values().filter(func(b):return b.done and float(b.get("wounds",0))>0).size()
+
+
+# Разовый приказ игрока «Отстроить всё»: разрушенное вернуть, повреждённое починить.
+func restore_all() -> void:
+	restore_order=not restore_queue().is_empty()
+	for b in buildings.values():
+		if b.done and float(b.get("wounds",0))>0: b.fix=true
 
 
 func find_site(pos: Vector2,restoration_only:=false) -> Variant:
@@ -2953,7 +2974,7 @@ func _sim(dt: float) -> void:
 	# ратуша развивается автоматически, когда поселение доросло и накопило ресурсы.
 	# Это открывает следующие уровни для домов и остальных построек.
 	for hall in buildings.values():
-		if hall.type == "townhall" and hall.done and float(hall.upg) <= 0.0:
+		if auto_build and hall.type == "townhall" and hall.done and float(hall.upg) <= 0.0:
 			if int(hall.get("lvl", 1)) < 3:
 				start_hall_upgrade(hall)
 			break
@@ -5099,7 +5120,7 @@ func to_dict() -> Dictionary:
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
-		"horse": [horse_pos.x, horse_pos.y],"horse_rest":horse_rest,"horse_walk":horse_walk, "raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover, "apples": true, "leaf_litter": leaf_litter,"melt":thaw.duplicate(), "wild_attack_cd": wild_attack_cd}
+		"horse": [horse_pos.x, horse_pos.y],"horse_rest":horse_rest,"horse_walk":horse_walk, "raid_wave": raid_wave, "raid_t": raid_t, "raid_cd": raid_cd, "raid_real_time": true, "snow_cover": snow_cover, "apples": true, "auto_build": auto_build, "restore_order": restore_order, "leaf_litter": leaf_litter,"melt":thaw.duplicate(), "wild_attack_cd": wild_attack_cd}
 
 
 func load_dict(d: Dictionary) -> bool:
@@ -5120,6 +5141,8 @@ func load_dict(d: Dictionary) -> bool:
 	snow_cover = clampf(float(d.get("snow_cover", 0.0)), 0.0, 1.0)
 	wild_attack_cd = maxf(0.0, float(d.get("wild_attack_cd", 0.0)))
 	memorials.clear()
+	auto_build = bool(d.get("auto_build", false))
+	restore_order = bool(d.get("restore_order", false))
 	stock = {}
 	for k in d.stock:
 		stock[str(k)] = int(d.stock[k])
@@ -5141,7 +5164,7 @@ func load_dict(d: Dictionary) -> bool:
 			stock.wood=get_stock("wood")+24
 			stock.stone=get_stock("stone")+8
 			continue
-		var b := {"price_scale":int(bd.get("price_scale",1)),"service":float(bd.get("service",12.0 if bd.type=="clinic" else 45.0)),"restoring":bool(bd.get("restoring",false)),"wounds":float(bd.get("wounds",0)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
+		var b := {"price_scale":int(bd.get("price_scale",1)),"service":float(bd.get("service",12.0 if bd.type=="clinic" else 45.0)),"restoring":bool(bd.get("restoring",false)),"wounds":float(bd.get("wounds",0)),"fix":bool(bd.get("fix",false)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
 			"tender": 0, "users": 0, "cd": 0.0, "rot": int(bd.get("rot", 0)), "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false, "fuel": float(bd.get("fuel", 100.0))}
 		# Старые сохранения уже оплатили перестройку.
