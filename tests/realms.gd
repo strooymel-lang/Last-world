@@ -27,6 +27,8 @@ static func run(root) -> void:
 	root.check("Вблизи облака исчезают",cloud.cover==0 and cloud.mouse_filter==Control.MOUSE_FILTER_IGNORE)
 	cloud.free()
 	camera.free()
+	G._in_menu=false
+	G._fade_out=0.0
 	G._start_track(0)
 	G._process(20.0)
 	G._process(20.0)

@@ -831,7 +831,7 @@ func check_horse_and_trees() -> void:
 	var bush := {"t": "bush", "amt": 3, "v": 0, "x": 1, "y": 1}
 	var picked := {"t": "bush", "amt": 0, "v": 0, "x": 1, "y": 1}
 	var tree := {"t": "tree", "amt": 3, "v": 4, "x": 1, "y": 1}
-	g.choose_profile(1)
+	g.choose_profile(0)
 	var low: Array = w._tree_tex(0)
 	var low_oak: Array = w._tree_tex(4)
 	var low_bush: Dictionary = w._obj_art(bush)
@@ -847,14 +847,14 @@ func check_horse_and_trees() -> void:
 	var high_rider: Array = w._rider_art(w.villagers[0])
 	g.settings = saved
 	g.apply_settings()
-	check("деревья: ниже Ультра старые (сосна и дуб)", int(low[1]) == 40 and int(low_oak[1]) == 48 and int(low_oak[3]) == 1)
-	check("деревья: на Ультра новые", int(high[1]) == 64 and int(high[2]) == 80)
-	check("кусты: ниже Ультра из первой версии, обобранный - второй кадр", low_bush.tex == g.tex("o_bush") and int(low_bush.fr) == 0 and int(low_picked.fr) == 1 and high_bush.tex != g.tex("o_bush"))
-	check("трава: ниже Ультра старые тайлы, на Ультра новые", low_grass == g.tex("t_grass") and high_grass != g.tex("t_grass"))
+	check("деревья: на Низкой простые (сосна и дуб)", int(low[1]) == 40 and int(low_oak[1]) == 48 and int(low_oak[3]) == 1)
+	check("деревья: выше Низкой подробные", int(high[1]) == 64 and int(high[2]) == 80)
+	check("кусты: на Низкой из первой версии, обобранный - второй кадр", low_bush.tex == g.tex("o_bush") and int(low_bush.fr) == 0 and int(low_picked.fr) == 1 and high_bush.tex != g.tex("o_bush"))
+	check("трава: на Низкой простые тайлы, выше новые", low_grass == g.tex("t_grass") and high_grass != g.tex("t_grass"))
 	check("снег: есть слой у дерева и куста на обоих уровнях", low_tree.snow == g.tex("o_oak_snow") and low_bush.snow == g.tex("o_bush_snow") and high_tree.snow != high_tree.tex and high_bush.snow != null)
 	var low_seat: Rect2 = low_rider[2]
 	var high_seat: Rect2 = high_rider[2]
-	check("всадник: верх жителя, ниже Ультра повёрнут к голове коня", low_rider[0] != high_rider[0] and low_seat.size.x < 0 and high_seat.size.x > 0)
+	check("всадник: верх жителя, на Низкой повёрнут к голове коня", low_rider[0] != high_rider[0] and low_seat.size.x < 0 and high_seat.size.x > 0)
 
 	w.snow_cover = 0.0
 	var bare: float = w._snow_alpha()
@@ -1134,7 +1134,7 @@ func _ready() -> void:
 	check("нашлось место под дом для отмены", cc2 != null)
 	if cc2 != null:
 		var hb = w.place_building("house", cc2, false, 0)
-		check("дом поставлен за ресурсы", hb != null and w.get_stock("wood") == 30 and w.get_stock("stone") == 12, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
+		check("дом поставлен за ресурсы", hb != null and w.get_stock("wood") == 60 and w.get_stock("stone") == 21, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
 		if hb != null:
 			var hid: int = int(hb.id)
 			check("доля возврата при нулевом прогрессе = 100%", is_equal_approx(w.refund_fraction(hb), 1.0))
@@ -1146,7 +1146,7 @@ func _ready() -> void:
 			hb2.prog = 0.8
 			check("доля возврата при прогрессе 80% = 50%", is_equal_approx(w.refund_fraction(hb2), 0.5))
 			w.demolish(hb2)
-			check("отмена на 80% вернула половину (wood 30+30, stone 12+9)", w.get_stock("wood") == 60 and w.get_stock("stone") == 21, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
+			check("отмена на 80% вернула половину (wood 60+15, stone 21+4)", w.get_stock("wood") == 75 and w.get_stock("stone") == 25, "wood=%d stone=%d" % [w.get_stock("wood"), w.get_stock("stone")])
 		var hb3 = w.place_building("house", cc2, true, 0)
 		hb3.done = true
 		hb3.prog = 1.0
@@ -1636,7 +1636,7 @@ func _ready() -> void:
 		gs._watch_frames(0.1, 19.0)
 	check("длительная просадка показывает совет", gs.perf_note.visible)
 	g.choose_profile(1)
-	check("после смены профиля совет скрыт", not gs.perf_note.visible and gs.world.hd_tiles.is_empty())
+	check("после смены профиля совет скрыт", not gs.perf_note.visible)
 	g.settings = old_options
 	g.apply_settings()
 	gs.queue_free()

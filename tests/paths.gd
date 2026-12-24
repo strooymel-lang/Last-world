@@ -76,7 +76,7 @@ static func run(root)->void:
 			var img=tile.get_image()
 			root.check(mode+" • кромка и кеш "+str(profile),tile==p._trail_tile(17,0) and img.get_pixel(mid,mid).a>0.8 and img.get_pixel(mid,5).a==0)
 			images.append(img.get_data())
-		root.check(mode+" • три покрытия",images[0]!=images[1] and images[2].size()==4*images[0].size())
+		root.check(mode+" • три покрытия",images[0]!=images[2] and images[1].size()==4*images[0].size())
 		w.free()
 	G.settings=saved
 	G.apply_settings()
