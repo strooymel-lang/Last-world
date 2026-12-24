@@ -15,11 +15,7 @@ const DIRECTIONS:=[Vector2i.RIGHT,Vector2i(1,1),Vector2i.DOWN,Vector2i(-1,1),Vec
 var route_key:=""
 var interval:=0.0
 var skins:Dictionary={}
-var eagle:Texture2D=load("res://assets/eagle.png")
-var crow:Texture2D=load("res://assets/crow.png")
-var shark:Texture2D=load("res://assets/shark.png")
-var fish_tex:Texture2D=load("res://assets/sea_fish.png")
-var dolphin_tex:Texture2D=load("res://assets/sea_dolphin.png")
+const Skins:=preload("res://scripts/skins.gd")
 var lightning:=0.0
 var repair_clock:=0.0
 var impact:=Vector2.ZERO
@@ -603,7 +599,7 @@ func draw_flock()->void:
 		w._shadow(Vector2(bird.x,bird.y+7),8.0*(1.0-z*0.6))
 		var rect:=Rect2(p+Vector2(-20,-24),Vector2(40,32))
 		if dir<0: rect.size.x*=-1
-		w.draw_texture_rect_region(crow,rect,Rect2(frame*40,0,40,32),Color(1,1,1,clampf((1-z)*4,0,1)))
+		w.draw_texture_rect_region(Skins.atlas("fauna"),rect,Skins.src("crow",frame),Color(1,1,1,clampf((1-z)*4,0,1)))
 
 # середина стаи, над ней висит кнопка «Разогнать ворон»
 func flock_point()->Vector2:
@@ -722,9 +718,10 @@ func strike(b,damage:float)->void:
 		w.msg("Разрушено · "+G.BUILD[b.type].name)
 
 func mend()->void:
-	repair_one(data.rebuild,40)
+	repair_one(data.rebuild)
 
-func repair_one(queue:Array,amount:float)->bool:
+# Восстановление разрушенного. Повреждённые постройки чинят сами строители.
+func repair_one(queue:Array)->bool:
 	for perimeter in [true,false]:
 		for slot in queue:
 			if (slot[0] in ["gate","wall"])!=perimeter: continue
@@ -746,11 +743,6 @@ func repair_one(queue:Array,amount:float)->bool:
 			if slot.size()>4: site.lvl=int(slot[4])
 			if w.stronghold!=null and c==w.stronghold.gate(): w.stronghold.data.gate=site.id
 			queue.erase(slot)
-			return true
-		for b in w.buildings.values():
-			if (b.type in ["gate","wall"])!=perimeter or b.get("wounds",0)<=0: continue
-			if not w.take_stock("wood",1): return false
-			b.wounds=maxf(0,b.wounds-amount)
 			return true
 	return false
 
@@ -790,13 +782,15 @@ func draw_creature(a)->void:
 		w._shadow(p+Vector2(4,12),9.0-lift*0.5)
 		var rect:=Rect2(p+Vector2(-24,-36+lift),Vector2(48,40))
 		if a.face<0: rect.size.x*=-1
-		w.draw_texture_rect_region(eagle,rect,Rect2(frame*48,0,48,40))
+		w.draw_texture_rect_region(Skins.atlas("fauna"),rect,Skins.src("eagle",frame))
 	elif a.kind=="shark":
 		var t:float=w.anim_t+a.home.y*0.01
 		var frame:=int(t*9)%8
 		if a.attack_pose>0: frame=9 if a.attack_pose<0.09 else 8
 		var at:=p+Vector2(a.face*a.attack_pose*20,sin(t*2.6)*1.6)
-		for i in 3:
+		var s:=Skins.scale()
+		var cell:Rect2=Skins.src("shark",frame)
+		for i in (0 if w.far_view() else 3):
 			var u:=fmod(t*0.8+i/3.0,1.0)
 			w.draw_arc(at+Vector2(-a.face*(24+u*22),2),3+u*8,-1.2 if a.face<0 else PI-1.2,1.2 if a.face<0 else PI+1.2,8,Color(0.85,0.95,1,0.6*(1-u)),1.3)
 			w.draw_circle(at+Vector2(a.face*(30+sin(t*3+i)*3),-4-u*14),1.0+i*0.4,Color(0.85,0.95,1,0.55*(1-u)))
@@ -804,8 +798,8 @@ func draw_creature(a)->void:
 		# верх над водой, брюхо просвечивает сквозь воду
 		for part in [[0,23,1.0],[23,13,0.45]]:
 			var rect:=Rect2(at+Vector2(-32,-24+part[0]),Vector2(64*side,part[1]))
-			w.draw_texture_rect_region(shark,rect,Rect2(frame*64,part[0],64,part[1]),Color(1,1,1,part[2]))
-		w.draw_line(at+Vector2(-22,-1),at+Vector2(24,-1),Color(0.85,0.95,1,0.45),1.2)
+			w.draw_texture_rect_region(Skins.atlas("fauna"),rect,Rect2(cell.position.x,cell.position.y+part[0]*s,64*s,part[1]*s),Color(1,1,1,part[2]))
+		if not w.far_view(): w.draw_line(at+Vector2(-22,-1),at+Vector2(24,-1),Color(0.85,0.95,1,0.45),1.2)
 	else:
 		# пиксельные спрайты в одном стиле с акулой и жителями (tools/make_sea.py)
 		var dolphin:bool=a.kind=="dolphin"
@@ -818,10 +812,12 @@ func draw_creature(a)->void:
 		var belly:=size.y*0.68
 		for part in [[0.0,belly,1.0],[belly,size.y-belly,0.45+leap*0.55]]:
 			var rect:=Rect2(at+Vector2(-size.x*0.5,-size.y*0.65+part[0]),Vector2(size.x*side,part[1]))
-			w.draw_texture_rect_region(dolphin_tex if dolphin else fish_tex,rect,Rect2(frame*size.x,part[0],size.x,part[1]),Color(1,1,1,part[2]))
+			var s:=Skins.scale()
+			var cell:Rect2=Skins.src("dolphin" if dolphin else "fish",frame)
+			w.draw_texture_rect_region(Skins.atlas("fauna"),rect,Rect2(cell.position.x,cell.position.y+part[0]*s,size.x*s,part[1]*s),Color(1,1,1,part[2]))
 		if leap<0.2 and w.camera!=null and w.camera.zoom.x>=0.85:
 			w.draw_line(at+Vector2(-size.x*0.4,-size.y*0.65+belly),at+Vector2(size.x*0.4,-size.y*0.65+belly),Color(0.84,0.97,1,0.45),1)
-	w.health_strip(p+Vector2(0,-34),a.hp,a.maxhp,a.kind=="bandit" or (w.selected.get("kind","")=="animal" and w.selected.ref==a),a.hostile())
+	w.health_strip(p+Vector2(0,-34),a.hp,a.maxhp,a.kind=="bandit" or (w.selected.get("kind","")=="animal" and w.selected.ref==a),a.hostile(),a)
 	if w.selected.get("kind","")=="animal" and w.selected.ref==a:
 		w.draw_arc(p+Vector2.UP*9,16,0,TAU,16,Color.GOLD,1.5)
 
@@ -845,13 +841,43 @@ func blast(p:Vector2,attacker)->void:
 		strike(b,damage)
 		w.fx_text(middle(b),"−%d"%damage,Color.ORANGE)
 
+const BOLT_DAMAGE:=45.0
+const BOLT_BUILDING_CHANCE:=0.25
+
+# Одна молния - одно событие: урон постройке снимается здесь один раз и не зависит от FPS и графики.
 func ignite(c:Vector2i)->void:
-	if not w.in_map(c) or w.in_water_px(w.center_of(c)): return
+	if not w.in_map(c): return
+	var b=w.get_building(w.bgrid[c.y*w.W+c.x])
+	if b!=null and (not b.done or b.type=="campfire"): b=null
+	if b==null and w.in_water_px(w.center_of(c)): return
 	impact=w.center_of(c)
 	lightning=0.34
-	data.fires.append({"x":c.x,"y":c.y,"life":9.0,"pulse":0.5})
-	w.msg("Молния ударила в землю! Огонь у поселения.")
 	w.sfx_at(impact,"hit",0.48)
+	if b==null:
+		data.fires.append({"x":c.x,"y":c.y,"life":9.0,"pulse":0.5})
+		w.msg("Молния ударила в землю!")
+		return
+	# гроза сама по себе не сносит постройки: не ниже четверти прочности
+	var full:float=w.max_hp(b)
+	var damage:=minf(BOLT_DAMAGE,full-float(b.get("wounds",0))-full*0.25)
+	w.msg("Молния ударила: "+G.BUILD[b.type].name)
+	if damage>0:
+		strike(b,damage)
+		w.fx_text(middle(b),"−%d"%int(damage),Color.ORANGE)
+
+# Случайная точка только из открытой территории; иногда - стоящая на ней постройка.
+func strike_point()->Variant:
+	if w.rng.randf()<BOLT_BUILDING_CHANCE:
+		var sites:Array=[]
+		for b in w.buildings.values():
+			if b.done and b.type!="campfire" and w.revealed[int(b.y)*w.W+int(b.x)]: sites.append(Vector2i(b.x,b.y))
+		if not sites.is_empty(): return sites[w.rng.randi_range(0,sites.size()-1)]
+	var open:=PackedInt32Array()
+	for i in w.revealed.size():
+		if w.revealed[i] and w.tiles[i]>G.T_SHALLOW: open.append(i)
+	if open.is_empty(): return null
+	var i:int=open[w.rng.randi_range(0,open.size()-1)]
+	return Vector2i(i%w.W,i/w.W)
 
 func weather_tick(dt:float)->void:
 	lightning=maxf(0,lightning-dt)
@@ -862,11 +888,8 @@ func weather_tick(dt:float)->void:
 		data.thunder-=dt
 		if data.thunder<=0:
 			data.thunder=w.rng.randf_range(19,32)
-			for attempt in 30:
-				var c:Vector2i=w.spawn_cell+Vector2i(w.rng.randi_range(-10,10),w.rng.randi_range(-10,10))
-				if w.revealed[c.y*w.W+c.x] and not w.in_water_px(w.center_of(c)):
-					ignite(c)
-					break
+			var spot=strike_point()
+			if spot!=null: ignite(spot)
 	else: data.thunder=6
 	if data.fires.is_empty(): return
 	for f in data.fires.duplicate():
@@ -881,8 +904,6 @@ func weather_tick(dt:float)->void:
 		for v in w.villagers:
 			if v.alive and not v.inside and v.pos.distance_to(p)<22:
 				w.hurt_villager(v,3,"огня")
-		var building=w.get_building(w.bgrid[int(f.y)*w.W+int(f.x)])
-		if building!=null and building.done: strike(building,5)
 
 func draw_events()->void:
 	if w==null: return
@@ -894,10 +915,14 @@ func draw_events()->void:
 		w.draw_texture_rect(G.tex("glow"),Rect2(p-Vector2.ONE*radius,Vector2.ONE*radius*2),false,Color(1,0.37,0.08,0.8))
 		w._spr(G.tex("b_campfire"),Rect2(int(w.anim_t*8)%3*32,0,32,32),p+Vector2(0,10),false,Color(1,0.78,0.5,minf(1,f.life)))
 	if lightning>0:
+		var low:=G.texture_slot()==0
 		var previous:=impact
-		for i in range(1,19):
-			var next:=impact+Vector2(i*5+sin(i*24.7)*15,-i*42)
-			w.draw_line(previous,next,Color(0.47,0.64,1,lightning),9)
+		for i in range(1,7 if low else 19):
+			var next:=impact+Vector2(i*5+sin(i*24.7)*15,-i*(84 if low else 42))
+			# разряд не рисуется над неоткрытой территорией
+			var c:Vector2i=w.cell_of(next)
+			if not w.in_map(c) or not w.revealed[c.y*w.W+c.x]: break
+			if not low: w.draw_line(previous,next,Color(0.47,0.64,1,lightning*0.8),7)
 			w.draw_line(previous,next,Color(0.94,0.98,1,minf(1,lightning*5)),2.3)
 			previous=next
 	for burst in bursts:

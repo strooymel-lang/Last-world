@@ -24,6 +24,7 @@ static func run(root)->void:
 	apples(root,w)
 	night(root,w)
 	winter(root,w)
+	preload("res://tests/day6b.gd").run(root)
 	G.settings=saved
 	G.apply_settings()
 	w.free()

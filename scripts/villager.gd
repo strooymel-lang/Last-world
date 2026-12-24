@@ -295,7 +295,7 @@ func _strain(dt: float) -> void:
 			_idle(0.0)
 	elif state == "hunt" or (state == "work" and work_kind not in ["warm", "drink", "eat"]):
 		fatigue = minf(100.0, fatigue + dt * 1.6)
-	elif state == "walk" and goal in ["gather","deliver","mine","build","upgrade","fish","explore","patrol","farm","loot","fire"]:
+	elif state == "walk" and goal in ["gather","deliver","mine","build","mend","upgrade","fish","explore","patrol","farm","loot","fire"]:
 		fatigue = minf(100.0, fatigue + dt)
 
 
@@ -348,7 +348,7 @@ func tick(dt: float) -> void:
 			if (goal == "warm" and w.heat_at(pos)>=0.58 and not w.in_water_px(pos)) or _move(dt):
 				_arrive()
 		"work":
-			_work(dt * (0.75 if fatigue >= OVERWORK and work_kind not in ["warm","eat","drink","build","upgrade"] else 1.0))
+			_work(dt * (0.75 if fatigue >= OVERWORK and work_kind not in ["warm","eat","drink","build","mend","upgrade"] else 1.0))
 		"sleep":
 			_sleep(dt)
 		"hunt":
@@ -662,7 +662,7 @@ func think() -> void:
 			return
 	if (carry_total() >= 6 or (prof=="hunter" and carry_total()>0)) and _deliver():
 		return
-	if not G.is_fighter(prof) and not w.raid_on and (prof=="builder" or not w.villagers.any(func(v):return v.alive and v.prof=="builder")) and _job_build(true):
+	if not G.is_fighter(prof) and not w.raid_on and (prof=="builder" or not w.villagers.any(func(v):return v.alive and v.prof=="builder")) and (_job_build(true) or _job_mend()):
 		return
 	if not G.is_fighter(prof) and _job_fire():
 		return
@@ -896,6 +896,17 @@ func _job_build(restoration_only:=false) -> bool:
 	return _go(p, "build", {"bid": b.id})
 
 
+# Ремонт: строитель идёт к повреждённой постройке и тратит дерево, пока она не станет целой.
+func _job_mend() -> bool:
+	if w.raid_on or w.get_stock("wood")<1: return false
+	var b = w.find_damaged(pos, self)
+	if b == null: return false
+	var p = _visit(b)
+	if p == null: return false
+	act = "Идёт чинить: " + str(G.BUILD[b.type].name)
+	return _go(p, "mend", {"bid": b.id})
+
+
 # Place the feet by the visible base of the object. Never swing across a corner.
 func _resource_path(c: Vector2i) -> Variant:
 	var o = w.obj_at(c)
@@ -1063,6 +1074,12 @@ func _arrive() -> void:
 			else:
 				_begin_work("build", 9999.0, "Строит: " + str(G.BUILD[sb.type].name))
 				timer = 0.5
+		"mend":
+			var mb = w.get_building(int(gdata.bid))
+			if mb == null or float(mb.get("wounds",0))<=0:
+				_idle(0.2)
+			else:
+				_begin_work("mend", 9999.0, "Чинит: " + str(G.BUILD[mb.type].name))
 		"upgrade":
 			var ub = w.get_building(int(gdata.bid))
 			if ub == null or not ub.done or int(ub.lvl) != int(gdata.get("level", ub.lvl)) or not w.begin_upgrade(ub):
@@ -1181,6 +1198,27 @@ func _work(dt: float) -> void:
 				w.finish_building(b)
 				add_skill("builder", 0.5)
 				_idle(0.2)
+			return
+		"mend":
+			var mb = w.get_building(int(gdata.bid))
+			if mb == null or float(mb.get("wounds",0))<=0 or w.raid_on or not w.access_cells(mb).has(cell()):
+				_idle(0.2)
+				return
+			_face(Vector2i(mb.x, mb.y) + Vector2i(int(mb.sx) / 2, int(mb.sy) / 2))
+			gdata.clock = float(gdata.get("clock",0.0)) + w.real_dt(dt)
+			if snd_t <= 0.0:
+				snd_t = 1.1
+				w.sfx_at(pos, "build")
+			if float(gdata.clock) >= 1.0:
+				gdata.clock = float(gdata.clock) - 1.0
+				if not w.take_stock("wood",1):
+					_idle(1.0)
+					return
+				mb.wounds = maxf(0.0, float(mb.wounds) - (80.0 if w.stronghold!=null else 40.0))
+				if mb.wounds <= 0.0:
+					add_skill("builder", 0.3)
+					w.msg("Отремонтировано · " + str(G.BUILD[mb.type].name))
+					_idle(0.2)
 			return
 		"upgrade":
 			var ub2 = w.get_building(int(gdata.bid))
@@ -1566,7 +1604,7 @@ func _hunt(dt: float) -> void:
 func sprite_cell() -> Vector2i:
 	var f := int(frame) % 4
 	if state == "work":
-		if work_kind == "build" or work_kind == "upgrade" or work_kind == "gather" or work_kind == "mine" or work_kind=="lane" or work_kind=="repair" or work_kind.begins_with("farm"):
+		if work_kind == "build" or work_kind == "mend" or work_kind == "upgrade" or work_kind == "gather" or work_kind == "mine" or work_kind=="lane" or work_kind=="repair" or work_kind.begins_with("farm"):
 			return Vector2i(f, 3)
 		return Vector2i(0, 0)
 	if state == "hunt" and atk_cd > 0.45:

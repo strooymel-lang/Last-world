@@ -96,9 +96,88 @@ func _run() -> void:
 		w._clear_chunks()
 		await _wait(30)
 		await _shot("%s_far" % quality[1])
+	for quality in [[0, "low"], [1, "medium"], [3, "ultra"]]:
+		G.choose_profile(quality[0])
+		await _zoo(quality[1])
 	gs.layer.visible = true
 	gs._banner(gs.NIGHT_WARNING, "night")
 	gs.cam.zoom = Vector2(2.3, 2.3)
 	await _wait(30)
 	await _shot("hud_warning")
 	get_tree().quit()
+
+# Стены всех уровней, ворота, звери, море, птицы, шкалы, повреждения и молния на одной поляне.
+func _zoo(tag: String) -> void:
+	var at := w.spawn_cell + Vector2i(-9, -5)
+	for b in w.buildings.values():
+		if Rect2i(b.x, b.y, b.sx, b.sy).intersects(Rect2i(at - Vector2i(1, 1), Vector2i(21, 14))): w.demolish(b)
+	for y in range(-1, 13):
+		for x in range(-1, 20):
+			var c := at + Vector2i(x, y)
+			var i := c.y * World.W + c.x
+			w.remove_obj(c)
+			w.tiles[i] = G.T_GRASS
+			w.revealed[i] = 1
+	w.animals.clear()
+	w.memorials.clear()
+	w.villagers.clear()
+	for k in w.stock: w.stock[k] = 500
+	for level in 3:
+		for dx in 5:
+			var wall = w.place_building("wall", at + Vector2i(level * 6 + dx, 0), true)
+			if wall != null: wall.lvl = level + 1
+		for dy in [1, 2]:
+			var side = w.place_building("wall", at + Vector2i(level * 6, dy), true)
+			if side != null: side.lvl = level + 1
+		var gate = w.place_building("gate", at + Vector2i(level * 6 + 2, 2), true)
+		if gate != null: gate.lvl = level + 1
+	var house = w.place_building("house", at + Vector2i(15, 3), true)
+	for b in w.buildings.values():
+		b.done = true
+		b.prog = b.time
+		b.fuel = 100.0
+	if house != null: house.wounds = 90.0
+	var kinds := ["bear", "polar", "boar", "deer", "fox", "rabbit", "ram", "sheep", "wolf"]
+	for i in kinds.size():
+		var a = w.spawn_animal(kinds[i], w.center_of(at + Vector2i(1 + i * 2, 5)))
+		a.render_prev = a.pos
+		if i % 3 == 0: a.hp *= 0.55
+		if i % 3 == 0: a.raider = true
+	for y in range(7, 11):
+		for x in range(0, 10):
+			w.tiles[(at.y + y) * World.W + at.x + x] = G.T_DEEP
+	for i in 3:
+		var kind: String = ["fish", "dolphin", "shark"][i]
+		var a = w.spawn_animal(kind, w.center_of(at + Vector2i(1 + i * 3, 9)))
+		a.render_prev = a.pos
+	var bird = w.spawn_animal("bird", w.center_of(at + Vector2i(11, 9)))
+	bird.render_prev = bird.pos
+	var field := w.center_of(at + Vector2i(13, 8))
+	w.province.data.crows = [{"field": -1, "x": field.x, "y": field.y, "time": 0.4, "phase": "peck"},
+		{"field": -1, "x": field.x + 26, "y": field.y + 10, "time": 0.2, "phase": "land"}]
+	w.horse_pos = w.center_of(at + Vector2i(16, 9))
+	w.horse_rest = 0.0
+	var v = w.add_villager(at + Vector2i(18, 7), "builder")
+	v.hp *= 0.5
+	v.render_prev = v.pos
+	w.selected = {"kind": "villager", "ref": v}
+	w.time_s = G.DAY_LEN * 3.5
+	w.snow_cover = 0.0
+	w.province.impact = w.center_of(at + Vector2i(19, 11))
+	gs.cam.zoom = Vector2(1.9, 1.9)
+	gs.cam.position = w.center_of(at + Vector2i(9, 5))
+	w._clear_chunks()
+	await _wait(20)
+	w.province.lightning = 5.0
+	await _shot("%s_zoo" % tag)
+	w.province.lightning = 0.0
+	# дальний вид с туманом и облаками
+	for y in range(-30, 31):
+		for x in range(-30, 31):
+			var c := w.spawn_cell + Vector2i(x, y)
+			if w.in_map(c): w.revealed[c.y * World.W + c.x] = 1 if x < 4 else 0
+	gs.cam.zoom = Vector2(0.55, 0.55)
+	gs.cam.position = w.center_of(w.spawn_cell)
+	w._clear_chunks()
+	await _wait(60)
+	await _shot("%s_fog" % tag)

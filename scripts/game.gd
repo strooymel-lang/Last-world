@@ -482,6 +482,7 @@ func _build_ui() -> void:
 
 	var clouds := preload("res://scripts/cloud_layer.gd").new()
 	clouds.camera = cam
+	clouds.world = world
 	root.add_child(clouds)
 	fx_ctl = Control.new()
 	fx_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1315,8 +1316,9 @@ func _show_card() -> void:
 			var fort=world.stronghold
 			var is_gate:bool=fort!=null and b.id==int(fort.data.gate)
 
-			if b.get("wounds",0)>0 and b.type not in ["wall","gate","tower"]:
-				txt+="\nПовреждения · %d"%ceili(b.wounds)
+			if b.done and b.type!="campfire" and not (fort!=null and b.type in ["wall","gate","tower"]):
+				var cap:float=world.max_hp(b)
+				txt+="\nПрочность %d / %d"%[maxi(0,ceili(cap-b.get("wounds",0))),int(cap)]
 			if is_gate: title.text="Главные ворота · Ур. %d"%card_level
 			if fort!=null and b.type in ["wall","gate","tower"]:
 				var full:float=fort.durability(b)
@@ -1592,8 +1594,9 @@ func _process(delta: float) -> void:
 		elif sk == "villager" and not world.selected.ref.alive:
 			world.selected = {}
 			card.visible = false
-	if world.province.lightning>0.17 and G.settings.motion>0 and not world.frozen and world.speed>0:
-		flash = 0.28
+	# мягкий отсвет вместо белой вспышки; на «Низкой» его нет
+	if world.province.lightning>0.17 and G.settings.motion>0 and G.texture_slot()>0 and not world.frozen and world.speed>0:
+		flash = 0.1
 	flash = maxf(0.0, flash - delta * 1.5)
 	if world.weather in ["rain", "storm", "snow"] and rain_count > 0:
 		weather_visible = true

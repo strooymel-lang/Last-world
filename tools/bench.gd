@@ -1,6 +1,7 @@
 extends Node
-# Одна и та же тяжёлая сцена для сравнения версий: Ультра, зима, максимальное отдаление, 60 жителей, 14 костров.
-# Использует только общий для версий код. Числа программного рендера - для сравнения, не FPS телефона.
+# Одна и та же тяжёлая сцена для сравнения версий: 60 жителей, 14 костров, 90 зверей, забор с воротами.
+# Замер вблизи и на максимальном отдалении на «Ультра» и «Низкой». Только общий для версий код.
+# Числа программного рендера - для сравнения версий, это не FPS телефона.
 
 func _ready() -> void:
 	_run()
@@ -16,8 +17,8 @@ func _run() -> void:
 	Engine.max_fps = 0
 	w.new_world(4242, false)
 	var sp: Vector2i = w.spawn_cell
-	for y in range(-20, 21):
-		for x in range(-20, 21):
+	for y in range(-24, 25):
+		for x in range(-24, 25):
 			var c := sp + Vector2i(x, y)
 			w.revealed[c.y * World.W + c.x] = 1
 	var fires := 0
@@ -26,21 +27,37 @@ func _run() -> void:
 			if fires < 14 and w.can_place("campfire", sp + Vector2i(x, y)):
 				w.place_building("campfire", sp + Vector2i(x, y), true)
 				fires += 1
+	for x in range(-14, 15):
+		if w.can_place("wall", sp + Vector2i(x, 9)):
+			w.place_building("gate" if x == 0 else "wall", sp + Vector2i(x, 9), true)
 	for b in w.buildings.values():
 		b.done = true
 		b.fuel = 100.0
 	while w.villagers.size() < 60:
 		w.add_villager(sp + Vector2i(w.villagers.size() % 9 - 4, w.villagers.size() / 9 - 3), "none")
-	w.time_s = G.DAY_LEN * 9.9
-	w.snow_cover = 0.85
+	var kinds := ["sheep", "deer", "fox", "ram", "boar", "rabbit"]
+	for i in 90:
+		var c := sp + Vector2i(i % 18 - 9, i / 18 - 8)
+		w.spawn_animal(kinds[i % kinds.size()], w.center_of(c))
+	w.time_s = G.DAY_LEN * 3.45
 	w.raid_cd = 100000.0
-	gs.cam.zoom = Vector2(0.5, 0.5)
+	w.weather = "clear"
+	w.weather_t = 100000.0
 	gs.cam.position = w.center_of(sp)
-	w._clear_chunks()
-	for i in 90: await get_tree().process_frame
-	var start := Time.get_ticks_usec()
-	var frames := 240
-	for i in frames: await get_tree().process_frame
-	var ms := float(Time.get_ticks_usec() - start) / 1000.0 / frames
-	print("BENCH кадр %.2f мс · жителей %d · костров %d · draw calls %d" % [ms, w.villagers.size(), fires, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
+	for quality in [[3, "ультра"], [0, "низкая"]]:
+		G.choose_profile(quality[0])
+		Engine.max_fps = 0
+		for view in [[1.8, "вблизи"], [0.55, "далеко"]]:
+			gs.cam.zoom = Vector2(view[0], view[0])
+			w._clear_chunks()
+			for i in 60: await get_tree().process_frame
+			var start := Time.get_ticks_usec()
+			var frames := 150
+			for i in frames: await get_tree().process_frame
+			var ms := float(Time.get_ticks_usec() - start) / 1000.0 / frames
+			print("BENCH %s %s: кадр %.2f мс · draw calls %d · память %.1f МБ · видеопамять %.1f МБ · текстуры %.1f МБ" % [quality[1], view[1], ms,
+				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+				Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0,
+				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576.0])
 	get_tree().quit()

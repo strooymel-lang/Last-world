@@ -367,7 +367,7 @@ func draw_enemy(a) -> void:
 			w.draw_line(Vector2(-3,-5),tip,Color("da9353"),2)
 			w.draw_circle(tip,2,Color("d7e0f1"))
 		w.draw_set_transform(Vector2.ZERO)
-	w.health_strip(p+Vector2(0,-49 if a.enemy=="giant" else -39),a.hp,a.maxhp,true,true)
+	w.health_strip(p+Vector2(0,-49 if a.enemy=="giant" else -39),a.hp,a.maxhp,true,true,a)
 
 func durability(b)->float:
 	return (480.0 if b.type=="gate" else (300.0 if b.type=="tower" else 160.0))*b.lvl
@@ -383,7 +383,7 @@ func strike(b,amount:float)->void:
 	w.demolish(b,true)
 
 func mend()->bool:
-	return w.province.repair_one(data.get("gaps",[]),80)
+	return w.province.repair_one(data.get("gaps",[]))
 
 func threat(pos:Vector2):
 	var closest=null
@@ -432,11 +432,9 @@ func draw_post(b,p:Vector2)->void:
 		for v in w.villagers:
 			if v.post!=b.id or not v.alive or v.state!="idle": continue
 			w.draw_texture_rect_region(G.tex("ch_guard_0"),Rect2(top.x-8,top.y-20,16,24),Rect2(0,0,16,24))
-			w.health_strip(top-Vector2(0,28),v.hp,v.hp_limit(),w.raid_on)
+			w.health_strip(top-Vector2(0,28),v.hp,v.hp_limit(),w.raid_on,false,v)
 			if v.heal_time>0: w.healing_glow(top-Vector2(0,34),v.heal_time)
 			break
-	if b.get("wounds",0)>0:
-		w.health_strip(p+Vector2(0,3),durability(b)-b.wounds,durability(b))
 
 func recruit()->bool:
 	if w.villagers.any(func(v):return v.spartan) or w.free_beds()<1: return false

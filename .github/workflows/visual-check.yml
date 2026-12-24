@@ -28,15 +28,15 @@ jobs:
           godot --headless --path . --import > /dev/null 2>&1 || true
           timeout 400 xvfb-run -a -s "-screen 0 1280x576x24" godot --path . --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x576 res://tools/shots.tscn 2>&1 | tee shots.log || true
       - name: Frame time before and after (same scene)
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
-          git worktree add -q /tmp/before 76b745e
+          git worktree add -q /tmp/before bc8c934
           mkdir -p /tmp/before/tools && cp tools/bench.gd tools/bench.tscn /tmp/before/tools/
           godot --headless --path /tmp/before --import > /dev/null 2>&1 || true
           for i in 1 2 3; do
             for side in /tmp/before "$PWD"; do
               name=after; [ "$side" = /tmp/before ] && name=before
-              timeout 150 xvfb-run -a -s "-screen 0 1280x576x24" godot --path "$side" --rendering-driver opengl3 --audio-driver Dummy --disable-vsync --resolution 1280x576 res://tools/bench.tscn 2>&1 | grep -E "BENCH|SCRIPT ERROR" | sed "s/^/$name $i: /" | tee -a bench.log || true
+              timeout 240 xvfb-run -a -s "-screen 0 1280x576x24" godot --path "$side" --rendering-driver opengl3 --audio-driver Dummy --disable-vsync --resolution 1280x576 res://tools/bench.tscn 2>&1 | grep -E "BENCH|SCRIPT ERROR" | sed "s/^/$name $i: /" | tee -a bench.log || true
             done
           done
       - name: Store screenshots on visual-shots branch

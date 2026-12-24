@@ -28,6 +28,9 @@ const TARGET := {"wood": 80, "stone": 50, "iron": 25, "coal": 20, "berries": 40,
 const MAX_ACTIVE_LIGHTS := 9
 const MAX_VISIBLE_LIGHTS := 13
 const LIGHT_SCALE := {"campfire": 3.4, "tower": 2.6, "house": 1.7, "workshop": 2.0, "barracks": 2.0}
+const Skins := preload("res://scripts/skins.gd")
+var bar_queue: Array = []
+var bar_shown := {}
 const WEATHER_NAME := {"clear": "Ясно", "cloudy": "Облачно", "rain": "Дождь", "storm": "Гроза", "snow": "Снег"}
 const SEASON_NAME := ["Весна", "Лето", "Осень", "Зима"]
 const SEASON_BASE := [11.0, 21.0, 8.0, -14.0]
@@ -285,6 +288,7 @@ func _ready() -> void:
 		tile_tex.append(G.tex(n))
 	G.graphics_changed.connect(_refresh_graphics)
 	_refresh_graphics()
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 
 
 # =================================================================== утилиты
@@ -2246,6 +2250,20 @@ func _touch_heat(i:int)->void:
 			seen[at]=true
 			chunk_heat[at]=int(chunk_heat.get(at,0))+1
 
+# Повреждённая постройка, которую ещё никто не чинит; забор и ворота - первыми.
+func find_damaged(pos: Vector2, who) -> Variant:
+	var best = null
+	var bd := INF
+	for b in buildings.values():
+		if not b.done or float(b.get("wounds",0))<=0: continue
+		if villagers.any(func(v):return v!=who and v.alive and v.goal=="mend" and int(v.gdata.get("bid",0))==b.id): continue
+		var d:=pos.distance_to(Vector2(b.x*T,b.y*T))+(0.0 if b.type in ["gate","wall"] else 100000.0)
+		if d<bd:
+			bd=d
+			best=b
+	return best
+
+
 func find_site(pos: Vector2,restoration_only:=false) -> Variant:
 	var best = null
 	var bd := INF
@@ -3585,6 +3603,7 @@ func _spr(tex: Texture2D, src: Rect2, bc: Vector2, flip: bool = false, mod: Colo
 
 
 func _shadow(p: Vector2, r: float) -> void:
+	if far_view(): return
 	draw_set_transform(p, 0.0, Vector2(1, 0.4))
 	draw_circle(Vector2.ZERO, r, Color(0, 0, 0, 0.32))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -3971,6 +3990,8 @@ func _draw() -> void:
 			draw_circle(mp + Vector2(0, -age * 1.5), float(k) * 4.0, Color(0.95, 0.87, 0.65, alpha * 0.055))
 		draw_circle(mp + Vector2(0, -age * 1.5), 2.0, Color(1.0, 0.95, 0.8, alpha * 0.7))
 	_draw_fireworks()
+	_queue_building_bars(x0,x1,y0,y1)
+	_flush_bars()
 	_draw_overlay()
 	_clock("draw",started)
 
@@ -4321,7 +4342,7 @@ func _draw_villager_art(v: Villager) -> void:
 			var text_pos := Vector2(v.pos.x - line_size.x * 0.5, box_pos.y + 13.0 + float(i) * line_h)
 			draw_string_outline(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.015, 0.02, 0.025, 0.95 * fade))
 			draw_string(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.96, 0.84, fade))
-	health_strip(v.pos+Vector2(0,-43 if v.mounted or v.spartan else -32),v.hp,v.hp_limit(),raid_on or (selected.get("kind")=="villager" and selected.get("ref")==v))
+	health_strip(v.pos+Vector2(0,-43 if v.mounted or v.spartan else -32),v.hp,v.hp_limit(),raid_on or (selected.get("kind")=="villager" and selected.get("ref")==v),false,v)
 	if v.heal_time>0: healing_glow(v.pos-Vector2(0,38),v.heal_time)
 	if G.is_fighter(v.prof) and v.armor < Villager.ARMOR_MAX - 0.5:
 		var at := v.pos + Vector2(-11, -48 if v.mounted or v.spartan else -37)
@@ -4339,12 +4360,64 @@ func healing_glow(p:Vector2,t:float)->void:
 		draw_line(center-Vector2(3,0),center+Vector2(3,0),tint,2)
 		draw_line(center-Vector2(0,3),center+Vector2(0,3),tint,2)
 
-func health_strip(p:Vector2,hp:float,cap:float,focused:=false,enemy:=false)->void:
+# Шкалы собираются за кадр и рисуются одним проходом поверх объектов.
+func health_strip(p:Vector2,hp:float,cap:float,focused:=false,enemy:=false,who:Variant=null)->void:
 	if hp<=0 or (hp>=cap and not focused): return
-	var r:=clampf(hp/maxf(1,cap),0,1)
+	bar_queue.append([p,clampf(hp/maxf(1,cap),0,1),1 if enemy else 0,who])
+
+
+func max_hp(b:Dictionary)->float:
+	return stronghold.durability(b) if stronghold!=null else 160.0*float(b.lvl)
+
+
+func _queue_building_bars(x0:int,x1:int,y0:int,y1:int)->void:
+	for b in buildings.values():
+		if not b.done or b.x>x1 or b.x+b.sx<x0 or b.y>y1 or b.y+b.sy<y0: continue
+		var picked:bool=selected.get("kind","")=="building" and is_same(selected.get("ref"),b)
+		var hurt:=float(b.get("wounds",0))
+		if hurt<=0 and not picked: continue
+		var full:=max_hp(b)
+		bar_queue.append([Vector2((b.x+b.sx*0.5)*T,(b.y+b.sy)*T+3),clampf((full-hurt)/maxf(1,full),0,1),2,"b%d"%b.id])
+
+
+# На «Средней» и «Ультра» заполнение плавно догоняет настоящее значение.
+func _shown_ratio(who:Variant,r:float,tier:int)->float:
+	if tier==0 or who==null: return r
+	var key:Variant=who if who is String else who.get_instance_id()
+	var old:Array=bar_shown.get(key,[r,anim_t])
+	var dt:=anim_t-float(old[1])
+	var value:=r if dt>0.5 or dt<0 else move_toward(float(old[0]),r,dt*1.4)
+	bar_shown[key]=[value,anim_t]
+	return value
+
+
+func _flush_bars()->void:
+	if bar_queue.is_empty(): return
+	var tier:=Skins.tier()
+	var k:=clampf(1.16/camera.zoom.x,0.85,1.55) if camera!=null else 1.0
+	var sheet:=Skins.bars()
+	var row:=tier*32.0
+	for item in bar_queue:
+		var p:Vector2=item[0]
+		var kind:int=item[2]
+		var r:=_shown_ratio(item[3],float(item[1]),tier)
+		if kind==2:
+			var at:=p+Vector2(-20,-5)*k
+			draw_texture_rect_region(sheet,Rect2(at,Vector2(40,10)*k),Rect2(96,row,120,30))
+			draw_texture_rect_region(sheet,Rect2(at+Vector2(10.6,2.8)*k,Vector2(27.4*r,4.4)*k),Rect2(388,row,78*r,12))
+		elif tier==0:
+			_low_bar(p,r,kind==1,k)
+		else:
+			var at:=p+Vector2(-15,-4)*k
+			draw_texture_rect_region(sheet,Rect2(at,Vector2(30,8)*k),Rect2(0,row,90,24))
+			draw_texture_rect_region(sheet,Rect2(at+Vector2(2,1.8)*k,Vector2(26*r,4.4)*k),Rect2(306 if kind==1 else 224,row,78*r,12))
+	bar_queue.clear()
+	if bar_shown.size()>400: bar_shown.clear()
+
+
+func _low_bar(p:Vector2,r:float,enemy:bool,k:float)->void:
 	var ink:=Color("e43847") if enemy else Color("27ca78")
 	var shine:=Color("ff9b87") if enemy else Color("a3ffbc")
-	var k:=clampf(1.16/camera.zoom.x,0.85,1.55) if camera!=null else 1.0
 	var bar:=Rect2(p-Vector2(13,2)*k,Vector2(26,4)*k)
 	draw_rect(bar.grow(1.6*k),Color("191522"))
 	draw_rect(bar.grow(0.95*k),Color("b39560"))
@@ -4378,7 +4451,7 @@ func _draw_emote(v: Villager) -> void:
 			var center := v.pos + Vector2((i - 1) * 4, -30)
 			draw_line(center - Vector2.DOWN * height, center + Vector2.DOWN * height, Color(1, 0.84, 0.5, alpha), 2.2)
 		return
-	if v.emote == "" or v.emote_t <= 0.0 or v.state == "sleep":
+	if v.emote == "" or v.emote_t <= 0.0 or v.state == "sleep" or far_view():
 		return
 	var al := clampf(v.emote_t, 0.0, 0.5) * 2.0
 	var c := v.pos + Vector2(10, -33 + sin(anim_t * 3.0) * 1.2)
@@ -4429,7 +4502,7 @@ func _draw_swimmer(tex: Texture2D, src: Rect2, pos: Vector2, flip: bool, tint: C
 
 func _swim_ripples(pos: Vector2, meter: float, sid: int, bar_y: float) -> void:
 	draw_set_transform(pos + Vector2(0, 2), 0.0, Vector2(1, 0.38))
-	for k in 2:
+	for k in (0 if far_view() else 2):
 		var ph := fmod(anim_t * 0.9 + float(k) * 0.5 + float(sid) * 0.13, 1.0)
 		draw_arc(Vector2.ZERO, 6.0 + ph * 10.0, 0.0, TAU, 20, Color(0.82, 0.93, 1.0, 0.75 * (1.0 - ph)), 1.6)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -4437,6 +4510,16 @@ func _swim_ripples(pos: Vector2, meter: float, sid: int, bar_y: float) -> void:
 		draw_rect(Rect2(pos + Vector2(-9, bar_y), Vector2(18, 3)), Color(0, 0, 0, 0.75))
 		var col := Color(0.35, 0.7, 1.0) if meter > 35.0 else Color(1.0, 0.45, 0.3)
 		draw_rect(Rect2(pos + Vector2(-9, bar_y), Vector2(18.0 * clampf(meter / 100.0, 0.0, 1.0), 3)), col)
+
+
+func _blit(tex: Texture2D, src: Rect2, size: Vector2, bc: Vector2, flip := false, mod: Color = Color.WHITE) -> void:
+	# отрицательная ширина отражает без смены матрицы и не рвёт пакет отрисовки
+	var at := bc.round() + Vector2(-size.x * 0.5, -size.y)
+	draw_texture_rect_region(tex, Rect2(at, Vector2(-size.x if flip else size.x, size.y)), src, mod)
+
+
+func far_view() -> bool:
+	return camera != null and camera.zoom.x < 0.8
 
 
 func _draw_animal(a: Animal) -> void:
@@ -4449,15 +4532,27 @@ func _draw_animal(a: Animal) -> void:
 	var st: Dictionary = Animal.STATS[a.kind]
 	var fw: int = int(st.fw)
 	var fh: int = int(st.fh)
-	_shadow(a.pos + Vector2(0, 2), fw * 0.35)
 	var fr := 1 + int(a.frame) % Animal.WALK_FRAMES if a.moving else 0
 	if G.settings.motion == 0 and fr > 0:
 		fr = 1 + ((fr - 1) & 6)
-	if in_water_px(a.pos):
-		_draw_swimmer(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(0, 1), a.face == -1, Color.WHITE, float(a.swim), int(a.get_instance_id() % 97), -fh - 6.0)
+	var wet := in_water_px(a.pos)
+	var lunge := Vector2(float(a.face) * sin(a.attack_pose / 0.18 * PI) * 1.5, 1)
+	if Skins.has(a.kind):
+		var pad := float(Skins.Table.PAD)
+		if wet:
+			var bob := sin(anim_t * 5.0 + float(a.get_instance_id() % 97)) * 1.2
+			_blit(Skins.atlas("fauna"), Skins.src(a.kind, fr, pad), Vector2(fw, fh), a.pos + Vector2(0, 1 + bob), a.face == -1, Color(0.82, 0.92, 1.0))
+			_swim_ripples(a.pos + Vector2(0, 1), float(a.swim), int(a.get_instance_id() % 97), -fh - 6.0)
+		else:
+			# тень нарисована в самом кадре
+			_blit(Skins.atlas("fauna"), Skins.src(a.kind, fr), Skins.size(a.kind), a.pos + lunge + Vector2(0, pad), a.face == -1)
 	else:
-		_spr(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(float(a.face) * sin(a.attack_pose / 0.18 * PI) * 1.5, 1), a.face == -1)
-	health_strip(a.pos+Vector2(0,-fh-4),a.hp,a.maxhp,a.raider or (selected.get("kind","")=="animal" and selected.ref==a),a.hostile())
+		_shadow(a.pos + Vector2(0, 2), fw * 0.35)
+		if wet:
+			_draw_swimmer(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + Vector2(0, 1), a.face == -1, Color.WHITE, float(a.swim), int(a.get_instance_id() % 97), -fh - 6.0)
+		else:
+			_spr(G.tex(st.tex), Rect2(fr * fw, 0, fw, fh), a.pos + lunge, a.face == -1)
+	health_strip(a.pos+Vector2(0,-fh-4),a.hp,a.maxhp,a.raider or (selected.get("kind","")=="animal" and selected.ref==a),a.hostile(),a)
 	if selected.get("kind", "") == "animal" and selected.ref == a:
 		draw_arc(a.pos + Vector2(0, -8), 16.0, 0.0, TAU, 18, Color(1, 0.4, 0.3), 2.0)
 
@@ -4542,6 +4637,10 @@ func _art_height(kind:String,level:int,base:int)->int:
 
 # [текстура, участок, размер на карте] того же рисунка, каким здание выглядит готовым
 func _building_art(b: Dictionary, level: int, tex: Texture2D, fw: int, fh: int) -> Array:
+	if b.type=="wall":
+		return [Skins.atlas("walls"), Skins.wall_region(level, wall_mask(Vector2i(b.x,b.y))), Vector2(32,40)]
+	if b.type=="gate":
+		return [Skins.atlas("walls"), Skins.gate_region(level, not gate_alarm), Vector2(36,54)]
 	if G.painted(b.type):
 		var art: Texture2D = tiers.tex(b.type, level)
 		return [art, Rect2(Vector2.ZERO, art.get_size()), tiers.size(b.type, level, b.sx < b.sy)]
@@ -4660,8 +4759,6 @@ func _draw_campfire(b: Dictionary) -> void:
 		draw_rect(Rect2(int(b.x) * T, int(b.y) * T, int(b.sx) * T, int(b.sy) * T), Color(1, 0.9, 0.3), false, 2.0)
 	if stronghold != null and b.done:
 		stronghold.draw_post(b, at)
-	elif b.get("wounds", 0) > 0:
-		health_strip(at + Vector2(0, 12), 160 * b.lvl - b.wounds, 160 * b.lvl)
 
 
 func _draw_building(b: Dictionary) -> void:
@@ -4706,7 +4803,10 @@ func _draw_building(b: Dictionary) -> void:
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		if G.painted(b.type) and cf_lit:
+		if b.type=="wall" or b.type=="gate":
+			var piece := _building_art(b, blv, tex, fw, fh)
+			_blit(piece[0], piece[1], piece[2], Vector2(bx,by))
+		elif G.painted(b.type) and cf_lit:
 			tiers.paint(self,b.type,blv,Vector2(bx,by),bflip,longitudinal)
 			if b.type=="house" and G.settings.motion>1 and camera.zoom.x>=0.85:
 				var dims:Vector2=tiers.size(b.type,blv,longitudinal)
@@ -4816,8 +4916,6 @@ func _draw_building(b: Dictionary) -> void:
 
 
 	if stronghold!=null and b.done: stronghold.draw_post(b,Vector2(bx,by))
-	elif b.get("wounds",0)>0:
-		health_strip(Vector2(bx,by+3),160*b.lvl-b.wounds,160*b.lvl)
 
 func _draw_overlay() -> void:
 	if stronghold!=null: stronghold.draw_rain()
@@ -4893,7 +4991,9 @@ func sleeping_horse(p:Vector2,side:float)->void:
 	for i in [-1,1]:
 		draw_line(Vector2(8*i,-4),Vector2(8*i-5,-1),Color("b9b5b5"),3.2)
 		draw_line(Vector2(8*i-5,-1),Vector2(8*i+1,-1),Color("e9e3d9"),2.5)
-	draw_texture_rect_region(G.tex("a_horse"),Rect2(-18,-20+breath,36,19),Rect2(0,30,36,21))
+	var lying:Rect2=Skins.src("horse1",0)
+	lying.size.y=21*Skins.scale()
+	draw_texture_rect_region(Skins.atlas("fauna"),Rect2(-18,-20+breath,36,19),lying)
 	draw_set_transform(Vector2.ZERO)
 
 
