@@ -521,18 +521,18 @@ def make_winter_farm():
         rng = np.random.default_rng(70 + tier)
         a = src.copy()
         grey = a[..., :3].mean(axis=2, keepdims=True)
-        frozen = a[..., :3] * 0.75 + grey * 0.25  # мёрзлая земля остаётся землёй
-        a[..., :3] = frozen * np.array([1.04, 1.08, 1.18]) + np.array([14, 17, 24])
-        big = Image.fromarray((rng.random((h // 3 + 2, w // 3 + 2)) * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)
+        frozen = a[..., :3] * 0.85 + grey * 0.15  # мёрзлая земля остаётся бурой
+        a[..., :3] = frozen * np.array([1.22, 1.16, 1.14]) + np.array([24, 21, 23])
+        big = Image.fromarray((rng.random((h // 5 + 2, w // 5 + 2)) * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)
         big = np.array(big).astype(np.float32) / 255.0
-        frost = np.clip((big - [0.60, 0.62, 0.66][tier]) * 3.0, 0, 1) * [0.62, 0.52, 0.45][tier]
-        rows = (np.arange(h)[:, None] % 8 < 3).astype(np.float32)  # снег лежит в бороздах
+        frost = np.clip((big - [0.58, 0.60, 0.62][tier]) * 2.4, 0, 1) * [0.55, 0.50, 0.46][tier]
+        rows = (np.arange(h)[:, None] % 10 < 2).astype(np.float32)  # иней по гребням борозд
         inner = np.zeros((h, w), np.float32)
         inner[10:h - 10, 6:w - 6] = 1
-        frost = np.maximum(frost, rows * inner * np.clip(big * 1.9 - 0.45, 0, 1) * [0.6, 0.52, 0.46][tier])  # прерывистый снег
+        frost = np.maximum(frost, rows * inner * np.clip(big * 1.6 - 0.25, 0, 1) * [0.34, 0.30, 0.28][tier])
         if tier > 0:
-            frost = np.maximum(frost, (rng.random((h, w)) < [0, 0.03, 0.05][tier]) * 0.6)
-        snow = np.array([226, 236, 248], np.float32)
+            frost = np.maximum(frost, (rng.random((h, w)) < [0, 0.012, 0.02][tier]) * 0.5)
+        snow = np.array([222, 232, 246], np.float32)
         a[..., :3] = a[..., :3] * (1 - frost[..., None]) + snow * frost[..., None]
         sheet.paste(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA"), (0, tier * h))
     sheet.save("assets/farm_winter.png", optimize=True)
@@ -636,6 +636,38 @@ def make_grass():
         sheet.resize((sheet.width // 4, sheet.height // 4), Image.BOX).save(f"assets/grass_far_{tier}.png", optimize=True)
 
 
+def make_tufts():
+    """8 пучков на ярус (Средняя и Ультра): 0-3 трава, 4-7 цветы. Кадр 36×28, в мире 18×14."""
+    sheet = Image.new("RGBA", (36 * 8, 28 * 2), (0, 0, 0, 0))
+    for tier in (1, 2):
+        greens = [["#5d8a39", "#7fa94a", "#9cc05c"], ["#4f6b35", "#6d8a43", "#8a9f54"]][tier - 1]
+        flowers = [["#f2ead2", "#e8c95a", "#c9a4d8", "#e58a76"], ["#d9d2bd", "#c2a552", "#a48ab3", "#b97666"]][tier - 1]
+        for v in range(8):
+            rng = random.Random(400 + tier * 13 + v)
+            img = Image.new("RGBA", (36 * SS, 28 * SS), (0, 0, 0, 0))
+            pen = Pen(img)
+            for _ in range(10 + v % 4 * 2):
+                x = 18 + rng.uniform(-9, 9)
+                y = 24 + rng.uniform(-3, 2)
+                lean = (x - 18) * 0.45 + rng.uniform(-3, 3)
+                ln = rng.uniform(7, 14)
+                col = rgb(rng.choice(greens))
+                pen.poly([(x - 1.0, y), (x + lean * 0.45 - 0.6, y - ln * 0.6), (x + lean, y - ln), (x + lean * 0.45 + 0.7, y - ln * 0.55), (x + 1.0, y)], col)
+            if v >= 4:
+                col = rgb(flowers[v - 4])
+                for _ in range(3):
+                    x = 18 + rng.uniform(-8, 8)
+                    y = rng.uniform(9, 18)
+                    pen.poly([(x - 0.5, y), (x + 0.5, y), (x + 0.8, 23), (x - 0.2, 23)], rgb(greens[0]))
+                    for k in range(5):
+                        ang = k * 1.2566
+                        cx, cy = x + 1.7 * np.cos(ang), y + 1.5 * np.sin(ang)
+                        pen.poly([(cx - 1.4, cy), (cx, cy - 1.4), (cx + 1.4, cy), (cx, cy + 1.4)], col)
+                    pen.poly([(x - 0.9, y), (x, y - 0.9), (x + 0.9, y), (x, y + 0.9)], rgb("#8a6a2a"))
+            sheet.paste(shrink(img, 36, 28), (v * 36, (tier - 1) * 28))
+    sheet.save("assets/tufts.png", optimize=True)
+
+
 # ---------------------------------------------------------------- бандит
 def hsv_arrays(a):
     rgbf = a[..., :3] / 255.0
@@ -723,5 +755,6 @@ if __name__ == "__main__":
     make_fire()
     make_winter_farm()
     make_grass()
+    make_tufts()
     make_bandit()
     print("ok")

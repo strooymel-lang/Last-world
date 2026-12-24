@@ -2037,6 +2037,7 @@ func demolish(b: Dictionary,destroyed:=false) -> void:
 const SettlementArt = preload("res://scripts/settlement_art.gd")
 var facades := SettlementArt.new()
 var hd_tiles: Array = []
+const TUFTS:=preload("res://assets/tufts.png")
 # Трава своя для каждого набора: 8 вариантов клетки; строки - луг, чаща, луг зимой, чаща зимой.
 const GRASS:=[preload("res://assets/grass_0.png"),preload("res://assets/grass_1.png"),preload("res://assets/grass_2.png")]
 const GRASS_FAR:=[preload("res://assets/grass_far_0.png"),preload("res://assets/grass_far_1.png"),preload("res://assets/grass_far_2.png")]
@@ -3786,7 +3787,9 @@ func _paint_ground(at:Vector2i)->void:
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < flowers + 9:
 					var variant := (14 if hh%100 < flowers-8 else 10) + hh%4
-					canvas.draw_texture(art.plant(variant,false),Vector2(x*T+(hh>>3)%12-4,y*T+4+(hh>>6)%14))
+					# 0-3 пучки травы, 4-7 цветы; лист нарисован вдвое крупнее, чтобы не было пикселей
+					var kind:int=(4 if variant>=14 else 0)+variant%4
+					canvas.draw_texture_rect_region(TUFTS,Rect2(x*T+(hh>>3)%14,y*T+8+(hh>>6)%16,18,14),Rect2(kind*36,(G.texture_slot()-1)*28,36,28))
 			if snow_tex != null and t > G.T_SHALLOW:
 				var hs := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				_snow_tile(canvas, x, y, hs % 4, snow_tex)
@@ -3839,7 +3842,11 @@ func _snow_tile(canvas:Node2D,x:int,y:int,variant:int,snow_tex:Texture2D)->void:
 		cols.append(Color(1,1,1,alpha))
 		uvs.append(Vector2((variant+corner.x)*T/width,corner.y))
 	if melted:
-		canvas.draw_primitive(pts,cols,uvs,snow_tex)
+		# двумя треугольниками: у четырёхугольника движок теряет свет на второй половине (ночью были «зубья»)
+		for tri in [[0,1,2],[0,2,3]]:
+			canvas.draw_primitive(PackedVector2Array([pts[tri[0]],pts[tri[1]],pts[tri[2]]]),
+				PackedColorArray([cols[tri[0]],cols[tri[1]],cols[tri[2]]]),
+				PackedVector2Array([uvs[tri[0]],uvs[tri[1]],uvs[tri[2]]]),snow_tex)
 	else:
 		canvas.draw_texture_rect_region(snow_tex,Rect2(x*T,y*T,T,T),Rect2(variant*T,0,T,T),Color(1,1,1,snow_cover))
 
