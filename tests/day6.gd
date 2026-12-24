@@ -71,10 +71,12 @@ static func night(root,w)->void:
 	w.raid_on=false
 	w.time_s=G.DAY_LEN*(12.0/24.0)
 	p.data.danger=0.0
+	p.interval=0.0
 	p.tick(0.05)
 	root.check("Днём новый налёт не начинается",bandits.call()==before)
 	w.time_s=G.DAY_LEN*(23.0/24.0)
 	p.data.danger=0.0
+	p.interval=0.0
 	p.tick(0.05)
 	root.check("Ночью налёт начинается",w.is_night() and (bandits.call()>before or p.data.danger>0.0))
 	w.time_s=old_time

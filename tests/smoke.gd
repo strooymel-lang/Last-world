@@ -849,9 +849,9 @@ func check_horse_and_trees() -> void:
 	g.apply_settings()
 	check("деревья: на Низкой простые (сосна и дуб)", int(low[1]) == 40 and int(low_oak[1]) == 48 and int(low_oak[3]) == 1)
 	check("деревья: выше Низкой подробные", int(high[1]) == 64 and int(high[2]) == 80)
-	check("кусты: на Низкой из первой версии, обобранный - второй кадр", low_bush.tex == g.tex("o_bush") and int(low_bush.fr) == 0 and int(low_picked.fr) == 1 and high_bush.tex != g.tex("o_bush"))
+	check("кусты: свой рисунок на каждом наборе, обобранный - другой кадр", low_bush.tex == World.NATURE6 and int(low_bush.fr) == 0 and int(low_picked.fr) == 1 and int(low_bush.row) == 0 and int(high_bush.row) == 2)
 	check("трава: у Низкой и Ультра разные листы", low_grass == World.GRASS[0] and high_grass == World.GRASS[2])
-	check("снег: есть слой у дерева и куста на обоих уровнях", low_tree.snow == g.tex("o_oak_snow") and low_bush.snow == g.tex("o_bush_snow") and high_tree.snow != high_tree.tex and high_bush.snow != null)
+	check("снег: есть слой у дерева и куста на обоих уровнях", low_tree.snow == g.tex("o_oak_snow") and int(low_bush.snow_fr) == 2 and high_tree.snow != high_tree.tex and int(high_bush.snow_fr) == 2)
 	var low_seat: Rect2 = low_rider[2]
 	var high_seat: Rect2 = high_rider[2]
 	check("всадник: верх жителя, на Низкой повёрнут к голове коня", low_rider[0] != high_rider[0] and low_seat.size.x < 0 and high_seat.size.x > 0)
