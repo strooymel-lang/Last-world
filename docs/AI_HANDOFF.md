@@ -271,3 +271,11 @@ CI: 545 пройдено, 0 провалено.
 - Кнопка ворон: только когда камера у этой фермы или ферма выбрана (`game._crow_field`).
 - Дракон удалён; старые ключи сохранения игнорируются.
 - На телефоне НЕ ПРОВЕРЕНО.
+
+## Дополнение «День 6, текстуры V2» (сборка 139)
+- Арт: tools/make_fauna_art.py → assets/fauna_{0,1,2}.png, walls_{0,1,2}.png, bars.png, scripts/fauna_table.gd. Выбор набора: scripts/skins.gd по G.texture_slot().
+- Облака: scripts/cloud_layer.gd, маска из world.revealed; на «Низкой» выключены.
+- Молния: province.ignite / strike_point; 45 урона один раз, не ниже 25% прочности.
+- Ремонт: villager._job_mend / goal "mend"; прочность = world.max_hp(b) - b.wounds.
+- Шкалы: world.health_strip только копит, _flush_bars рисует.
+- Снимки и замеры: пуш в ветку visual-check.
