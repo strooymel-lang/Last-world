@@ -48,8 +48,8 @@ func _stage() -> void:
 	for i in row.size():
 		w._put(base.x + 1 + i * 2 - (1 if i > 0 else 0), base.y + 4, row[i], i % 6)
 	w.obj_at(base + Vector2i(2, 4)).amt = 0
-	for i in 3: w._put(base.x + 2 + i * 3, base.y + 8, "apple", i)
-	w._put(base.x + 11, base.y + 8, "tree", 0)
+	for i in 3: w._put(base.x + 2 + i * 3, base.y + 7, "apple", i)
+	w._put(base.x + 11, base.y + 7, "tree", 0)
 	while w.villagers.size() > 4: w.villagers.pop_back()
 	for i in w.villagers.size():
 		var v = w.villagers[i]
@@ -57,10 +57,14 @@ func _stage() -> void:
 		v.render_prev = v.pos
 		v.state = "idle"
 		v.act = ""
-		v.bubble_t = 0.0
-	var bandit = w.spawn_animal("bandit", w.center_of(base + Vector2i(14, 8)))
+	var bandit = w.spawn_animal("bandit", w.center_of(base + Vector2i(14, 7)))
 	bandit.render_prev = bandit.pos
-	for i in w.villagers.size() + 1: pass
+	for b in w.buildings.values():
+		b.done = true
+		b.prog = b.time
+		b.fuel = 100.0
+		b.up = 0.0
+		b.upg = 0.0
 
 func _run() -> void:
 	await _wait(2)
@@ -82,8 +86,8 @@ func _run() -> void:
 			w.memorials.clear()
 			var ghost = w.villagers[3]
 			w.memorials.append({"p": w.center_of(base + Vector2i(15, 6)), "t": 8.0, "v": ghost})
-			gs.cam.zoom = Vector2(2.3, 2.3)
-			gs.cam.position = w.center_of(base + Vector2i(8, 4))
+			gs.cam.zoom = Vector2(2.1, 2.1)
+			gs.cam.position = w.center_of(base + Vector2i(8, 4)) + Vector2(0, -8)
 			w._clear_chunks()
 			await _shot("%s_%s" % [quality[1], season[1]])
 		w.time_s = G.DAY_LEN * 3.5
