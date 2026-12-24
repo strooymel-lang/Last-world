@@ -77,12 +77,24 @@ func _ornament(button: Button, main: bool) -> void:
 			button.draw_line(edge,edge-inward*12-Vector2(0,dy*7),color,1)
 
 
+func _fade_in() -> void:
+	if not G.from_intro: return
+	G.from_intro = false
+	var veil := ColorRect.new()
+	veil.name = "Veil"
+	veil.color = Color.BLACK
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.z_index = 100
+	add_child(veil)
+	var tween := veil.create_tween()
+	tween.tween_property(veil, "color:a", 0.0, 0.55)
+	tween.tween_callback(veil.queue_free)
+
+
 func _ready() -> void:
-	G._start_track(0)
-	var dragon:=preload("res://scripts/dragon.gd").new()
-	dragon.menu=true
-	dragon.clock=3.0
-	add_child(dragon)
+	G.menu_music()
+	_fade_in.call_deferred()
 	theme = G.make_theme()
 	get_tree().set_auto_accept_quit(true)
 	box = VBoxContainer.new()

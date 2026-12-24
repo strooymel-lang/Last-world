@@ -19,9 +19,10 @@ static func run(root)->void:
 		for profile in [0,1,3]:
 			G.choose_profile(profile)
 			var tree=w._tree_tex(0)
-			var valid:bool=(G.painted("house")==(profile==1)) and (G.ultra!=null)==(profile==3)
-			valid=valid and tree[1]==(64 if profile==3 else 40)
-			valid=valid and w._art_height("house",2,68)==(51 if profile==3 else 68)
+			# Средняя: прежние здания Ультра; Ультра: прежние рисованные здания. Люди и природа подробные на обеих.
+			var valid:bool=G.painted("house")==(profile==3) and G.classic_rich()==(profile==1) and (G.ultra!=null)==(profile!=0)
+			valid=valid and tree[1]==(64 if profile!=0 else 40)
+			valid=valid and w._art_height("house",2,68)==(51 if profile==1 else 68)
 			root.check(mode+" • графика "+str(profile),valid)
 		var dry:=true
 		for edge in p.plans.values():

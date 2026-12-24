@@ -22,7 +22,7 @@ func _ready() -> void:
 	chime.stream = SOUND
 	add_child(chime)
 	if G.settings.sfx > 0:
-		chime.volume_db = linear_to_db(0.62 * float(G.settings.sfx))
+		chime.volume_db = linear_to_db(0.99 * float(G.settings.sfx))
 		chime.play()
 
 func fade_amount() -> float:
@@ -94,5 +94,6 @@ func finish() -> void:
 	if leaving: return
 	leaving = true
 	chime.stop()
+	G.from_intro = true
 	get_tree().change_scene_to_packed(MENU)
 

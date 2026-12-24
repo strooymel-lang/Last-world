@@ -472,11 +472,6 @@ func _build_ui() -> void:
 	root.theme = G.make_theme()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if world.stronghold!=null:
-		var dragon:=preload("res://scripts/dragon.gd").new()
-		dragon.world=world
-		dragon.clock=world.dragon_clock
-		world.add_child(dragon)
 	layer.add_child(root)
 
 	touch = Control.new()
@@ -870,7 +865,7 @@ func _show_build() -> void:
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
 		lb.add_theme_font_size_override("font_size", 15)
 		var miss_txt := ""
-		var tt := "%s\n%s\n%d с" % [info.name, _cost_text(info.cost), 4*int(info.time)]
+		var tt := "%s\n%s\n%d с" % [info.name, _cost_text(G.build_cost(k)), 4*int(info.time)]
 		if need > world.hall_level():
 			tt += " · Ратуша ур. %d" % need
 		elif locked:
@@ -878,7 +873,7 @@ func _show_build() -> void:
 		elif can_buy:
 			tt += " · МОЖНО СТРОИТЬ"
 		else:
-			miss_txt = "Не хватает: " + _missing_text(info.cost)
+			miss_txt = "Не хватает: " + _missing_text(G.build_cost(k))
 		lb.text = tt
 		if can_buy:
 			lb.add_theme_color_override("font_color", Color(0.75, 1.0, 0.7))
@@ -916,7 +911,7 @@ func _start_build(t: String) -> void:
 	world.ghost = {"type": t, "cell": c - Vector2i(int(info.size[0]) / 2, int(info.size[1]) / 2), "ok": false, "rot": 0}
 	site_pad.sync()
 	card.visible = false
-	build_label.text = "  %s   ·   %s  " % [info.name, _cost_text(info.cost)]
+	build_label.text = "  %s   ·   %s  " % [info.name, _cost_text(G.build_cost(t))]
 
 
 func _start_move(b: Dictionary) -> void:
@@ -982,7 +977,7 @@ func _place_ghost() -> void:
 			_toast("Сюда перенести нельзя (занято, вода, туман)")
 		return
 	if not world.can_afford(t):
-		_toast("Не хватает ресурсов: " + _cost_text(G.BUILD[t].cost))
+		_toast("Не хватает ресурсов: " + _cost_text(G.build_cost(t)))
 		return
 	var b = world.place_building(t, world.ghost.cell, false, build_rot)
 	if b == null:
@@ -1572,7 +1567,7 @@ func _process(delta: float) -> void:
 
 
 func _update_hud() -> void:
-	G._start_track(G.playlist(world))
+	G.game_music(G.playlist(world))
 	if scatter_btn!=null: scatter_btn.visible=world.province.crows_here()
 	if golden!=null:
 		var charge:=int(world.stronghold.data.get("charge",0))

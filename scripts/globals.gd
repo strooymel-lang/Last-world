@@ -136,7 +136,7 @@ const STATION_NAME := {"sawmill": "лесопилка", "workshop": "масте�
 const NAMES_M := ["Артём", "Борис", "Глеб", "Дмитрий", "Егор", "Ждан", "Игорь", "Кирилл", "Лев", "Матвей", "Назар", "Олег", "Роман", "Семён", "Тимур", "Фёдор", "Яромир", "Захар", "Гордей", "Мирон"]
 const NAMES_F := ["Алиса", "Вера", "Дарина", "Ева", "Злата", "Ирина", "Лада", "Мира", "Нина", "Ольга", "Полина", "Руслана", "София", "Таисия", "Ульяна", "Фаина", "Яна", "Белла", "Варя", "Майя"]
 
-var settings := {"low60": true, "music": 0.6, "sfx": 0.8, "amb": 0.7, "low_gfx": false, "pan": 0.5, "quality": 1, "detail": 1, "motion": 1, "light": 1, "frames": 2}
+var settings := {"menu_track": -1, "low60": true, "music": 0.6, "sfx": 0.8, "amb": 0.7, "low_gfx": false, "pan": 0.5, "quality": 1, "detail": 1, "motion": 1, "light": 1, "frames": 2}
 var want_continue := false
 var _tex := {}
 const TRACKS := ["hearth","valley","watch","frost","iron","siege","vigil","march","breach","rampart","embers","triumph","giants","market","moonwall","crown","meadow","river","dawn","fair","orchard","road","fireflies","lullaby","stars","snowfall","sleigh","wolves","shields","storm"]
@@ -151,6 +151,10 @@ var _pl_time := 0.0
 var _pl_bags := {}
 const SFX_VARIANTS := {"chop": 3, "mine": 3, "sword": 2}
 const XFADE := 6.0
+const MENU_TRACKS := ["hearth","valley","meadow","river","orchard","stars"]
+var from_intro := false
+var _in_menu := false
+var _fade_out := 0.0      # идёт затухание перед сменой музыки меню/игры
 var _music := AudioStreamPlayer.new()
 var _music_old := AudioStreamPlayer.new()
 var _requested := -1
@@ -240,6 +244,24 @@ func playlist(w)->int:
 		_settings_dirty=true
 	return _pl_track
 
+# Случайная тема меню, не та же, что в прошлый раз. Звучит только одна дорожка.
+func menu_music()->void:
+	var bag:Array=[]
+	for name in MENU_TRACKS:
+		var i:=TRACKS.find(name)
+		if i>=0 and i!=int(settings.get("menu_track",-1)): bag.append(i)
+	var pick:int=bag.pick_random()
+	settings.menu_track=pick
+	_settings_dirty=true
+	_in_menu=true
+	_start_track(pick)
+
+func game_music(idx:int)->void:
+	if _in_menu:
+		_in_menu=false
+		_fade_out=1.0
+	_start_track(idx)
+
 func _start_track(idx:=0)->void:
 	if idx != _requested and _get_track(idx) != null:
 		_requested = idx
@@ -251,6 +273,28 @@ func _process(delta: float) -> void:
 	if _requested < 0:
 		return
 	if _mus_track == _pl_track: _pl_time += delta
+	var gain := float(settings.music) * 0.95
+	var menu_switch := _in_menu or _fade_out > 0.0
+	if menu_switch:
+		if _music_old.playing: _music_old.stop()
+		if _requested != _mus_track:
+			# сначала старая тема стихает, потом новая нарастает из тишины
+			if _mus_track >= 0 and _music.playing and _fade_out >= 0.0:
+				if _fade_out == 0.0: _fade_out = 1.0
+				_fade_out = maxf(0.0, _fade_out - delta / 0.8)
+				_music.volume_db = linear_to_db(maxf(0.0001, gain * _fade_out * _mus_fade))
+				if _fade_out > 0.0: return
+			_fade_out = 0.0
+			_mus_track = _requested
+			_mus_fade = 0.0
+			_music.stop()
+			_music.stream = _get_track(_mus_track)
+			_music.volume_db = -80.0
+			_music.play()
+		_fade_out = 0.0
+		_mus_fade = move_toward(_mus_fade, 1.0, delta / 1.5)
+		_music.volume_db = linear_to_db(maxf(0.0001, gain * _mus_fade))
+		return
 	# Новый трек нарастает, пока старый одновременно затихает. Начатый переход не обрывается.
 	if _requested != _mus_track and (_mus_fade >= 1.0 or _mus_track < 0):
 		var spare := _music_old
@@ -263,7 +307,6 @@ func _process(delta: float) -> void:
 		_music.stream = _get_track(_mus_track)
 		_music.play()
 	_mus_fade = move_toward(_mus_fade, 1.0, delta / XFADE)
-	var gain := float(settings.music) * 0.95
 	_music.volume_db = linear_to_db(maxf(0.0001, gain * sin(_mus_fade * PI * 0.5)))
 	_music_old.volume_db = linear_to_db(maxf(0.0001, gain * cos(_mus_fade * PI * 0.5)))
 	if _mus_fade >= 1.0 and _music_old.playing:
@@ -272,8 +315,8 @@ func _process(delta: float) -> void:
 
 func tex(name: String) -> Texture2D:
 	if name in ["b_gate","b_gate_open"]:
-		var gate_key:=name+str(texture_slot())
-		if not _tex.has(gate_key): _tex[gate_key]=preload("res://scripts/gate_art.gd").make(texture_slot(),name=="b_gate_open")
+		var gate_key:=name+str(art_slot())
+		if not _tex.has(gate_key): _tex[gate_key]=preload("res://scripts/gate_art.gd").make(art_slot(),name=="b_gate_open")
 		return _tex[gate_key]
 	if _tex.has(name):
 		return _tex[name]
@@ -366,8 +409,24 @@ const ART_LEVELS := [0,1,3]
 func texture_slot() -> int:
 	return 2 if settings.detail==3 else mini(1,int(settings.detail))
 
+# Наборы зданий: «Средняя» — прежние здания Ультра, «Ультра» — прежние рисованные здания Средней.
+# Единственный источник цены постройки. Улучшения и ремонт считаются по старой базе.
+func build_cost(t:String) -> Dictionary:
+	var out := {}
+	var base: Dictionary = BUILD[t].cost
+	for k in base:
+		out[k] = 0 if int(base[k])<=0 else maxi(1,ceili(int(base[k])/2.0))
+	return out
+
+func classic_rich() -> bool:
+	return texture_slot()==1
+
+# Уровень отделки ворот и троп, идёт вместе с наборами зданий.
+func art_slot() -> int:
+	return [0,2,1][texture_slot()]
+
 func painted(kind:String) -> bool:
-	return texture_slot()==1 and kind in preload("res://scripts/facades.gd").TYPES
+	return texture_slot()==2 and kind in preload("res://scripts/facades.gd").TYPES
 const FPS := [30, 45, 60, 80, 90, 120]
 var _knob: ImageTexture
 var _active_knob: ImageTexture
@@ -379,7 +438,7 @@ var ultra: Ultra
 
 
 func apply_settings() -> void:
-	if settings.detail == 3:
+	if settings.detail >= 1:
 		if ultra == null:
 			ultra = Ultra.new()
 	else:
@@ -408,6 +467,7 @@ func load_settings() -> void:
 	var d = JSON.parse_string(f.get_as_text())
 	if d is Dictionary:
 		settings.last_track = int(d.get("last_track",-1))
+		settings.menu_track = int(d.get("menu_track",-1))
 		var legacy := 0 if d.get("low_gfx",false) else 1
 		for k in ["music","sfx","amb","pan"]:
 			settings[k] = clampf(float(d.get(k,settings[k])),0,1)

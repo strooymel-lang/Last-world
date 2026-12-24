@@ -912,7 +912,6 @@ func _alloc() -> void:
 	heat_sources.clear()
 	warmth_tick=0
 	bear_year=-1
-	dragon_clock=0
 	var n := W * H
 	tiles.resize(n)
 	tvar.resize(n)
@@ -1623,9 +1622,10 @@ func can_place(t: String, c: Vector2i, rot: int = 0) -> bool:
 	return true
 
 
-func can_afford(t: String) -> bool:
-	for k in G.BUILD[t].cost:
-		if get_stock(str(k)) < int(G.BUILD[t].cost[k]):
+func can_afford(t: String, cost: Dictionary = {}) -> bool:
+	if cost.is_empty(): cost = G.build_cost(t)
+	for k in cost:
+		if get_stock(str(k)) < int(cost[k]):
 			return false
 	return true
 
@@ -1848,7 +1848,7 @@ func finish_upgrade(b: Dictionary) -> void:
 	assign_homes()
 
 
-func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) -> Variant:
+func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0, repair: bool = false) -> Variant:
 	if t in ["wall","gate"]:
 		rot = 0
 	if not free:
@@ -1856,13 +1856,15 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0) ->
 			return null
 		if t == "townhall" and has_hall():
 			return null
-		if not can_place(t, c, rot) or not can_afford(t):
+		# восстановление разрушенного — это ремонт, его цена не менялась
+		var price: Dictionary = G.BUILD[t].cost if repair else G.build_cost(t)
+		if not can_place(t, c, rot) or not can_afford(t, price):
 			return null
-		for k in G.BUILD[t].cost:
-			take_stock(str(k), int(G.BUILD[t].cost[k]))
+		for k in price:
+			take_stock(str(k), int(price[k]))
 	var info: Dictionary = G.BUILD[t]
 	var rs2 := rot_size(t, rot)
-	var b := {"price_scale":3,"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": rs2.x, "sy": rs2.y, "rot": rot,
+	var b := {"half": not repair,"price_scale":3,"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": rs2.x, "sy": rs2.y, "rot": rot,
 		"prog": 0.0, "done": false, "time": 4.0*float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0, "upg": 0.0, "upg_t": 1.0, "upg_stamp": 0.0, "pri": false}
 	next_bid += 1
 	buildings[b.id] = b
@@ -1973,8 +1975,10 @@ func demolish(b: Dictionary,destroyed:=false) -> void:
 	terrain_key.clear()
 	if b.type=="gate": alarm_gates.erase(b)
 	var frac := 0.0 if destroyed else refund_fraction(b)
-	for k in G.BUILD[b.type].cost:
-		add_stock(str(k), int(floor(float(G.BUILD[b.type].cost[k]) * frac * int(b.get("price_scale",1))/3.0)))
+	# возврат от той цены, что была заплачена: старые постройки стоили полную
+	var paid: Dictionary = G.build_cost(b.type) if b.get("half", false) else G.BUILD[b.type].cost
+	for k in paid:
+		add_stock(str(k), int(floor(float(paid[k]) * frac * int(b.get("price_scale",1))/3.0)))
 	for fc in footprint_cells(b):
 		bgrid[fc.y * W + fc.x] = 0
 		if tiles[fc.y * W + fc.x] != G.T_DEEP and objs[fc.y * W + fc.x] == null:
@@ -2020,7 +2024,7 @@ func _refresh_graphics() -> void:
 	var rich := G.ultra != null
 	tile_tex[G.T_GRASS] = art.meadow(false) if rich else G.tex("t_grass")
 	tile_tex[G.T_DARK] = art.meadow(true) if rich else G.tex("t_dark")
-	if G.settings.detail != 3:
+	if not G.classic_rich():
 		facades.cache.clear()
 	if rich and hd_tiles.is_empty():
 		# Один раз запекаем мелкие штрихи в атлас, размер каждой клетки 64×64.
@@ -3360,7 +3364,6 @@ func _events(dt: float) -> void:
 
 
 var bear_year:=-1
-var dragon_clock:=0.0
 
 func _winter_visitor()->void:
 	var year:=int(time_s/(G.DAY_LEN*12.0))
@@ -4420,7 +4423,7 @@ func _draw_farm(b: Dictionary) -> void:
 # Один и тот же контур для эскиза, стройки, улучшений и готового здания.
 func _long_building(key: String, kind: String, level: int, tex: Texture2D, feet: Vector2, flip: bool, progress: float, mod: Color) -> void:
 	var source := tex
-	if G.settings.detail == 3 and camera.zoom.x >= 0.85 and kind in SettlementArt.TYPES:
+	if G.classic_rich() and camera.zoom.x >= 0.85 and kind in SettlementArt.TYPES:
 		source = facades.texture(key, kind, level, tex)
 	var scale_px := float(source.get_width()) / tex.get_width()
 	var height := tex.get_height()
@@ -4441,7 +4444,7 @@ func _long_building(key: String, kind: String, level: int, tex: Texture2D, feet:
 
 
 func _art_height(kind:String,level:int,base:int)->int:
-	if G.ultra!=null:
+	if G.classic_rich():
 		if kind=="house": return [49,51,58][level-1]
 		if kind=="campfire": return 39
 	return base
@@ -4451,7 +4454,7 @@ func _building_art(b: Dictionary, level: int, tex: Texture2D, fw: int, fh: int) 
 	if G.painted(b.type):
 		var art: Texture2D = tiers.tex(b.type, level)
 		return [art, Rect2(Vector2.ZERO, art.get_size()), tiers.size(b.type, level, b.sx < b.sy)]
-	if G.ultra != null and G.Ultra.ART.has(b.type):
+	if G.classic_rich() and G.Ultra.ART.has(b.type):
 		var index: int = level - 1 if b.type == "house" else G.Ultra.ART[b.type]
 		return [G.ultra.village, G.ultra.region(index), Vector2(int(b.sx) * T, _art_height(b.type, level, fh))]
 	if b.sx < b.sy:
@@ -4596,7 +4599,7 @@ func _draw_building(b: Dictionary) -> void:
 					draw_circle(chimney+Vector2(sin(u*5+anim_t)*2+u*7,-u*23),1.5+u*4,Color(0.88,0.86,0.84,0.27*(1-u)))
 			if night_f>0.05 and b.type=="house":
 				draw_texture_rect(G.tex("glow"),Rect2(bx-19,by-37,38,38),false,Color(1,0.63,0.16,0.55*night_f))
-		elif G.ultra != null and G.Ultra.ART.has(b.type) and cf_lit:
+		elif G.classic_rich() and G.Ultra.ART.has(b.type) and cf_lit:
 			var index: int = blv-1 if b.type=="house" else G.Ultra.ART[b.type]
 			var dims := Vector2(int(b.sx)*T,_art_height(b.type,blv,fh))
 			var color := Color.WHITE if blv==1 or b.type=="house" else Color(1.0,1.0,0.93 if blv==2 else 0.83)
@@ -4615,7 +4618,7 @@ func _draw_building(b: Dictionary) -> void:
 						draw_circle(Vector2(bx+x+sin(u*5+anim_t)*2+u*7,by-dims.y-u*23),1.5+u*4,Color(0.88,0.86,0.84,0.27*(1-u)))
 		elif longitudinal:
 			_long_building(tex_name,b.type,blv,tex,Vector2(bx,by),bflip,1.0,Color.WHITE)
-		elif G.settings.detail == 3 and camera.zoom.x >= 0.85 and b.type in SettlementArt.TYPES:
+		elif G.classic_rich() and camera.zoom.x >= 0.85 and b.type in SettlementArt.TYPES:
 			var rich := facades.texture(tex_name, b.type, blv, tex)
 			draw_set_transform(Vector2(bx,by), 0, Vector2(-1 if bflip else 1,1))
 			draw_texture_rect(rich,Rect2(-fw*0.5,-fh,fw,fh),false)
@@ -4736,7 +4739,7 @@ func _draw_overlay() -> void:
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
 		elif G.painted(t):
 			tiers.paint(self,t,level,bc,grot>=2,sy>sx,1.0,0.72)
-		elif G.ultra != null and G.Ultra.ART.has(t):
+		elif G.classic_rich() and G.Ultra.ART.has(t):
 			var idx: int = level-1 if t=="house" else G.Ultra.ART[t]
 			var height:=_art_height(t,level,tex.get_height() + (T if sy>sx else 0))
 			G.ultra.sprite(self,idx,bc,Vector2(sx*T,height),grot>=2,Color(1,1,1,0.65))
@@ -4874,7 +4877,7 @@ func to_dict() -> Dictionary:
 	var al: Array = []
 	for a in animals:
 		if a.alive: al.append(a.to_dict())
-	return {"dragon_clock":dragon_clock,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
+	return {"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
@@ -4893,7 +4896,6 @@ func load_dict(d: Dictionary) -> bool:
 	if tiles.size() != W * H or tvar.size() != W * H or revealed.size() != W * H:
 		return false
 	time_s = float(d.time)
-	dragon_clock=maxf(0,float(d.get("dragon_clock",0)))
 	bear_year=int(d.get("bear_year",-1))
 	weather = str(d.weather)
 	weather_t = float(d.weather_t)

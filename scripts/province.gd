@@ -229,7 +229,7 @@ func finish_lane(v)->void:
 # Each junction shares its boundary points with adjacent cells. Bend through
 # corners and bake soft dirt, gravel and scattered moss only once per shape.
 func _trail_tile(mask:int,variant:int)->Texture2D:
-	var tier:=G.texture_slot()
+	var tier:=G.art_slot()
 	var key:=(tier*256+mask)*3+variant
 	if trail_tiles.has(key): return trail_tiles[key]
 	var ends:=PackedVector2Array()
@@ -733,7 +733,7 @@ func repair_one(queue:Array,amount:float)->bool:
 				if w.stronghold!=null and c==w.stronghold.gate() and old.type=="gate": w.stronghold.data.gate=old.id
 				queue.erase(slot)
 				return true
-			var site=w.place_building(slot[0],c,false,int(slot[3]) if slot.size()>3 else 0)
+			var site=w.place_building(slot[0],c,false,int(slot[3]) if slot.size()>3 else 0,true)
 			if site==null: continue
 			site.restoring=true
 			for worker in w.villagers:

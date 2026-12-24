@@ -32,7 +32,7 @@ func _sprite(name: String, x: float, y: float, w := 0, h := 0, frame := 0, row :
 		var tree:=nature.plant(frame+(3 if name=="o_oak" else 0),false)
 		c.draw_texture(tree,Vector2(x-32,y-80),tint)
 		return
-	if G.ultra != null and name.begins_with("b_"):
+	if G.classic_rich() and name.begins_with("b_"):
 		var kind := name.get_slice("_",1)
 		if G.Ultra.ART.has(kind):
 			var index: int = 1 if name=="b_house_2" else G.Ultra.ART[kind]

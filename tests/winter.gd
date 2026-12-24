@@ -65,21 +65,6 @@ static func run(root)->void:
 				v.work_kind="farm_harvest"
 				v._finish_work()
 			root.check("Один урожай даже при повторном завершении",v.carry.get("grain",0)==8 and field.stage==0)
-			var lens:=Camera2D.new()
-			w.add_child(lens)
-			w.camera=lens
-			var dragon=preload("res://scripts/dragon.gd").new()
-			dragon.world=w
-			w.add_child(dragon)
-			var lines:=[]
-			w.banner.connect(func(line,kind):
-				if kind=="watch": lines.append(line))
-			dragon._process(299)
-			root.check("До пяти минут не прилетает",not dragon.visible and lines.is_empty())
-			dragon._process(1.1)
-			dragon._process(6)
-			dragon._process(294)
-			root.check("Две разные надписи за 10 минут",lines.size()==2 and lines[0]!=lines[1])
 		w.time_s=9.1*G.DAY_LEN
 		w._winter_visitor()
 		w._winter_visitor()
@@ -95,6 +80,6 @@ static func run(root)->void:
 			var restored:=World.new()
 			root.add_child(restored)
 			var saved=JSON.parse_string(JSON.stringify(w.to_dict()))
-			root.check("Зима и время дозора после сохранения",G.valid_world(saved) and restored.load_dict(saved) and restored.bear_year==w.bear_year and is_equal_approx(w.dragon_clock,restored.dragon_clock) and restored.animals.any(func(a):return a.kind=="polar"))
+			root.check("Зима после сохранения",G.valid_world(saved) and restored.load_dict(saved) and restored.bear_year==w.bear_year and restored.animals.any(func(a):return a.kind=="polar"))
 			restored.free()
 		w.free()

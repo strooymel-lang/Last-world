@@ -1604,9 +1604,11 @@ func _ready() -> void:
 	var old_options: Dictionary = g.settings.duplicate()
 	g.choose_profile(0)
 	check("низкий профиль отключает свет и не режет FPS", Engine.max_fps == 60 and gs.world.lights.is_empty() and gs.rain_count == 0)
-	for quality in [0,1,2]:
+	g.choose_profile(0)
+	check("низкий профиль со старыми персонажами",g.ultra==null)
+	for quality in [1,2]:
 		g.choose_profile(quality)
-		check("старые персонажи на профиле %d" % quality,g.ultra==null)
+		check("подробные персонажи на профиле %d" % quality,g.ultra!=null)
 	g.choose_profile(3)
 	check("ультра включает шейдер, тайлы и освещение", gs.world.material != null and gs.world.hd_tiles.size() == 8 and not gs.world.lights.is_empty() and Engine.max_fps == 60)
 	check("атласы Ультра",g.ultra!=null and g.ultra.people.get_size()==Vector2(320,2240) and g.ultra.village.get_size()==Vector2(576,544))
