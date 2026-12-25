@@ -74,6 +74,8 @@ var poi: Array = []
 var lights := {}
 var fxs: Array = []
 const Flight = preload("res://scripts/flight.gd")
+const Items = preload("res://scripts/items.gd")
+const WorkAnim = preload("res://scripts/work_anim.gd")
 var shots: Array = []
 var stumps: Array = []
 var avoid := {}
@@ -4285,9 +4287,17 @@ func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 	var side := -1.0 if base.x<v.pos.x else 1.0
 	var gather: bool = obj.t in ["bush","mush","apple"]
 	var wood: bool = obj.t in ["tree","dead"]
+	if not gather:
+		var point := base+Vector2(-side*2,-11)
+		if not wood:
+			point = center_of(v.gdata.cell)+(v.pos-center_of(v.gdata.cell)).limit_length(10)
+		var tool_kind := "axe" if wood else ("hammer" if obj.t=="ruin" else "pickaxe")
+		WorkAnim.draw(self,v,point,tool_kind,Color("d8b072") if wood else Color("c9ced3"))
+		return
+	# сбор руками: наклон к кусту и обратно
 	var phase := fposmod(v.frame/6.0,1.0)
 	var hit := smoothstep(0.18,0.46,phase)*(1-smoothstep(0.59,0.99,phase))
-	var tilt := hit*(0.39 if gather else 0.18)
+	var tilt := hit*0.39
 	draw_set_transform(v.pos,side*tilt,Vector2.ONE)
 	if G.ultra != null:
 		G.ultra.person(self,v.prof,Vector2(0,2),0,0,side<0,false,province.skin(v,true))
@@ -4296,22 +4306,17 @@ func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 		draw_texture_rect_region(body,Rect2(-8,-21,-16 if side>0 else 16,24),Rect2(0,48,16,24))
 	draw_set_transform(Vector2.ZERO)
 	var shoulder := v.pos+Vector2(side*(2+tilt*12),-13)
-	var contact := base+Vector2(-side*2,-11 if wood else (-22 if obj.t=="apple" else -6))
-	if not wood and not gather:
-		contact = center_of(v.gdata.cell)+(v.pos-center_of(v.gdata.cell)).limit_length(10)
-	var hand := shoulder+Vector2(3*side,3)
-	if gather:
-		hand = hand.lerp(contact,hit)
-	else:
-		var head := (v.pos+Vector2(-3*side,-24)).lerp(contact,hit)
-		hand = hand.lerp(shoulder.lerp(contact,0.42),hit)
-		draw_line(hand-(head-hand)*0.36,head,Color("ac7943"),1.9)
-		if wood:
-			draw_line(head-Vector2(0,2.6),head+Vector2(0,2.6),Color("b1c6d0"),3.5)
-		else:
-			draw_line(head+Vector2(-4,-1),head+Vector2(4,1),Color("bdcbd1"),2)
+	var contact := base+Vector2(-side*2,-22 if obj.t=="apple" else -6)
+	var hand := (shoulder+Vector2(3*side,3)).lerp(contact,hit)
 	draw_line(shoulder,hand,Color("68412e"),3)
 	draw_circle(hand,1.65,Color("e9b684"))
+
+
+# Стройка, ремонт и улучшение: удары молотком по ближайшей стене.
+func _build_site(v: Villager) -> Dictionary:
+	if v.state!="work" or v.work_kind not in ["build","mend","upgrade"]: return {}
+	var b = get_building(int(v.gdata.get("bid",0)))
+	return {} if b==null else b
 
 
 # Всадник - верхняя часть фигуры того же жителя: [текстура, кусок, место на коне, оттенок].
@@ -4352,6 +4357,10 @@ func _draw_villager_art(v: Villager) -> void:
 		draw_set_transform(Vector2.ZERO)
 	elif v.state=="work" and v.work_kind=="gather" and v._at_resource():
 		_draw_harvest(v,obj_at(v.gdata.cell))
+	elif not v.mounted and not _build_site(v).is_empty():
+		var site:=_build_site(v)
+		var wall:=Vector2(clampf(v.pos.x,site.x*T+3.0,(site.x+site.sx)*T-3.0),clampf(v.pos.y-8.0,site.y*T+2.0,(site.y+site.sy)*T-8.0))
+		WorkAnim.draw(self,v,wall,"hammer",Color("e0cfa8"))
 	elif v.mounted and v.saddle_rest>0:
 		sleeping_horse(v.pos+Vector2(-9,0),-1)
 		_spr(province.skin(v),Rect2(0,0,16,24),v.pos+Vector2(12,1),false,Color("b98be1"))
@@ -5336,12 +5345,10 @@ func _combat_sprite(unit,human:bool)->void:
 			draw_line(hilt-side*2.8,hilt+side*2.8,Color("f4b750"),1.6)
 			draw_colored_polygon(PackedVector2Array([hilt-side*1.4,hilt+dir*8,hilt+side*1.4]),Color("e0f4ff"))
 		elif unit.prof=="archer":
-			draw_arc(hand,8,dir.angle()-1.2,dir.angle()+1.2,10,Color("d2a057"),1.5)
-			for side in [-1,1]: draw_line(hand+8*dir.rotated(1.2*side),hand-dir*(1-phase)*4,Color.WHITE)
+			Items.draw(self,"bow",hand,dir.angle(),15.0)
+			if phase<0.45: Items.draw(self,"arrow",hand+dir*(7.0-phase*5.0),dir.angle()+PI/2,14.0)
 		elif unit.prof=="spearman" or unit.tools.has("spear"):
-			var tip:=hand+dir*(16+12*sin(PI*phase))
-			draw_line(hand-dir*6,tip,Color("9c6736"),2)
-			draw_line(tip,tip+dir*5,Color("e1ecf1"),2)
+			Items.draw(self,"spear",hand+dir*(sin(PI*phase)*9.0),dir.angle()+PI/2,28.0)
 		else:
 			var blade:=dir.rotated((phase-0.5)*2.5)
 			draw_line(hand,hand+blade*14,Color("c8dfe8"),2)

@@ -315,6 +315,11 @@ func _process(delta: float) -> void:
 		_music_old.stop()
 
 
+func _refresh_item_icons() -> void:
+	for name in ["i_pickaxe","i_axe","i_spear"]:
+		if _tex.has(name): _tex[name].update(preload("res://scripts/items.gd").icon(name.substr(2),Vector2i(32,32)))
+
+
 func tex(name: String) -> Texture2D:
 	if name in ["b_gate","b_gate_open"]:
 		var gate_key:=name+str(art_slot())
@@ -322,6 +327,12 @@ func tex(name: String) -> Texture2D:
 		return _tex[gate_key]
 	if _tex.has(name):
 		return _tex[name]
+	if name in ["i_pickaxe","i_axe","i_spear"]:
+		# значок следует за уровнем графики: картинка обновляется на месте
+		var item_icon:=ImageTexture.create_from_image(preload("res://scripts/items.gd").icon(name.substr(2),Vector2i(32,32)))
+		_tex[name]=item_icon
+		if not graphics_changed.is_connected(_refresh_item_icons): graphics_changed.connect(_refresh_item_icons)
+		return item_icon
 	if name in ["i_gold","i_copper","i_emerald"]:
 		var icon:=AtlasTexture.new()
 		icon.atlas=load("res://assets/kingdom.webp")

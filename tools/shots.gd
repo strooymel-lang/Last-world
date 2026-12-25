@@ -102,6 +102,9 @@ func _run() -> void:
 	for quality in [[0, "low"], [1, "medium"], [3, "ultra"]]:
 		G.choose_profile(quality[0])
 		await _sea(quality[1])
+	for quality in [[0, "low"], [1, "medium"], [3, "ultra"]]:
+		G.choose_profile(quality[0])
+		await _work(quality[1])
 	gs.layer.visible = true
 	gs._banner(gs.NIGHT_WARNING, "night")
 	gs.cam.zoom = Vector2(2.3, 2.3)
@@ -224,3 +227,50 @@ func _sea(tag: String) -> void:
 		w._clear_chunks()
 		await _wait(30)
 		await _shot("%s_%s" % [tag, view[0]])
+
+# Рабочие позы: три момента удара для топора, кирки и молотка, плюс предметы в полёте.
+func _work(tag: String) -> void:
+	var at := w.spawn_cell + Vector2i(-6, -3)
+	for b in w.buildings.values():
+		if Rect2i(b.x, b.y, b.sx, b.sy).intersects(Rect2i(at - Vector2i(1, 1), Vector2i(15, 9))): w.demolish(b)
+	for y in range(-1, 8):
+		for x in range(-1, 14):
+			var c := at + Vector2i(x, y)
+			var i := c.y * World.W + c.x
+			w.remove_obj(c)
+			w.tiles[i] = G.T_GRASS
+			w.revealed[i] = 1
+	w.animals.clear()
+	w.villagers.clear()
+	w.memorials.clear()
+	w.selected = {}
+	for row in 3:
+		for k in 3:
+			var cell := at + Vector2i(1 + k * 4, 1 + row * 2)
+			var v = w.add_villager(cell, ["miner", "miner", "builder"][row])
+			v.id = 100
+			v.state = "work"
+			v.frame = [0.0, 0.45, 0.62][k] * 6.0 - 2.0 * 0.13 * 6.0 + 6.0
+			v.dir = 3
+			if row < 2:
+				w._put(cell.x + 1, cell.y, "tree" if row == 0 else "rock", 0)
+				v.work_kind = "gather"
+				v.gdata = {"cell": cell + Vector2i(1, 0)}
+				v.pos = w.center_of(cell + Vector2i(1, 0)) + v._rock_offset(Vector2i(1, 0))
+			else:
+				var wall = w.place_building("wall", cell + Vector2i(1, 0), true)
+				wall.done = false
+				v.work_kind = "build"
+				v.gdata = {"bid": wall.id}
+				v.pos = w.center_of(cell) + Vector2(10, 8)
+			v.render_prev = v.pos
+	w.time_s = G.DAY_LEN * 3.5
+	w.weather = "clear"
+	w.snow_cover = 0.0
+	gs.cam.zoom = Vector2(3.4, 3.4)
+	gs.cam.position = w.center_of(at + Vector2i(6, 3))
+	w.terrain_revision += 1
+	w.terrain_key.clear()
+	w._clear_chunks()
+	await _wait(20)
+	await _shot("%s_work" % tag)

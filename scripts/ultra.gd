@@ -34,5 +34,4 @@ func person(canvas: CanvasItem, job: String, feet: Vector2, action: int, phase: 
 		var side := -1 if left else 1
 		var base := feet+Vector2(4*side,-10)
 		var tip := base+Vector2(15*side,-4) if action==2 else base+Vector2(3*side,-18)
-		canvas.draw_line(base-(tip-base)*0.4,tip,Color("b4824d"),1.7)
-		canvas.draw_line(tip,tip+(tip-base).normalized()*4,Color("dfedff"),2.5)
+		preload("res://scripts/items.gd").draw(canvas,"spear",base,(tip-base).angle()+PI/2,28.0)
