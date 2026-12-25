@@ -2039,6 +2039,7 @@ func demolish(b: Dictionary,destroyed:=false) -> void:
 		if b.type == "barracks" and G.is_fighter(v.prof):
 			v.hp = minf(v.hp, v.hp_limit())
 		if v.post==b.id: v.post=0
+		if b.type=="mine" and int(v.claim_b)==int(b.id): v.interrupt()
 		if v.home == b.id:
 			v.home = 0
 	assign_homes()
