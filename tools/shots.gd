@@ -197,6 +197,9 @@ func _sea(tag: String) -> void:
 	w.memorials.clear()
 	w.province.data.crows = []
 	for i in World.W * World.H: w.revealed[i] = 1
+	w.terrain_revision += 1
+	w.terrain_key.clear()
+	if w.water != null: w.water.reset()
 	var best := Vector2i(20, 20)
 	var score := 1e9
 	for y in range(12, World.H - 12, 3):
