@@ -130,13 +130,13 @@ func _ready() -> void:
 		sp.draw_colored_polygon(PackedVector2Array([mid+Vector2(0,-9),mid+Vector2(5,0),mid+Vector2(0,9),mid-Vector2(5,0)]),Color("ffcb76")))
 	box.add_child(sp)
 	var b1 := Button.new()
-	b1.text = "Мои миры · Продолжить"
+	b1.text = "Выживание"
 	b1.disabled = false
 	b1.custom_minimum_size = Vector2(0, 54)
 	b1.pressed.connect(func():
 		G.sfx("click")
 		box.hide()
-		archives.show())
+		archives.show_mode("standard"))
 	box.add_child(b1)
 	btn_new = Button.new()
 	btn_new.text = "Новая игра"
@@ -144,7 +144,7 @@ func _ready() -> void:
 	btn_new.pressed.connect(_on_new)
 	box.add_child(btn_new)
 	btn_endless = Button.new()
-	btn_endless.text = "Бесконечный мир"
+	btn_endless.text = "Бесконечные миры"
 	btn_endless.pressed.connect(_play_endless)
 	box.add_child(btn_endless)
 	var b3 := Button.new()
@@ -230,6 +230,7 @@ func _ready() -> void:
 		G.sfx("click")
 		picker.hide()
 		archives.show()
+		archives.filter = "endless" if endless else "standard"
 		archives.start_new(endless, title))
 
 
@@ -240,27 +241,8 @@ func _open_journal(stats:bool) -> void:
 
 func _play_endless() -> void:
 	G.sfx("click")
-	var latest := -1
-	var newest := -1
-	for i in 15:
-		if not archives.cache.get(i,{}).get("endless",false):
-			continue
-		var stamp := FileAccess.get_modified_time(G.slot_path(i))
-		if stamp > newest or (stamp == newest and i == G.active_slot):
-			latest = i
-			newest = stamp
-	if latest >= 0:
-		archives.enter_saved(latest)
-	elif G.free_slot() >= 0:
-		archives.start_new(true, "")
-	else:
-		box.hide()
-		archives.show()
-		archives.message.text = "Все 15 мест заняты. Для бесконечного мира нужно свободное место."
-		return
-	if is_inside_tree():
-		box.hide()
-		archives.show()
+	box.hide()
+	archives.show_mode("endless")
 
 
 func _on_new() -> void:

@@ -322,6 +322,9 @@ func tick(dt: float) -> void:
 	_strain(dt)
 	_swim_tick(dt)
 	if camped and goal!="shore": return
+	# внутри можно быть только во сне или в забое
+	if inside and state!="sleep" and not (state=="work" and work_kind=="mine"): _end_mine()
+	if inside and state!="sleep" and not (state=="work" and work_kind=="mine"): inside=false
 	if goal == "raid" and not w.raid_on:
 		interrupt()
 	if w.raid_on and not G.is_fighter(prof) and hp>0 and goal not in ["shore","raid"] and state!="sleep":
@@ -516,6 +519,7 @@ func _idle(t: float) -> void:
 
 func interrupt() -> void:
 	if goal=="farm": _end_farm()
+	if goal=="mine" or work_kind=="mine": _end_mine()
 	if goal == "raid":
 		act = "Ожидает"
 	w.release_claim(self)
@@ -549,8 +553,8 @@ var post:=0
 func _raid_threat():
 	if w.stronghold!=null and G.is_fighter(prof):
 		if goal=="return_guard" or post!=0 or hp<=60 or not order.is_empty(): return null
-		return w.stronghold.threat(pos)
-	var thr = w.nearest_raider(pos)
+		return w.spread_foe(self,true)
+	var thr = w.spread_foe(self,false) if G.is_fighter(prof) else w.nearest_raider(pos)
 	if thr == null:
 		return null
 	var distance: float = pos.distance_to(thr.pos)
@@ -1067,6 +1071,7 @@ func _arrive() -> void:
 				if tools.has("pickaxe"):
 					t *= 0.65
 				_begin_work("mine", t, "Работает в шахте")
+				inside = true
 		"build":
 			var sb = w.get_building(int(gdata.bid))
 			if sb == null or sb.done:
@@ -1242,6 +1247,12 @@ func _work(dt: float) -> void:
 				_idle(0.3)
 				return
 		"gather", "mine":
+			if work_kind=="mine":
+				var shaft = w.get_building(claim_b)
+				if shaft==null or not shaft.done:
+					_end_mine()
+					_idle(0.3)
+					return
 			if snd_t <= 0.0:
 				snd_t = 1.0
 				if work_kind=="mine" or w.obj_at(gdata.cell).t not in ["bush","mush","apple"]:
@@ -1368,6 +1379,29 @@ func _end_mine() -> void:
 	if b != null:
 		b.users = maxi(0, int(b.users) - 1)
 	claim_b = 0
+	if inside and state!="sleep": _exit_mine(b)
+
+
+# Шахтёр выходит на свободную проходимую клетку у входа.
+func _exit_mine(b) -> void:
+	inside = false
+	var cells:Array=[]
+	if b!=null:
+		cells=[w.entrance(b)]+w.access_cells(b)
+	cells=cells.filter(func(c): return w.walkable_px(w.center_of(c)) and (w.stronghold==null or w.stronghold.inside(c)))
+	for c in cells:
+		var free:=true
+		for other in w.villagers:
+			if other!=self and other.alive and not other.inside and other.pos.distance_squared_to(w.center_of(c))<196.0:
+				free=false
+				break
+		if free:
+			pos=w.center_of(c)
+			return
+	if cells.is_empty():
+		if w.walkable_px(pos): return
+		cells=w.land_cells_near(pos,4,1)
+	if not cells.is_empty(): pos=w.center_of(cells[0])
 
 
 func _end_farm() -> void:
@@ -1621,7 +1655,10 @@ func sprite_cell() -> Vector2i:
 
 
 func to_dict() -> Dictionary:
-	return {"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
+	var shift:Dictionary={}
+	if inside and state=="work" and work_kind=="mine":
+		shift={"bid":claim_b,"res":str(gdata.res),"left":timer,"tot":work_tot}
+	return {"mine":shift,"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
 		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted,"saddle_distance":saddle_distance,"saddle_rest":saddle_rest, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools,"pocket":pocket.duplicate(), "armor": armor, "arrows": arrows, "home": home, "fem": female, "vo": voice, "vp": vpitch}
 
 
@@ -1659,6 +1696,17 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	v.female = bool(d.get("fem", G.NAMES_F.has(v.vname)))
 	v.voice = int(d.get("vo", 1))
 	v.vpitch = float(d.get("vp", 1.0))
+	var shift:Dictionary=d.get("mine",{})
+	if not shift.is_empty():
+		v.state="work"
+		v.work_kind="mine"
+		v.goal="mine"
+		v.claim_b=int(shift.bid)
+		v.gdata={"bid":v.claim_b,"res":str(shift.res)}
+		v.timer=float(shift.left)
+		v.work_tot=float(shift.tot)
+		v.inside=true
+		v.act="Работает в шахте"
 	return v
 
 var flinch:=0.0

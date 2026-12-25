@@ -298,27 +298,23 @@ func enemy_tick(a,dt:float) -> void:
 	var b=w.buildings.get(w.bgrid[breach.y*w.W+breach.x])
 	var target=null
 	var best:=INF
-	var rank:=INF
 	var ranged:bool=a.enemy=="bow"
 	var reach:=160.0 if ranged else 33.0
+	# у каждого врага своё место в строю перед стеной
+	var spread:=Vector2(tangent)*float(int(a.get_instance_id()%5)-2)*13.0
 	if not inside(w.cell_of(a.pos),14):
-		a._raid_walk(w.center_of(breach)+Vector2(normal)*32,SPEED[a.enemy],dt)
+		a._raid_walk(w.center_of(breach)+Vector2(normal)*32+spread,SPEED[a.enemy],dt)
 		return
-	for v in w.villagers:
-		if not v.alive or v.inside or v.post!=0: continue
-		var d:float=a.pos.distance_to(v.pos)
-		var priority:=d*(0.55 if v.spartan and d<210 else 1.0)
-		if priority<rank or (v.spartan and d<reach):
-			rank=priority
-			best=d
-			target=v
-			if v.spartan and d<reach: break
+	a.focus_t-=dt
+	target=w.victim(a,INF,reach,true)
+	if target!=null: best=a.pos.distance_to(target.pos)
 	var entry:Vector2=w.center_of(breach)
 	var outside:bool=(a.pos-entry).dot(Vector2(normal))> -14
 	var engaged:bool=target!=null and best<=reach and (ranged or not inside(w.cell_of(target.pos)))
 	var assault:bool=outside and b!=null and not engaged
 	var dest:Vector2=entry+Vector2(normal)*32 if outside else (target.pos if target!=null else entry)
 	if outside and b==null: dest=entry-Vector2(normal)*32
+	if outside and b!=null: dest+=spread
 	if assault and not ranged and a.pos.distance_to(dest)>13:
 		a._raid_walk(dest,SPEED[a.enemy],dt)
 		return
@@ -398,7 +394,7 @@ func threat(pos:Vector2):
 
 func intercept(v)->bool:
 	if not G.is_fighter(v.prof): return false
-	var foe=threat(v.pos)
+	var foe=w.spread_foe(v,true)
 	return foe!=null and v._start_hunt(foe)
 
 func station(v)->bool:

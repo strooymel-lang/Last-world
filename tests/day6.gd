@@ -9,6 +9,7 @@ static func run(root)->void:
 	# цены строительства вдвое ниже, улучшения по прежней базе
 	var halved:=true
 	for t in G.BUILD:
+		if t=="townhall": continue
 		var cost:Dictionary=G.build_cost(t)
 		for k in G.BUILD[t].cost:
 			halved=halved and int(cost[k])==maxi(1,ceili(int(G.BUILD[t].cost[k])/2.0))
@@ -25,6 +26,7 @@ static func run(root)->void:
 	night(root,w)
 	winter(root,w)
 	preload("res://tests/day6b.gd").run(root)
+	preload("res://tests/day6c.gd").run(root)
 	G.settings=saved
 	G.apply_settings()
 	w.free()

@@ -103,7 +103,8 @@ const OBJ := {
 }
 
 const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "farm", "well", "workshop", "sawmill", "mine", "wall", "gate", "tower", "barracks","clinic","glasshouse"]
-const HALL_UP := {2: {"cost": {"wood": 80, "stone": 50, "plank": 20}, "pop": 6, "time": 90.0}, 3: {"cost": {"wood": 150, "stone": 100, "iron": 15, "plank": 40}, "pop": 10, "time": 140.0}}
+# Ратуша дороже: уровень 2 — вдвое против прежнего, уровень 3 — в полтора раза (округление вверх).
+const HALL_UP := {2: {"cost": {"wood": 160, "stone": 100, "plank": 40}, "pop": 6, "time": 90.0}, 3: {"cost": {"wood": 225, "stone": 150, "iron": 23, "plank": 60}, "pop": 10, "time": 140.0}}
 const BUILD := {
 
 	"townhall": {"name": "Ратуша", "desc": "Центр посёлка: уровни развития, новые здания. Одна на посёлок.", "cost": {"wood": 180, "stone": 120, "iron": 12}, "time": 70.0, "size": [3, 3], "tex": "b_townhall", "solid": true},
@@ -415,6 +416,8 @@ func texture_slot() -> int:
 func build_cost(t:String) -> Dictionary:
 	var out := {}
 	var base: Dictionary = BUILD[t].cost
+	# Ратуша — исключение из половинных цен: постройка стоит полную базу.
+	if t=="townhall": return base.duplicate()
 	for k in base:
 		out[k] = 0 if int(base[k])<=0 else maxi(1,ceili(int(base[k])/2.0))
 	return out

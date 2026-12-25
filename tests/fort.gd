@@ -136,7 +136,7 @@ static func run(root) -> void:
 			archive.refresh()
 			archive.begin_name(free)
 			var row=archive.list.get_child(archive.list.get_child_count()-1)
-			var enter=row.get_child(2)
+			var enter=row.get_meta("enter")
 			root.check("Вход доступен при переименовании",enter.text=="Войти" and not enter.disabled)
 			archive.edit_name.text="Черновик"
 			enter.pressed.emit()

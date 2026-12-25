@@ -13,7 +13,11 @@ var save_name:Button
 func mode_name(data:Dictionary)->String:
 	return ENDLESS if data.get("endless",false) else STANDARD
 
-var list := VBoxContainer.new()
+var list := GridContainer.new()
+# "" — все миры, "standard" — только выживание, "endless" — только бесконечные
+var filter := ""
+var header_label := Label.new()
+const PREVIEW := preload("res://assets/realms.webp")
 var message := Label.new()
 signal request_new
 var folder := LineEdit.new()
@@ -45,7 +49,7 @@ func _ready() -> void:
 	add_child(box)
 	var header := HBoxContainer.new()
 	box.add_child(header)
-	var h := Label.new()
+	var h := header_label
 	h.text = "ХРОНИКИ   /   15 МИРОВ"
 	h.size_flags_horizontal = SIZE_EXPAND_FILL
 	h.add_theme_color_override("font_color",Color("ffdb93"))
@@ -77,7 +81,11 @@ func _ready() -> void:
 	scroll.size_flags_vertical=SIZE_EXPAND_FILL
 	local.add_child(scroll)
 	list.size_flags_horizontal=SIZE_EXPAND_FILL
+	list.add_theme_constant_override("h_separation",12)
+	list.add_theme_constant_override("v_separation",12)
 	scroll.add_child(list)
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.resized.connect(func(): list.columns=maxi(1,int(scroll.size.x/262.0)))
 	var cloud := VBoxContainer.new()
 	cloud.name="Облако · WebDAV"
 	tabs.add_child(cloud)
@@ -131,32 +139,65 @@ func refresh() -> void:
 		var prefix:="%02d  ·  "%(i+1)
 		if not d.is_empty(): prefix+=mode_name(d)+"  ·  "
 		slot.add_item(prefix+name_text)
-		if not exists: continue
-		var row := HBoxContainer.new()
-		list.add_child(row)
-		var label:=Label.new()
-		label.text="%02d   %s   "%[i+1,mode_name(d) if not d.is_empty() else "—"]
-		label.custom_minimum_size.x=207
-		label.add_theme_color_override("font_color",Color("ffda93") if d.get("endless",false) else Color("a7dbcc"))
-		row.add_child(label)
-		var details:=VBoxContainer.new()
-		details.size_flags_horizontal=SIZE_EXPAND_FILL
-		row.add_child(details)
-		var info:=Label.new()
-		info.clip_text=true
-		info.text=name_text
-		details.add_child(info)
-		if not d.is_empty():
-			var stats:=Label.new()
-			stats.add_theme_font_size_override("font_size",15)
-			stats.add_theme_color_override("font_color",Color("c6bfaf"))
-			stats.text="День %d   ·   Жителей %d"%[1+int(float(d.time)/G.DAY_LEN),d.people]
-			details.add_child(stats)
-		button(row,"Войти",open_world.bind(i)).disabled=d.is_empty()
-		button(row,"Переименовать",begin_name.bind(i)).disabled=d.is_empty() or edit_slot>=0
-		button(row,"Удалить",erase_world.bind(i)).disabled=edit_slot>=0
+		if not exists or not shown(d): continue
+		list.add_child(card(i,d,name_text))
 	slot.select(G.active_slot)
-	if list.get_child_count()==0: message.text="Пока нет миров. Выбери режим и нажми «Создать»."
+	header_label.text={"":"ХРОНИКИ   /   15 МИРОВ","standard":"ВЫЖИВАНИЕ   /   МИРЫ","endless":"БЕСКОНЕЧНЫЕ МИРЫ"}[filter]
+	if list.get_child_count()==0:
+		message.text={"":"Пока нет миров. Выбери режим и нажми «Создать».","standard":"Пока нет миров выживания. Нажми «Новый мир».","endless":"Пока нет бесконечных миров. Нажми «Новый мир»."}[filter]
+	elif message.text.begins_with("Пока нет"): message.text=""
+
+# Мир с нечитаемыми данными не имеет режима — показываем в обоих списках, чтобы не потерять.
+func shown(d:Dictionary)->bool:
+	if filter=="" or d.is_empty(): return true
+	return bool(d.get("endless",false))==(filter=="endless")
+
+func show_mode(value:String)->void:
+	filter=value
+	message.text=""
+	if visible: refresh()
+	else: show()
+
+func card(i:int,d:Dictionary,name_text:String)->PanelContainer:
+	var panel:=PanelContainer.new()
+	panel.custom_minimum_size=Vector2(250,262)
+	var v:=VBoxContainer.new()
+	v.add_theme_constant_override("separation",3)
+	panel.add_child(v)
+	var icon:=TextureRect.new()
+	var cut:=AtlasTexture.new()
+	cut.atlas=PREVIEW
+	cut.region=Rect2(556,315,424,260) if d.get("endless",false) else Rect2(99,315,424,260)
+	icon.texture=cut
+	icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	icon.custom_minimum_size=Vector2(0,92)
+	v.add_child(icon)
+	var title:=Label.new()
+	title.clip_text=true
+	title.text=name_text
+	title.add_theme_color_override("font_color",Color("ffda93") if d.get("endless",false) else Color("a7dbcc"))
+	v.add_child(title)
+	var stats:=Label.new()
+	stats.add_theme_font_size_override("font_size",14)
+	stats.add_theme_color_override("font_color",Color("c6bfaf"))
+	var stamp:=int(FileAccess.get_modified_time(G.slot_path(i)))+int(Time.get_time_zone_from_system().bias)*60
+	var date:=Time.get_datetime_dict_from_unix_time(stamp)
+	stats.text="%02d · %s\n%02d.%02d.%d" % [i+1,mode_name(d) if not d.is_empty() else "режим не определён",date.day,date.month,date.year]
+	if not d.is_empty(): stats.text+="  ·  день %d  ·  жителей %d"%[1+int(float(d.time)/G.DAY_LEN),d.people]
+	stats.clip_text=true
+	v.add_child(stats)
+	var enter:=button(v,"Войти",open_world.bind(i))
+	enter.disabled=d.is_empty()
+	panel.set_meta("enter",enter)
+	var row:=HBoxContainer.new()
+	v.add_child(row)
+	var rename:=button(row,"Имя",begin_name.bind(i))
+	rename.disabled=d.is_empty() or edit_slot>=0
+	var remove:=button(row,"Удалить",erase_world.bind(i))
+	remove.disabled=edit_slot>=0
+	for b in [rename,remove]: b.size_flags_horizontal=SIZE_EXPAND_FILL
+	return panel
 
 func begin_name(i:int)->void:
 	var saved:=G.read_slot(i)

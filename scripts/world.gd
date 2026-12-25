@@ -1908,7 +1908,7 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0, re
 			take_stock(str(k), int(price[k]))
 	var info: Dictionary = G.BUILD[t]
 	var rs2 := rot_size(t, rot)
-	var b := {"half": not repair,"price_scale":3,"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": rs2.x, "sy": rs2.y, "rot": rot,
+	var b := {"half": not repair,"full_hall": t=="townhall" and not repair,"price_scale":3,"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": rs2.x, "sy": rs2.y, "rot": rot,
 		"prog": 0.0, "done": false, "time": 4.0*float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0, "upg": 0.0, "upg_t": 1.0, "upg_stamp": 0.0, "pri": false}
 	next_bid += 1
 	buildings[b.id] = b
@@ -2021,6 +2021,8 @@ func demolish(b: Dictionary,destroyed:=false) -> void:
 	var frac := 0.0 if destroyed else refund_fraction(b)
 	# возврат от той цены, что была заплачена: старые постройки стоили полную
 	var paid: Dictionary = G.build_cost(b.type) if b.get("half", false) else G.BUILD[b.type].cost
+	# ратуша, оплаченная до подорожания, возвращает ровно то, что за неё отдали
+	if b.type=="townhall" and b.get("half",false) and not b.get("full_hall",false): paid={"wood":90,"stone":60,"iron":6}
 	for k in paid:
 		add_stock(str(k), int(floor(float(paid[k]) * frac * int(b.get("price_scale",1))/3.0)))
 	for fc in footprint_cells(b):
@@ -2473,6 +2475,80 @@ func nearest_villager(pos: Vector2, r: float) -> Variant:
 				bd = d
 				best = v
 	return best
+
+
+# Цель для налётчика: соседние жители делятся между врагами, а не достаются все одному.
+func victim(a, r: float, reach: float = 33.0, skip_post: bool = false) -> Variant:
+	if a.focus != 0 and a.focus_t > 0.0:
+		for v in villagers:
+			if v.id == a.focus:
+				if v.alive and not v.inside and not (skip_post and v.post != 0) and a.pos.distance_to(v.pos) < r:
+					return v
+				break
+	var taken := {}
+	for o in animals:
+		if o != a and o.alive and o.raider and o.focus != 0:
+			taken[o.focus] = int(taken.get(o.focus, 0)) + 1
+	var best = null
+	var rank := INF
+	for v in villagers:
+		if not v.alive or v.inside or (skip_post and v.post != 0): continue
+		var d: float = a.pos.distance_to(v.pos)
+		if d >= r: continue
+		# спартанец в пределах удара забирает внимание на себя
+		if v.spartan and d < reach:
+			best = v
+			break
+		var score := d * (0.55 if v.spartan and d < 210.0 else 1.0) + 90.0 * int(taken.get(v.id, 0)) - (30.0 if v.id == a.focus else 0.0)
+		if score < rank:
+			rank = score
+			best = v
+	a.focus = 0 if best == null else int(best.id)
+	a.focus_t = 1.0 + 0.1 * float(a.get_instance_id() % 6)
+	return best
+
+
+# Цель для защитника: враги распределяются между бойцами.
+func spread_foe(guard, inside_only: bool) -> Variant:
+	var taken := {}
+	for v in villagers:
+		if v != guard and v.alive and v.state == "hunt" and v.hunt_target != null:
+			taken[v.hunt_target] = int(taken.get(v.hunt_target, 0)) + 1
+	var best = null
+	var rank := INF
+	for a in animals:
+		if not a.alive or not a.raider: continue
+		if inside_only and not stronghold.inside(cell_of(a.pos), 7): continue
+		var score: float = guard.pos.distance_to(a.pos) + 120.0 * int(taken.get(a, 0))
+		if score < rank:
+			rank = score
+			best = a
+	return best
+
+
+# Налётчики не слипаются в одну колонну.
+func _separate_raiders() -> void:
+	var bins := {}
+	for a in animals:
+		if not a.alive or not a.raider: continue
+		var cell := cell_of(a.pos)
+		var index := cell.x + cell.y * W
+		var nearby: Array = []
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var key := index + dy * W + dx
+				if bins.has(key): nearby.append_array(bins[key])
+		if not bins.has(index): bins[index] = []
+		bins[index].append(a)
+		for u in nearby:
+			var delta: Vector2 = a.pos - u.pos
+			if delta.length_squared() >= 196.0: continue
+			var axis := delta.normalized() if delta.length_squared() > 0.001 else Vector2.RIGHT.rotated(float(a.get_instance_id() % 628) * 0.01)
+			var push := axis * (14.0 - delta.length()) * 0.25
+			for pair in [[a, push], [u, -push]]:
+				var np: Vector2 = pair[0].pos + pair[1]
+				if walkable_px(np) and (not in_water_px(np) or in_water_px(pair[0].pos)):
+					pair[0].pos = np
 
 
 func short_of_food() -> bool:
@@ -2971,6 +3047,7 @@ func _sim(dt: float) -> void:
 	_advance_arrows(dt,in_flight)
 	province.tick(dt)
 	_separate_villagers()
+	_separate_raiders()
 	# ратуша развивается автоматически, когда поселение доросло и накопило ресурсы.
 	# Это открывает следующие уровни для домов и остальных построек.
 	for hall in buildings.values():
@@ -5164,7 +5241,7 @@ func load_dict(d: Dictionary) -> bool:
 			stock.wood=get_stock("wood")+24
 			stock.stone=get_stock("stone")+8
 			continue
-		var b := {"price_scale":int(bd.get("price_scale",1)),"service":float(bd.get("service",12.0 if bd.type=="clinic" else 45.0)),"restoring":bool(bd.get("restoring",false)),"wounds":float(bd.get("wounds",0)),"fix":bool(bd.get("fix",false)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
+		var b := {"half":bool(bd.get("half",false)),"full_hall":bool(bd.get("full_hall",false)),"price_scale":int(bd.get("price_scale",1)),"service":float(bd.get("service",12.0 if bd.type=="clinic" else 45.0)),"restoring":bool(bd.get("restoring",false)),"wounds":float(bd.get("wounds",0)),"fix":bool(bd.get("fix",false)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
 			"tender": 0, "users": 0, "cd": 0.0, "rot": int(bd.get("rot", 0)), "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false, "fuel": float(bd.get("fuel", 100.0))}
 		# Старые сохранения уже оплатили перестройку.
@@ -5193,6 +5270,12 @@ func load_dict(d: Dictionary) -> bool:
 	villagers = []
 	for vd in d.v:
 		villagers.append(Villager.from_dict(vd, self))
+	# вернуть смены в забое; если шахты нет — житель выходит наружу
+	for v in villagers:
+		if not v.inside: continue
+		var shaft = get_building(v.claim_b)
+		if shaft!=null and shaft.done: shaft.users=int(shaft.users)+1
+		else: v.interrupt()
 	animals = []
 	for ad in d.a:
 		animals.append(Animal.from_dict(ad, self))

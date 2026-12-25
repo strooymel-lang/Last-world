@@ -24,6 +24,9 @@ var btn_hints: Button
 var hint_ver_shown := -1
 var pscroll: ScrollContainer
 var gesture=preload("res://scripts/panel_gesture.gd").new()
+const Handbook=preload("res://scripts/handbook.gd")
+var help_tab:=0 # 0 — советы, 1 — справочник
+var book_section:=0
 var site_pad=preload("res://scripts/site_pad.gd").new()
 var craft_rows:Dictionary={}
 var stock_lines:Dictionary={}
@@ -504,7 +507,9 @@ func _build_ui() -> void:
 		fortbar.grow_horizontal=Control.GROW_DIRECTION_BEGIN
 		fortbar.offset_right=-32
 		fortbar.offset_top=82
-		golden=_btn("Залп",func():world.stronghold.volley(),150)
+		golden=_btn("Залп",func():world.stronghold.volley(),168)
+		# текст прижат вправо: стрелки слева больше не перекрывают подпись
+		golden.alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		golden.add_theme_color_override("font_color",Color("ffd264"))
 		golden.draw.connect(func():
 			for i in 3:
@@ -774,9 +779,20 @@ func _show_hints() -> void:
 
 
 func _build_hints() -> void:
-	var box := _open_panel("Советы", "hints")
+	var box := _open_panel("Советы" if help_tab == 0 else "Справочник", "hints")
 	world.hint_unread = 0
 	hint_ver_shown = world.hint_ver
+	var switch := HBoxContainer.new()
+	box.add_child(switch)
+	for i in 2:
+		var b := _btn(["Советы", "Справочник"][i], func():
+			help_tab = i
+			_build_hints(), 0, "BtnGo" if i == help_tab else "BtnMenu")
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		switch.add_child(b)
+	if help_tab == 1:
+		Handbook.build(self, box, book_section)
+		return
 	if world.hint_log.is_empty():
 		var e := Label.new()
 		e.text = "Советов пока нет."
@@ -1588,7 +1604,7 @@ func _process(delta: float) -> void:
 				crew_label.text = world.site_caption(site)
 	if panel_kind == "chat" and chat_ver_shown != world.chat_ver:
 		_refresh_chat()
-	if panel_kind == "hints" and hint_ver_shown != world.hint_ver and gesture.down==null:
+	if panel_kind == "hints" and help_tab == 0 and hint_ver_shown != world.hint_ver and gesture.down==null:
 		var offset:=pscroll.scroll_vertical
 		_build_hints()
 		pscroll.set_deferred("scroll_vertical",offset)
@@ -1644,7 +1660,7 @@ func _update_hud() -> void:
 	G.game_music(G.playlist(world))
 	if golden!=null:
 		var charge:=int(world.stronghold.data.get("charge",0))
-		golden.text="     Залп!" if not world.stronghold.rain.is_empty() else "     Залп %d%%"%charge
+		golden.text="Залп!  " if not world.stronghold.rain.is_empty() else "Залп %d%%  "%charge
 		golden.disabled=charge<100 or world.raiders_alive()==0
 		golden.queue_redraw()
 	for k in top_labels:

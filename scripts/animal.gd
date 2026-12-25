@@ -36,6 +36,8 @@ const STATS := {
 var kind := "deer"
 var lod_dt:=0.0
 var march_delay:=0.0
+var focus:=0
+var focus_t:=0.0
 var render_prev:=Vector2.ZERO
 var pos := Vector2.ZERO
 var gait_velocity := Vector2.ZERO
@@ -419,9 +421,10 @@ func _raid_ai(st: Dictionary, spd: float, dt: float) -> void:
 			if pos.distance_to(w.settlement_center())>point.distance_to(w.settlement_center()):
 				_raid_walk(point,spd,dt)
 				return
-	var v = w.nearest_villager(pos, 150.0)
+	focus_t -= dt
+	var v = w.victim(self, 150.0)
 	if v == null:
-		v = w.nearest_villager(pos, 99999.0)
+		v = w.victim(self, 99999.0)
 	if v == null:
 		state = "stalk"
 		_raid_walk(w.settlement_center(), spd, dt)
