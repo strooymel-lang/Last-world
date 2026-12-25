@@ -210,7 +210,7 @@ func _herd_tick(dt: float) -> bool:
 		pen = 0
 		home = pos
 		return false
-	var room := Rect2(b.x * World.T + 14, b.y * World.T + 34, b.sx * World.T - 28, b.sy * World.T - 46)
+	var room := Rect2(b.x * w.T + 14, b.y * w.T + 34, b.sx * w.T - 28, b.sy * w.T - 46)
 	if not room.has_point(pos):
 		pos = pos.clamp(room.position, room.end - Vector2.ONE)
 	timer -= dt
