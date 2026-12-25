@@ -60,4 +60,17 @@ func _run() -> void:
 				Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0,
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576.0])
+	# диагностика: сколько стоит слой воды на дальнем плане
+	if "water" in w and w.water != null:
+		for quality in [[3, "ультра"], [0, "низкая"]]:
+			G.choose_profile(quality[0])
+			Engine.max_fps = 0
+			gs.cam.zoom = Vector2(0.55, 0.55)
+			w._clear_chunks()
+			w.water.visible = false
+			for i in 60: await get_tree().process_frame
+			var start := Time.get_ticks_usec()
+			for i in 150: await get_tree().process_frame
+			print("BENCH %s далеко БЕЗ ВОДЫ: кадр %.2f мс" % [quality[1], float(Time.get_ticks_usec() - start) / 150000.0])
+			w.water.visible = true
 	get_tree().quit()

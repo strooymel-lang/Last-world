@@ -50,3 +50,7 @@ static func icon(kind: String, size: Vector2i) -> Image:
 	img.convert(Image.FORMAT_RGBA8)
 	img.resize(size.x, size.y, Image.INTERPOLATE_NEAREST if tier == 0 else Image.INTERPOLATE_LANCZOS)
 	return img
+
+
+static func release() -> void:
+	_sheets.clear()

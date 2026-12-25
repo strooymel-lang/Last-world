@@ -27,10 +27,15 @@ jobs:
         run: |
           godot --headless --path . --import > /dev/null 2>&1 || true
           timeout 560 xvfb-run -a -s "-screen 0 1280x576x24" godot --path . --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x576 res://tools/shots.tscn 2>&1 | tee shots.log || true
+      - name: Leaks and errors (verbose)
+        timeout-minutes: 8
+        run: |
+          timeout 240 godot --headless --verbose --path . res://tests/smoke.tscn > verbose.log 2>&1 || true
+          grep -E -A2 "Lambda capture|Leaked instance|Resource still in use|Orphan StringName|SCRIPT ERROR|SHADER ERROR|^ERROR|ObjectDB|resources still|^ИТОГО|^FAIL" verbose.log | grep -v "Orphan StringName" > leaks.log || true
       - name: Frame time before and after (same scene)
         timeout-minutes: 20
         run: |
-          git worktree add -q /tmp/before bc8c934
+          git worktree add -q /tmp/before f01cdd9
           mkdir -p /tmp/before/tools && cp tools/bench.gd tools/bench.tscn /tmp/before/tools/
           godot --headless --path /tmp/before --import > /dev/null 2>&1 || true
           for i in 1 2 3; do
@@ -42,7 +47,7 @@ jobs:
       - name: Store screenshots on visual-shots branch
         run: |
           mkdir -p build/shots
-          cp shots.log bench.log build/shots/
+          cp shots.log bench.log leaks.log build/shots/
           cd build/shots
           git init -q && git checkout -qb visual-shots
           git add -A && git -c user.name=ci -c user.email=ci@example.com commit -qm "shots ${GITHUB_SHA::7}"

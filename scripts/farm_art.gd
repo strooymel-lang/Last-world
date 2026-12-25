@@ -79,3 +79,7 @@ static func draw(w, b: Dictionary, cut: float, sown: float) -> void:
 
 static func _put(w, tex: Texture2D, foot: Vector2, index: int, height: float, alpha: float) -> void:
 	w.draw_texture_rect_region(tex, Rect2(foot.x - 10, foot.y - 27.0 * height, 20, 28.0 * height), frame(index), Color(1, 1, 1, alpha))
+
+
+static func release() -> void:
+	_sheets.clear()

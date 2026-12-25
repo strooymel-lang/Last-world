@@ -148,3 +148,8 @@ func _draw() -> void:
 			draw_set_transform(p.pos, turn, Vector2(size, size * (0.45 + 0.55 * absf(cos(turn * 1.7)))))
 			draw_texture(leaf, Vector2(-5, -3), color)
 			draw_set_transform(Vector2.ZERO)
+
+
+static func release() -> void:
+	_leaf = null
+	_dot = null

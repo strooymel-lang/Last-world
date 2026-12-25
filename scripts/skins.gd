@@ -49,3 +49,7 @@ static func wall_region(level: int, mask: int) -> Rect2:
 static func gate_region(level: int, opened: bool) -> Rect2:
 	var s := scale()
 	return Rect2(((clampi(level, 1, 3) - 1) * 2 + int(opened)) * 38 * s, 3 * 42 * s, 36 * s, 54 * s)
+
+
+static func release() -> void:
+	_cache.clear()

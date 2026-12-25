@@ -374,9 +374,12 @@ func _toast(text: String) -> void:
 	while toast_box.get_child_count() > 5:
 		toast_box.get_child(0).queue_free()
 		toast_box.remove_child(toast_box.get_child(0))
-	get_tree().create_timer(8.0).timeout.connect(func():
-		if is_instance_valid(l):
-			l.queue_free())
+	# таймер принадлежит самой надписи и исчезает вместе с ней:
+	# лямбда общего таймера переживала надпись и сыпала «Lambda capture was freed»
+	var life := l.create_tween()
+	life.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	life.tween_interval(8.0)
+	life.tween_callback(l.queue_free)
 
 
 func _banner(text: String, kind: String) -> void:

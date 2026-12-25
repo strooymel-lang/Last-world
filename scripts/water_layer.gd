@@ -2,15 +2,20 @@ extends Node2D
 # Море и водоёмы одним слоем с шейдером: волны не требуют перерисовки,
 # куски вне экрана движок отсекает сам.
 
-const ART := [preload("res://assets/water_0.png"), preload("res://assets/water_1.png"), preload("res://assets/water_2.png")]
+# load по требованию: в видеопамяти только узор текущего уровня
+const ART := ["res://assets/water_0.png", "res://assets/water_1.png", "res://assets/water_2.png"]
 const SHADER := preload("res://shaders/water.gdshader")
+const OPEN_SHADER := preload("res://shaders/water_open.gdshader")
 const BLOCK := 24
 
 var world
-var mat := ShaderMaterial.new()
+var mat := ShaderMaterial.new()      # берег
+var open_mat := ShaderMaterial.new() # открытая вода
 var mask: ImageTexture
 var blocks: Array[Node2D] = []
-var cells: Array = []      # клетки воды и берега по блокам
+var cells: Array = []      # клетки берега по блокам
+var open_cells: Array = []
+var open_blocks: Array[Node2D] = []
 var stamp := [0, 0]
 var wait := 0.0
 var tier := -1
@@ -19,7 +24,8 @@ static var _art := {}
 
 static func art(level: int) -> Texture2D:
 	if not _art.has(level):
-		var img: Image = ART[level].get_image()
+		_art.clear()
+		var img: Image = (load(ART[level]) as Texture2D).get_image()
 		if img.is_compressed(): img.decompress()
 		img.generate_mipmaps()
 		_art[level] = ImageTexture.create_from_image(img)
@@ -28,14 +34,21 @@ static func art(level: int) -> Texture2D:
 
 func _ready() -> void:
 	mat.shader = SHADER
+	open_mat.shader = OPEN_SHADER
 	var per := ceili(float(World.W) / BLOCK)
-	for i in per * per:
-		var node := Node2D.new()
-		node.material = mat
-		node.draw.connect(_paint.bind(i))
-		add_child(node)
-		blocks.append(node)
-		cells.append(PackedInt32Array())
+	for pair in [[blocks, cells, mat], [open_blocks, open_cells, open_mat]]:
+		for i in per * per:
+			var node := Node2D.new()
+			node.material = pair[2]
+			node.draw.connect(_paint.bind(node, pair[1], i))
+			add_child(node)
+			pair[0].append(node)
+			pair[1].append(PackedInt32Array())
+
+
+func _set_both(key: String, value) -> void:
+	mat.set_shader_parameter(key, value)
+	open_mat.set_shader_parameter(key, value)
 
 
 func reset() -> void:
@@ -49,12 +62,13 @@ func _process(delta: float) -> void:
 	var level: int = G.texture_slot()
 	if level != tier:
 		tier = level
-		mat.set_shader_parameter("tier", level)
-		mat.set_shader_parameter("art", art(level))
-	mat.set_shader_parameter("t", world.anim_t)
-	mat.set_shader_parameter("snow", clampf(world.snow_cover, 0.0, 1.0))
-	mat.set_shader_parameter("rain", 1.0 if world.weather in ["rain", "storm"] else 0.0)
-	mat.set_shader_parameter("motion", [0.6, 1.0, 1.0, 1.0][clampi(int(G.settings.motion), 0, 3)])
+		_set_both("tier", level)
+		_set_both("art", art(level))
+	_set_both("t", world.anim_t)
+	_set_both("snow", clampf(world.snow_cover, 0.0, 1.0))
+	_set_both("rain", 1.0 if world.weather in ["rain", "storm"] else 0.0)
+	_set_both("motion", [0.6, 1.0, 1.0, 1.0][clampi(int(G.settings.motion), 0, 3)])
+	_set_both("far_view", world.camera != null and world.camera.zoom.x < 0.85)
 	wait -= delta
 	if wait <= 0.0:
 		wait = 0.4
@@ -74,8 +88,10 @@ func sync() -> void:
 	var data := PackedByteArray()
 	data.resize(w * h * 2)
 	var lists: Array = []
+	var open_lists: Array = []
 	for i in blocks.size():
 		lists.append(PackedInt32Array())
+		open_lists.append(PackedInt32Array())
 	var per := ceili(float(w) / BLOCK)
 	for y in h:
 		for x in w:
@@ -108,27 +124,46 @@ func sync() -> void:
 			if seen[i] == 0:
 				continue
 			var near := false
+			var all := true
 			for dy in range(-1, 2):
 				for dx in range(-1, 2):
 					var nx := clampi(x + dx, 0, w - 1)
 					var ny := clampi(y + dy, 0, h - 1)
 					if data[(ny * w + nx) * 2] != 0:
 						near = true
-			if near:
+					else:
+						all = false
+			if all:
+				open_lists[(y / BLOCK) * per + x / BLOCK].append(i)
+			elif near:
 				lists[(y / BLOCK) * per + x / BLOCK].append(i)
 	var img := Image.create_from_data(w, h, false, Image.FORMAT_RG8, data)
 	if mask == null:
 		mask = ImageTexture.create_from_image(img)
-		mat.set_shader_parameter("mask", mask)
+		_set_both("mask", mask)
 	else:
 		mask.update(img)
 	for i in blocks.size():
 		if lists[i] != cells[i]:
 			cells[i] = lists[i]
 			blocks[i].queue_redraw()
+		if open_lists[i] != open_cells[i]:
+			open_cells[i] = open_lists[i]
+			open_blocks[i].queue_redraw()
 
 
-func _paint(block: int) -> void:
-	var node := blocks[block]
-	for i in cells[block]:
-		node.draw_rect(Rect2((i % World.W) * World.T, (i / World.W) * World.T, World.T, World.T), Color.WHITE)
+# подряд идущие клетки строки рисуются одним прямоугольником
+func _paint(node: Node2D, lists: Array, block: int) -> void:
+	var list: PackedInt32Array = lists[block]
+	var n := 0
+	while n < list.size():
+		var first := list[n]
+		var count := 1
+		while n + count < list.size() and list[n + count] == first + count and (first + count) % World.W != 0:
+			count += 1
+		node.draw_rect(Rect2((first % World.W) * World.T, (first / World.W) * World.T, World.T * count, World.T), Color.WHITE)
+		n += count
+
+
+static func release() -> void:
+	_art.clear()

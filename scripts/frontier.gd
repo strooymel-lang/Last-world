@@ -252,3 +252,7 @@ func meadow(dark: bool) -> Texture2D:
 			img.set_pixel(x,y-1,base.lerp(Color("cbd673"),rng.randf_range(0.1,0.38)))
 	textures[key] = ImageTexture.create_from_image(img)
 	return textures[key]
+
+
+static func release() -> void:
+	textures.clear()

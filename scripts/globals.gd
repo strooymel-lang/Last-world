@@ -315,6 +315,13 @@ func _process(delta: float) -> void:
 		_music_old.stop()
 
 
+# Общие кэши картинок лежат в static-переменных и сами при выходе не освобождаются.
+func _exit_tree() -> void:
+	for path in ["res://scripts/skins.gd", "res://scripts/items.gd", "res://scripts/farm_art.gd", "res://scripts/water_layer.gd", "res://scripts/foliage.gd", "res://scripts/frontier.gd"]:
+		load(path).release()
+	_tex.clear()
+
+
 func _refresh_item_icons() -> void:
 	for name in ["i_pickaxe","i_axe","i_spear"]:
 		if _tex.has(name): _tex[name].update(preload("res://scripts/items.gd").icon(name.substr(2),Vector2i(32,32)))
