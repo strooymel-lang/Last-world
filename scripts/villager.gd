@@ -122,6 +122,7 @@ var chat_cd := 0.0
 var alive := true
 var reveal_cd := 0.0
 var hunt_target = null
+var herd_beast = null
 var chase_left := 0.0
 var chase_stall := 0.0
 var best_distance := INF
@@ -295,7 +296,7 @@ func _strain(dt: float) -> void:
 			_idle(0.0)
 	elif state == "hunt" or (state == "work" and work_kind not in ["warm", "drink", "eat"]):
 		fatigue = minf(100.0, fatigue + dt * 1.6)
-	elif state == "walk" and goal in ["gather","deliver","mine","build","mend","upgrade","fish","explore","patrol","farm","loot","fire"]:
+	elif state == "walk" and goal in ["gather","deliver","mine","build","mend","upgrade","fish","explore","patrol","farm","loot","fire","herd_fetch","herd_bring"]:
 		fatigue = minf(100.0, fatigue + dt)
 
 
@@ -529,6 +530,7 @@ func interrupt() -> void:
 	timer = 0.0
 	goal = ""
 	hunt_target = null
+	herd_beast = null   # зверь на поводу сам заметит, что его больше не ведут
 
 
 func _begin_work(kind: String, dur: float, text: String) -> void:
@@ -829,6 +831,7 @@ func _can_tame() -> bool:
 
 
 func _do_job() -> bool:
+	if prof in ["farmer","gatherer"] and _job_herd(): return true
 	match prof:
 		"builder":
 			if _job_upgrade(true) or _job_build() or _job_upgrade():
@@ -978,6 +981,51 @@ func _job_gather(res_list: Array) -> bool:
 	return false
 
 
+# Привести овцу или барана в загон: один пастух на загон.
+func _job_herd() -> bool:
+	if w.raid_on or w.is_night() or carry_total() > 0: return false
+	for b in w.buildings.values():
+		if b.type != "pen" or not b.done or w.pen_load(b.id) >= w.PEN_ROOM: continue
+		if w.villagers.any(func(v): return v != self and v.alive and v.goal in ["herd_fetch","herd_bring"] and int(v.gdata.get("bid",0)) == b.id): continue
+		var beast = w.find_stray(pos)
+		if beast == null: return false
+		var path = w.path_any(pos, [w.cell_of(beast.pos)])
+		if path == null or w.path_any(beast.pos, [Vector2i(b.x + 2, b.y + 2)]) == null: return false
+		herd_beast = beast
+		act = "Идёт за скотиной"
+		return _go(path, "herd_fetch", {"bid": b.id})
+	return false
+
+
+func _herd_arrive() -> void:
+	var b = w.get_building(int(gdata.get("bid", 0)))
+	var beast = herd_beast
+	if b == null or not b.done or beast == null or not beast.alive:
+		interrupt()
+		return
+	if goal == "herd_fetch":
+		if beast.pen != 0 or pos.distance_to(beast.pos) > 110.0:
+			interrupt()   # убежала или увёл другой
+			return
+		var path = w.path_any(pos, [Vector2i(b.x + 2, b.y + 2)])
+		if path == null:
+			interrupt()
+			return
+		beast.pen = -int(b.id)
+		beast.leader = id
+		act = "Ведёт скотину в загон"
+		_go(path, "herd_bring", {"bid": b.id})
+		return
+	if beast.pen == -int(b.id) and beast.leader == id:
+		beast.pen = int(b.id)
+		beast.leader = 0
+		beast.pos = w.center_of(Vector2i(b.x + 1, b.y + 1)) + Vector2(16, 8)
+		beast.target = beast.pos
+		w.msg(vname + " привёл скотину в загон.")
+	herd_beast = null
+	_idle(0.5)
+
+
 func _job_fire() -> bool:
 	var b = w.fire_needing(self)
 	if b == null:
@@ -1042,6 +1090,9 @@ func _job_explore() -> bool:
 
 # ------------------------------------------------------------------ прибытие
 func _arrive() -> void:
+	if goal in ["herd_fetch","herd_bring"]:
+		_herd_arrive()
+		return
 	match goal:
 		"repair":
 			_begin_work("repair", 6.0, "Чинит снаряжение")

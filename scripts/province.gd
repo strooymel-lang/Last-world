@@ -87,7 +87,7 @@ func routes()->void:
 		if b.type in ["wall","gate"]:
 			key+="w%d/%d/%d;"%[b.id,b.x,b.y]
 			continue
-		if b.type=="farm":
+		if b.type in ["farm","pen"]:
 			key+="f%d/%d/%d/%d;"%[b.id,b.x,b.y,b.sx]
 			continue
 		if b.type=="campfire":
@@ -532,7 +532,7 @@ func sky_clear(p:Vector2)->bool:
 			var id:int=w.bgrid[y*w.W+x]
 			if not id: continue
 			var b=w.buildings[id]
-			if b.type=="farm": continue
+			if b.type in ["farm","pen"]: continue
 			var roof:=94 if b.type=="tower" else (52 if b.type in ["wall","gate","campfire"] else 80)
 			if p.y+5>(b.y+b.sy)*32-roof: return false
 	return true

@@ -36,6 +36,8 @@ const STATS := {
 var kind := "deer"
 var lod_dt:=0.0
 var march_delay:=0.0
+var pen:=0          # id загона; отрицательный - пока ведут к нему
+var leader:=0       # id жителя, который ведёт
 var focus:=0
 var focus_t:=0.0
 var render_prev:=Vector2.ZERO
@@ -185,6 +187,53 @@ func _polar_tick(st:Dictionary,spd:float,dt:float)->void:
 	state="chase"
 	if pos.distance_to(next)>2: _step(pos.direction_to(next),spd,dt)
 
+# Скот в загоне и на поводу: не убегает и не выходит за ограду.
+func _herd_tick(dt: float) -> bool:
+	panic_t = 0.0
+	panic_source = null
+	if pen < 0:
+		var guide = null
+		for v in w.villagers:
+			if v.id == leader and v.alive and v.goal == "herd_bring":
+				guide = v
+				break
+		if guide == null:
+			pen = 0
+			leader = 0
+			home = pos
+			return false
+		if pos.distance_to(guide.pos) > 20.0:
+			_glide(guide.pos, 62.0, dt)
+		return true
+	var b = w.get_building(pen)
+	if b == null or not b.done:
+		pen = 0
+		home = pos
+		return false
+	var room := Rect2(b.x * World.T + 14, b.y * World.T + 34, b.sx * World.T - 28, b.sy * World.T - 46)
+	if not room.has_point(pos):
+		pos = pos.clamp(room.position, room.end - Vector2.ONE)
+	timer -= dt
+	if timer <= 0.0:
+		timer = randf_range(2.0, 6.0)
+		target = room.position + Vector2(randf() * room.size.x, randf() * room.size.y)
+	if pos.distance_to(target) > 3.0 and room.has_point(target):
+		_glide(target, 14.0, dt)
+	else:
+		state = "idle"
+	return true
+
+func _glide(to: Vector2, speed: float, dt: float) -> void:
+	var next := pos.move_toward(to, speed * dt)
+	if absf(next.x - pos.x) > 0.01: face = 1 if next.x > pos.x else -1
+	pos = next
+	moving = true
+	step_requested = true
+	gait_velocity = (to - pos).normalized() * speed
+	frame += dt * speed / 5.0
+	state = "wander"
+
+
 func _tick_ai(dt: float) -> void:
 	var st: Dictionary = STATS[kind]
 	atk_cd = maxf(0.0, atk_cd - dt)
@@ -195,6 +244,8 @@ func _tick_ai(dt: float) -> void:
 	moving = false
 	var spd: float = float(st.speed)
 	stam = minf(100.0, stam + dt * (3.0 if state == "flee" else 12.0))
+	if pen != 0 and _herd_tick(dt):
+		return
 	if _swim_tick(spd, dt):
 		return
 	# После первого контакта зверь коротко остаётся на месте в боевой фазе,
@@ -472,7 +523,7 @@ func _find_prey(kinds: Array, r: float) -> Variant:
 	var best = null
 	var bd := r
 	for a in w.animals_near(pos, r):
-		if a != self and a.alive and kinds.has(a.kind):
+		if a != self and a.alive and a.pen <= 0 and kinds.has(a.kind):
 			var d: float = a.pos.distance_to(pos)
 			if d < bd:
 				bd = d
@@ -564,7 +615,7 @@ func hurt(dmg: float, by) -> void:
 
 
 func to_dict() -> Dictionary:
-	return {"march_delay":march_delay,"robbery":robbery.duplicate(true),"enemy":enemy,"maxhp":maxhp,"atk":atk_cd,"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y, "rest": rest_t, "dealt": dealt}
+	return {"march_delay":march_delay,"robbery":robbery.duplicate(true),"enemy":enemy,"maxhp":maxhp,"atk":atk_cd,"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y, "rest": rest_t, "dealt": dealt, "pen": maxi(0, pen)}
 
 
 static func from_dict(d: Dictionary, world) -> Animal:
@@ -576,6 +627,7 @@ static func from_dict(d: Dictionary, world) -> Animal:
 	a.march_delay=float(d.get("march_delay",0))
 	a.maxhp=float(d.get("maxhp",a.maxhp))
 	a.atk_cd=float(d.get("atk",0))
+	a.pen=int(d.get("pen",0))
 	a.home = Vector2(float(d.hx), float(d.hy))
 	a.raider = bool(d.get("rd", false))
 	a.rest_t = maxf(0.0, float(d.get("rest", 0.0)))

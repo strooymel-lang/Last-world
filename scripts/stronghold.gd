@@ -113,21 +113,22 @@ const SLOTS := {
 	"well":[[-2,0]],
 	"house":[[-5,4],[4,4],[-12,4],[10,4],[-12,10],[10,10]],
 	"farm":[[-5,-12],[3,-12],[3,-4]],
+	"pen":[[8,-5],[8,12]],
 	"campfire":[[-9,1],[9,1]],
 	"storage":[[-5,-4]],
 	"sawmill":[[-12,-11]],
 	"mine":[[10,-11]],
 	"townhall":[[3,9]],
 	"barracks":[[-5,10]],
-	"workshop":[[-12,-4],[9,-4]],
+	"workshop":[[-12,-4]],
 	"tower":[[-3,14],[3,14],[-13,-13],[13,-13],[-13,13],[13,13],[-6,-14],[6,-14],[-14,6],[-14,-6],[14,6],[14,-6]],
 }
 # этапы: [постройка, сколько должно быть]
 const PLAN := [
 	["well",1],["house",2],["farm",1],["house",3],["farm",2],["storage",1],
-	["mine",1],["campfire",2],["sawmill",1],["house",4],["farm",3],["barracks",1],
+	["mine",1],["campfire",2],["sawmill",1],["house",4],["pen",1],["farm",3],["barracks",1],
 	["townhall",1],["house",6],["campfire",3],["workshop",1],["wall",120],["tower",4],
-	["house",8],["tower",12],["house",14],["farm",6]]
+	["house",8],["tower",12],["house",14],["pen",2],["farm",6]]
 
 func found_village() -> void:
 	data.growth=true
@@ -336,7 +337,7 @@ func economy(seconds:float) -> void:
 		if w.auto_build: grow()
 		return
 	if not w.auto_build or w.buildings.values().any(func(b):return not b.done): return
-	for k in ["well","campfire","storage","barracks","sawmill","workshop","farm","house","tower"]:
+	for k in ["well","campfire","storage","barracks","sawmill","workshop","farm","house","pen","tower"]:
 		var needed:=1
 		if k=="house": needed=ceili((w.villagers.size()+2)/2.0)
 		if k=="farm": needed=ceili(w.villagers.size()/5.0)

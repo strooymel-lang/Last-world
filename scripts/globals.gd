@@ -102,7 +102,7 @@ const OBJ := {
 	"cave": {"name": "Пещера", "res": "", "time": 8.0, "yield": 0, "solid": true, "amt": 1},
 }
 
-const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "farm", "well", "workshop", "sawmill", "mine", "wall", "gate", "tower", "barracks","clinic","glasshouse"]
+const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "farm", "pen", "well", "workshop", "sawmill", "mine", "wall", "gate", "tower", "barracks","clinic","glasshouse"]
 # Ратуша дороже: уровень 2 — вдвое против прежнего, уровень 3 — в полтора раза (округление вверх).
 const HALL_UP := {2: {"cost": {"wood": 160, "stone": 100, "plank": 40}, "pop": 6, "time": 90.0}, 3: {"cost": {"wood": 225, "stone": 150, "iron": 23, "plank": 60}, "pop": 10, "time": 140.0}}
 const BUILD := {
@@ -112,6 +112,7 @@ const BUILD := {
 	"house": {"name": "Дом", "desc": "Тёплый сон для 2 жителей.", "cost": {"wood": 60, "stone": 18}, "time": 18.0, "size": [2, 2], "tex": "b_house", "solid": true},
 	"storage": {"name": "Склад", "desc": "Увеличивает запас каждого ресурса на 360.", "cost": {"wood": 90, "stone": 24}, "time": 30.0, "size": [3, 2], "tex": "b_storage", "solid": true},
 	"farm": {"name": "Ферма", "desc": "Зерно. Нужен фермер.", "cost": {"wood": 45, "stone": 6}, "time": 20.0, "size": [3, 2], "tex": "b_farm", "solid": false},
+	"pen": {"name": "Загон", "desc": "Жители приводят сюда овец и баранов. До 6 голов, хищники внутрь не заходят.", "cost": {"wood": 80}, "time": 16.0, "size": [4, 3], "tex": "b_pen", "solid": false},
 	"well": {"name": "Колодец", "desc": "Питьевая вода в посёлке.", "cost": {"stone": 36, "wood": 18}, "time": 12.0, "size": [1, 1], "tex": "b_well", "solid": true},
 	"workshop": {"name": "Мастерская", "desc": "Инструменты: топор, кирка, копьё.", "cost": {"wood": 75, "stone": 45, "iron": 9}, "time": 40.0, "size": [3, 2], "tex": "b_workshop", "solid": true},
 	"sawmill": {"name": "Лесопилка", "desc": "Распиливает брёвна на доски.", "cost": {"wood": 90, "stone": 18, "iron": 6}, "time": 35.0, "size": [3, 2], "tex": "b_sawmill", "solid": true},
@@ -330,7 +331,7 @@ func silence() -> void:
 
 func _exit_tree() -> void:
 	silence()
-	for path in ["res://scripts/skins.gd", "res://scripts/items.gd", "res://scripts/farm_art.gd", "res://scripts/water_layer.gd", "res://scripts/foliage.gd", "res://scripts/frontier.gd"]:
+	for path in ["res://scripts/skins.gd", "res://scripts/items.gd", "res://scripts/farm_art.gd", "res://scripts/pen_art.gd", "res://scripts/water_layer.gd", "res://scripts/foliage.gd", "res://scripts/frontier.gd"]:
 		load(path).release()
 	_tex.clear()
 

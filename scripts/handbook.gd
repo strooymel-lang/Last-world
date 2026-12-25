@@ -147,6 +147,9 @@ static func cards(game, section: int) -> Array:
 			out.append({"icon": "b_farm", "name": "Поле", "about": "Фермер сеет, растение растёт, затем урожай собирают.",
 				"need": cost_text(G.build_cost("farm")), "block": "" if has_building(w, "farm") else "фермы ещё нет",
 				"next": "Постройте ферму и назначьте фермера."})
+			out.append({"icon": "b_pen", "name": "Загон и скот", "about": "Пастух приводит в загон овец и баранов, до %d голов. Охотник берёт оттуда лишних, когда мало еды." % w.PEN_ROOM,
+				"need": cost_text(G.build_cost("pen")), "block": "" if has_building(w, "pen") else "загона ещё нет",
+				"where": "Стройка: «Загон». Пастухом работает фермер или собиратель.", "next": "Постройте загон рядом с посёлком."})
 			out.append({"icon": "b_farm", "name": "Зима", "about": "На мёрзлой земле поля не растут. Теплица работает и зимой, расходуя дерево.",
 				"next": "Сделайте запас еды до холодов."})
 			out.append({"icon": "i_bread", "name": "Хлеб", "about": "Самая сытная еда, готовится у костра.",

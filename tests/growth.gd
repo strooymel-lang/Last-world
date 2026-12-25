@@ -3,6 +3,8 @@ extends RefCounted
 
 static func run(root) -> void:
 	wildlife(root)
+	for endless in [false, true]:
+		pens(root, endless)
 	for sd in [341, 1207]:
 		var w := World.new()
 		root.add_child(w)
@@ -50,4 +52,50 @@ static func wildlife(root) -> void:
 	root.check("Восполнение постепенное", deer >= 1 and deer <= 3)
 	var near := w.animals_near(w.animals[0].pos, 100.0)
 	root.check("Индекс зверей находит соседей", near.has(w.animals[0]) and near.size() < w.animals.size())
+	w.free()
+
+static func pens(root, endless: bool) -> void:
+	var tag := " (%s)" % ("бесконечный" if endless else "стандарт")
+	var w := World.new()
+	root.add_child(w)
+	w.new_world(515, endless)
+	w.animals = []
+	for y in range(-10, 11):
+		for x in range(-10, 11):
+			var c: Vector2i = w.spawn_cell + Vector2i(x, y)
+			var i := c.y * World.W + c.x
+			w.revealed[i] = 1
+			w.objs[i] = null
+			w.solid[i] = 0
+			w.tiles[i] = G.T_GRASS
+	var pen = w.place_building("pen", w.spawn_cell + Vector2i(3, 2), true)
+	pen.done = true
+	pen.prog = 1.0
+	w.villagers = []
+	var herder = w.add_villager(w.spawn_cell + Vector2i(0, 1), "gatherer")
+	w.spawn_animal("sheep", w.center_of(w.spawn_cell + Vector2i(-6, 1)))
+	var sheep = w.animals[-1]
+	for i in 900:
+		herder.hunger = 100.0
+		herder.thirst = 100.0
+		herder.energy = 100.0
+		herder.warmth = 100.0
+		w.time_s = G.DAY_LEN / 3.0
+		w.raid_cd = 100000.0
+		w._sim(0.1)
+		if sheep.pen > 0: break
+	root.check("Пастух приводит овцу в загон" + tag, sheep.pen == pen.id and w.pen_load(pen.id) == 1)
+	for i in 100: w._sim(0.1)
+	var room := Rect2(pen.x * 32, pen.y * 32, pen.sx * 32, pen.sy * 32)
+	root.check("Скот не выходит из загона" + tag, sheep.alive and room.has_point(sheep.pos))
+	w.spawn_animal("wolf", sheep.pos + Vector2(60, 0))
+	root.check("Хищник не выбирает добычу в загоне" + tag, w.animals[-1]._find_prey(["sheep"], 400.0) != sheep)
+	var copy := World.new()
+	root.add_child(copy)
+	var loaded: bool = copy.load_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	root.check("Загон и скот сохраняются" + tag, loaded and copy.animals.any(func(a): return a.pen == pen.id))
+	copy.free()
+	w.demolish(pen)
+	for i in 3: w._sim(0.1)
+	root.check("Без загона овца снова вольная" + tag, sheep.pen == 0)
 	w.free()

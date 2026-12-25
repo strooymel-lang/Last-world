@@ -76,6 +76,7 @@ var fxs: Array = []
 const Flight = preload("res://scripts/flight.gd")
 const Items = preload("res://scripts/items.gd")
 const FarmArt = preload("res://scripts/farm_art.gd")
+const PenArt := preload("res://scripts/pen_art.gd")
 const WorkAnim = preload("res://scripts/work_anim.gd")
 var shots: Array = []
 var stumps: Array = []
@@ -901,7 +902,9 @@ func drop_links() -> void:
 	_buckets.clear()
 	_bucket_count = -1
 	for a in animals: a.unlink()
-	for v in villagers: v.hunt_target = null
+	for v in villagers:
+		v.hunt_target = null
+		v.herd_beast = null
 
 
 func _notification(what: int) -> void:
@@ -1869,7 +1872,7 @@ func _celebrate(b: Dictionary) -> void:
 func victory_show() -> void:
 	var spots: Array = []
 	for b in buildings.values():
-		if b.done and b.type not in ["wall", "gate", "farm"]:
+		if b.done and b.type not in ["wall", "gate", "farm", "pen"]:
 			spots.append(Vector2((b.x + b.sx * 0.5) * T, b.y * T - 6))
 	spots.shuffle()
 	if spots.is_empty():
@@ -2619,6 +2622,7 @@ func find_prey(pos: Vector2) -> Variant:
 	var bd := 35.0 * T
 	for a in animals:
 		if a.alive and a.livestock():
+			if a.pen != 0 and (a.pen < 0 or pen_load(a.pen) <= 2): continue
 			if villagers.any(func(v): return v.alive and v.state=="hunt" and v.hunt_target==a): continue
 			var c := cell_of(a.pos)
 			# Не выбираем добычу за пределами поселения: иначе охотник снова
@@ -3176,6 +3180,7 @@ func _sim(dt: float) -> void:
 		assign_homes()
 		_pasture()
 		_auto_assign_jobs()
+		_plan_pen()
 	if stronghold!=null:
 		stronghold.economy(real_dt(dt))
 	else:
@@ -3242,6 +3247,7 @@ func _kill_villager(v) -> void:
 	if v.mounted:
 		release_mount(v)
 	v.hunt_target = null
+	v.interrupt()
 	villagers.erase(v)
 	memorials.append({"p": v.pos, "t": 10.0, "v": v})
 	sfx_at(v.pos, "memorial")
@@ -3346,7 +3352,7 @@ func settlement_center() -> Vector2:
 	var s := Vector2.ZERO
 	var n := 0
 	for b in buildings.values():
-		if b.done and b.type not in ["wall","gate","farm"]:
+		if b.done and b.type not in ["wall","gate","farm","pen"]:
 			s += Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy) * 0.5) * T)
 			n += 1
 	if n == 0:
@@ -4068,10 +4074,11 @@ func _draw() -> void:
 	if buildings.has(moving):
 		var original: Dictionary = buildings[moving]
 		draw_rect(Rect2(original.x*T, original.y*T, original.sx*T, original.sy*T), Color("ffc77a"), false, 1.5)
-	# --- фермы лежат на земле
+	# --- фермы и загоны лежат на земле
 	for b in buildings.values():
-		if b.id != moving and b.type == "farm" and b.x <= x1 and b.x + b.sx >= x0 and b.y <= y1 and b.y + b.sy >= y0:
-			_draw_farm(b)
+		if b.id != moving and b.type in ["farm","pen"] and b.x <= x1 and b.x + b.sx >= x0 and b.y <= y1 and b.y + b.sy >= y0:
+			if b.type=="farm": _draw_farm(b)
+			else: _draw_pen(b)
 	# --- сортировка по строкам
 	var rows_n := y1 - y0 + 1
 	var buckets: Array = []
@@ -4093,7 +4100,7 @@ func _draw() -> void:
 		if c.x >= x0 and c.x <= x1 and c.y >= y0 and c.y <= y1 and (revealed[c.y * W + c.x] == 1 or (a.enemy!="" and stronghold.inside(c,8))):
 			buckets[c.y - y0].append([a.pos.y, 1, a])
 	for b in buildings.values():
-		if b.id == moving or b.type == "farm":
+		if b.id == moving or b.type in ["farm","pen"]:
 			continue
 		var br := int(b.y) + int(b.sy) - 1
 		if br >= y0 and br <= y1 and int(b.x) <= x1 + 2 and int(b.x) + int(b.sx) >= x0 - 2:
@@ -4750,6 +4757,53 @@ func _seconds_text(point: Vector2, remaining: float) -> void:
 	draw_string(font, point, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("fff1ba"))
 
 
+func _draw_pen(b: Dictionary) -> void:
+	var rect := Rect2(int(b.x)*T, int(b.y)*T, int(b.sx)*T, int(b.sy)*T)
+	var p := 1.0 if b.done else float(b.prog)
+	# калитка открыта, только пока через неё ведут животное
+	var opened: bool = b.done and villagers.any(func(v): return v.alive and v.goal=="herd_bring" and int(v.gdata.get("bid",0))==int(b.id) and v.pos.distance_to(rect.get_center())<110.0)
+	PenArt.draw(self, rect, season()==3, opened, Color(1, 1, 1, 0.4 + 0.6 * p))
+	if not b.done:
+		_seconds_text(rect.position + Vector2(8, -10), site_eta(b))
+
+
+# ---------------- Скот в загонах ----------------
+const PEN_ROOM := 6
+
+# Сколько голов уже в загоне или ведут к нему.
+func pen_load(id: int) -> int:
+	var n := 0
+	for a in animals:
+		if a.alive and (a.pen == id or a.pen == -id): n += 1
+	return n
+
+# Ближайший свободный домашний зверь, до которого есть смысл идти.
+func find_stray(from: Vector2) -> Variant:
+	var best = null
+	var bd := INF
+	for a in animals:
+		if not a.alive or a.pen != 0 or not a.livestock(): continue
+		var c := cell_of(a.pos)
+		if revealed[c.y * W + c.x] == 0 or (c - spawn_cell).length() > (22.0 if stronghold != null else 36.0): continue
+		var d := from.distance_squared_to(a.pos)
+		if d < bd:
+			bd = d
+			best = a
+	return best
+
+# В обычном мире жители сами закладывают загон, только когда им разрешено строить самим.
+func _plan_pen() -> void:
+	if stronghold != null or not auto_build or raid_on or villagers.size() < 5 or not can_afford("pen"): return
+	if buildings.values().any(func(b): return b.type == "pen") or restore_queue().size() > 0: return
+	for ring in range(4, 13):
+		for offset in range(-ring, ring + 1):
+			for c in [spawn_cell + Vector2i(offset, ring), spawn_cell + Vector2i(offset, -ring), spawn_cell + Vector2i(ring, offset), spawn_cell + Vector2i(-ring, offset)]:
+				if can_place("pen", c) and can_place("pen", c + Vector2i(0, 1)):
+					if place_building("pen", c) != null:
+						msg("Жители заложили загон для скота.")
+						return
+
+
 func _draw_farm(b: Dictionary) -> void:
 	var x := int(b.x) * T
 	var y := int(b.y) * T
@@ -5112,7 +5166,9 @@ func _draw_overlay() -> void:
 		var tex: Texture2D = G.tex(preview)
 		var fw: int = 32 if t == "campfire" else tex.get_width()
 		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
-		if t == "farm":
+		if t == "pen":
+			PenArt.draw(self, Rect2(c.x*T, c.y*T, sx*T, sy*T), season()==3, false, Color(1, 1, 1, 0.6))
+		elif t == "farm":
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
 		elif G.painted(t):
 			tiers.paint(self,t,level,bc,grot>=2,sy>sx,1.0,0.72)
@@ -5195,7 +5251,7 @@ func pick(wp: Vector2) -> Dictionary:
 			var hit: Dictionary = buildings[id]
 			if k > 0:
 				# Выше основания выбирается только выступающая часть крыши.
-				if hit.type == "farm" or hit.type == "campfire":
+				if hit.type in ["farm","pen","campfire"]:
 					continue
 				var key: String = G.BUILD[hit.type].tex
 				if hit.type == "wall":
