@@ -92,7 +92,7 @@ static func winter(root,w)->void:
 	w.time_s=G.DAY_LEN*10.0
 	var cold:Array=w._farm_art()
 	var frozen_grass:Rect2=w.grass_src(3,4,1,false,64)
-	root.check("Зимнее поле и трава меняются по сезону",summer[0]!=cold[0] and frozen_grass.position.y==green.position.y+128)
+	root.check("Зимнее поле и трава меняются по сезону",summer[1]!=cold[1] and frozen_grass.position.y==green.position.y+128)
 	var kinds:={}
 	for x in 12:
 		for y in 12: kinds[w.grass_src(x,y,0,false,64).position.x]=true

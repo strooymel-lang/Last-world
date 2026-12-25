@@ -1319,6 +1319,7 @@ func _finish_work() -> void:
 			if pb != null:
 				pb.stage = 1
 				pb.grow = 0.0
+				pb.hay = false
 			add_skill(prof, 0.08)
 			_end_farm()
 			_idle(0.2)
@@ -1328,6 +1329,7 @@ func _finish_work() -> void:
 				var n3:int=w.province.harvest(hb)
 				carry["grain"] = int(carry.get("grain", 0)) + n3
 				hb.stage = 0
+				hb.hay = true
 				w.fx_text(pos, "+%d Зерно" % n3, Color(0.95, 0.85, 0.4))
 			add_skill(prof, 0.12)
 			_end_farm()

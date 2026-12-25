@@ -75,6 +75,7 @@ var lights := {}
 var fxs: Array = []
 const Flight = preload("res://scripts/flight.gd")
 const Items = preload("res://scripts/items.gd")
+const FarmArt = preload("res://scripts/farm_art.gd")
 const WorkAnim = preload("res://scripts/work_anim.gd")
 var shots: Array = []
 var stumps: Array = []
@@ -4663,22 +4664,27 @@ func _draw_animal(a: Animal) -> void:
 		draw_arc(a.pos + Vector2(0, -8), 16.0, 0.0, TAU, 18, Color(1, 0.4, 0.3), 2.0)
 
 
-const FARM_WINTER=preload("res://assets/farm_winter.png")
 # Зимой вместо грядок мёрзлая земля с инеем; строка листа - по набору графики.
 func _farm_art() -> Array:
-	var tex: Texture2D = G.tex("b_farm")
-	if season() != 3: return [tex, Rect2(Vector2.ZERO, tex.get_size())]
-	return [FARM_WINTER, Rect2(Vector2(0, G.texture_slot()*tex.get_height()), tex.get_size())]
+	return [FarmArt.sheet(), FarmArt.soil(season()==3)]
 
 func _farm_tex(x: float, y: float, sx: int, sy: int, rot: int, mod: Color) -> void:
 	var look := _farm_art()
 	var src: Rect2 = look[1]
 	if rot != 0:
 		draw_set_transform(Vector2(x + sx * T * 0.5, y + sy * T * 0.5), rot * PI / 2.0, Vector2.ONE)
-		draw_texture_rect_region(look[0], Rect2(-src.size * 0.5, src.size), src, mod)
+		draw_texture_rect_region(look[0], Rect2(-48, -32, 96, 64), src, mod)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		draw_texture_rect_region(look[0], Rect2(x, y, sx * T, sy * T), src, mod)
+
+
+# Доля работы фермера на этом поле: жатва или сев.
+func _field_work(id: int, kind: String) -> float:
+	for v in villagers:
+		if v.state=="work" and v.work_kind==kind and int(v.gdata.get("bid",0))==id:
+			return clampf(1.0-v.timer/maxf(0.1,v.work_tot),0.0,1.0)
+	return 0.0
 
 
 func _seconds_text(point: Vector2, remaining: float) -> void:
@@ -4693,16 +4699,8 @@ func _draw_farm(b: Dictionary) -> void:
 	var frot: int = int(b.get("rot", 0))
 	var p := 1.0 if b.done else float(b.prog)
 	_farm_tex(x, y, int(b.sx), int(b.sy), frot, Color(1, 1, 1, 0.4 + 0.6 * p))
-	if b.done and int(b.stage) > 0 and season() != 3:
-		var cr: Texture2D = G.tex("c_crop")
-		# зелёные всходы -> крупная зелень -> спелая жёлтая
-		var frame := 2 if int(b.stage) >= 2 else (1 if float(b.grow) >= 30.0 else 0)
-		for k in 8:
-			var local := Vector2(18 + (k % 4)*20, 18 + (k / 4)*27) - Vector2(48,32)
-			var crop := Vector2(x + int(b.sx)*T/2, y + int(b.sy)*T/2) + local.rotated(frot*PI/2).round() - Vector2(8,8)
-			var cx := crop.x
-			var cy := crop.y
-			draw_texture_rect_region(cr, Rect2(cx - 3, cy - 7, 22, 22), Rect2(frame * 96, 0, 96, 96))
+	if b.done:
+		FarmArt.draw(self, b, _field_work(int(b.id),"farm_harvest") if int(b.stage)==2 else 0.0, _field_work(int(b.id),"farm_plant") if int(b.stage)==0 else 0.0)
 	if not b.done:
 		_seconds_text(Vector2(x + 8, y - 10), site_eta(b))
 		draw_rect(Rect2(x + 4, y - 6, int(b.sx) * T - 8, 4), Color(0, 0, 0, 0.7))
@@ -5249,7 +5247,7 @@ func load_dict(d: Dictionary) -> bool:
 			stock.wood=get_stock("wood")+24
 			stock.stone=get_stock("stone")+8
 			continue
-		var b := {"half":bool(bd.get("half",false)),"full_hall":bool(bd.get("full_hall",false)),"price_scale":int(bd.get("price_scale",1)),"service":float(bd.get("service",12.0 if bd.type=="clinic" else 45.0)),"restoring":bool(bd.get("restoring",false)),"wounds":float(bd.get("wounds",0)),"fix":bool(bd.get("fix",false)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
+		var b := {"hay":bool(bd.get("hay",false)),"half":bool(bd.get("half",false)),"full_hall":bool(bd.get("full_hall",false)),"price_scale":int(bd.get("price_scale",1)),"service":float(bd.get("service",12.0 if bd.type=="clinic" else 45.0)),"restoring":bool(bd.get("restoring",false)),"wounds":float(bd.get("wounds",0)),"fix":bool(bd.get("fix",false)),"id": int(bd.id), "type": str(bd.type), "x": int(bd.x), "y": int(bd.y), "sx": int(bd.sx), "sy": int(bd.sy),
 			"prog": float(bd.prog), "done": bool(bd.done), "time": float(bd.time), "stage": int(bd.stage), "grow": float(bd.grow),
 			"tender": 0, "users": 0, "cd": 0.0, "rot": int(bd.get("rot", 0)), "lvl": int(bd.get("lvl", 1)), "up": float(bd.get("up", 0.0)), "upg": float(bd.get("upg", 0.0)), "upg_t": float(bd.get("upg_t", 1.0)), "upg_stamp": 0.0, "pri": false, "fuel": float(bd.get("fuel", 100.0))}
 		# Старые сохранения уже оплатили перестройку.

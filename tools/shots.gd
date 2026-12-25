@@ -105,6 +105,9 @@ func _run() -> void:
 	for quality in [[0, "low"], [1, "medium"], [3, "ultra"]]:
 		G.choose_profile(quality[0])
 		await _work(quality[1])
+	for quality in [[0, "low"], [1, "medium"], [3, "ultra"]]:
+		G.choose_profile(quality[0])
+		await _fields(quality[1])
 	gs.layer.visible = true
 	gs._banner(gs.NIGHT_WARNING, "night")
 	gs.cam.zoom = Vector2(2.3, 2.3)
@@ -275,3 +278,35 @@ func _work(tag: String) -> void:
 	w._clear_chunks()
 	await _wait(20)
 	await _shot("%s_work" % tag)
+
+# Поля на всех этапах роста летом и зимой.
+func _fields(tag: String) -> void:
+	var at := w.spawn_cell + Vector2i(-7, -3)
+	for b in w.buildings.values():
+		if Rect2i(b.x, b.y, b.sx, b.sy).intersects(Rect2i(at - Vector2i(1, 1), Vector2i(17, 9))): w.demolish(b)
+	for y in range(-1, 8):
+		for x in range(-1, 16):
+			var c := at + Vector2i(x, y)
+			var i := c.y * World.W + c.x
+			w.remove_obj(c)
+			w.tiles[i] = G.T_GRASS
+			w.revealed[i] = 1
+	w.villagers.clear()
+	w.animals.clear()
+	var states := [[0, 0.0], [1, 3.0], [1, 12.0], [1, 28.0], [1, 44.0], [2, 60.0], [0, 0.0]]
+	for i in states.size():
+		var farm = w.place_building("farm", at + Vector2i((i % 4) * 4, (i / 4) * 3), true)
+		farm.done = true
+		farm.stage = states[i][0]
+		farm.grow = states[i][1]
+		if i == 6: farm.hay = true
+	gs.cam.zoom = Vector2(2.4, 2.4)
+	gs.cam.position = w.center_of(at + Vector2i(7, 2))
+	w.terrain_revision += 1
+	w.terrain_key.clear()
+	for view in [["fields", 3.5, 0.0], ["fields_winter", 9.5, 0.85]]:
+		w.time_s = G.DAY_LEN * float(view[1])
+		w.snow_cover = view[2]
+		w._clear_chunks()
+		await _wait(20)
+		await _shot("%s_%s" % [tag, view[0]])
