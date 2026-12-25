@@ -215,6 +215,8 @@ func grow() -> void:
 		w.raid_cd=480.0
 	if sites>0: return
 	var stuck: bool=data.age-float(data.get("moved",0.0))>150.0
+	# разрушенный дом или склад важнее новых построек: копим на его восстановление
+	if not stuck and data.get("gaps",[]).any(func(g):return not g[0] in ["wall","gate"]): return
 	for step in PLAN:
 		var kind: String=step[0]
 		if kind=="wall":

@@ -24,6 +24,9 @@ static func run(root) -> void:
 				print("GROWTH %d t=%d жит=%d еда=%d дер=%d кам=%d жел=%d волна=%d %s" % [sd, (i + 1) / 10, w.villagers.size(), w.food_total(), w.get_stock("wood"), w.get_stock("stone"), w.get_stock("iron"), w.raid_wave, str(made)])
 			if w.villagers.is_empty(): break
 		print("GROWTH %d расчёт %d мс" % [sd, Time.get_ticks_msec() - start])
-		root.check("Поселение выросло своими силами" + tag, f.total("house") >= 4 and f.total("farm") >= 2 and f.total("storage") >= 1)
+		# пожар от молнии или звери могут разрушить постройку: она стоит в очереди на восстановление
+		var have := func(kind: String) -> int: return f.total(kind) + f.data.get("gaps", []).filter(func(g): return g[0] == kind).size()
+		print("GROWTH %d разрушено: %s" % [sd, str(f.data.get("gaps", []))])
+		root.check("Поселение выросло своими силами" + tag, have.call("house") >= 4 and have.call("farm") >= 2 and have.call("storage") >= 1)
 		root.check("Жители живы и их стало больше" + tag, w.villagers.size() > 6)
 		w.free()
