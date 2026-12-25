@@ -471,7 +471,7 @@ func _fight(v, st: Dictionary, spd: float, dt: float) -> bool:
 func _find_prey(kinds: Array, r: float) -> Variant:
 	var best = null
 	var bd := r
-	for a in w.animals:
+	for a in w.animals_near(pos, r):
 		if a != self and a.alive and kinds.has(a.kind):
 			var d: float = a.pos.distance_to(pos)
 			if d < bd:
@@ -483,7 +483,7 @@ func _find_prey(kinds: Array, r: float) -> Variant:
 func _find_threat(r: float) -> Variant:
 	var best = null
 	var bd := r
-	for a in w.animals:
+	for a in w.animals_near(pos, r):
 		if a != self and a.alive:
 			var pr: Array = STATS[a.kind].prey
 			if pr.has(kind):

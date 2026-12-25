@@ -2,6 +2,7 @@ extends RefCounted
 # Новый бесконечный мир: минимальный старт и постепенное развитие своими силами.
 
 static func run(root) -> void:
+	wildlife(root)
 	for sd in [341, 1207]:
 		var w := World.new()
 		root.add_child(w)
@@ -30,3 +31,23 @@ static func run(root) -> void:
 		root.check("Поселение выросло своими силами" + tag, have.call("house") >= 4 and have.call("farm") >= 2 and have.call("storage") >= 1)
 		root.check("Жители живы и их стало больше" + tag, w.villagers.size() > 6)
 		w.free()
+
+static func wildlife(root) -> void:
+	var w := World.new()
+	root.add_child(w)
+	w.new_world(341, false)
+	var have := {}
+	for a in w.animals: have[a.kind] = int(have.get(a.kind, 0)) + 1
+	print("GROWTH звери: %s" % str(have))
+	root.check("Наземных зверей примерно вчетверо больше", int(have.get("deer", 0)) >= 80 and int(have.get("wolf", 0)) >= 36 and int(have.get("sheep", 0)) >= 44)
+	root.check("Рыбы и птиц столько же", int(have.get("fish", 0)) <= 22 and int(have.get("bird", 0)) <= 16)
+	# восполнение после гибели: постепенно и не выше лимита
+	for a in w.animals:
+		if a.kind == "deer": a.alive = false
+	w.animals = w.animals.filter(func(a): return a.alive)
+	w._respawn_animals()
+	var deer := w.animals.filter(func(a): return a.kind == "deer").size()
+	root.check("Восполнение постепенное", deer >= 1 and deer <= 3)
+	var near := w.animals_near(w.animals[0].pos, 100.0)
+	root.check("Индекс зверей находит соседей", near.has(w.animals[0]) and near.size() < w.animals.size())
+	w.free()

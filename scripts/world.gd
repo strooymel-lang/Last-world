@@ -898,6 +898,8 @@ func _quantile(arr: PackedFloat32Array, q: float) -> float:
 
 # Разорвать взаимные ссылки перед заменой мира и перед его удалением.
 func drop_links() -> void:
+	_buckets.clear()
+	_bucket_count = -1
 	for a in animals: a.unlink()
 	for v in villagers: v.hunt_target = null
 
@@ -1279,7 +1281,32 @@ func _biome_ok(kind: String, t: int, d: float) -> bool:
 			return d >= 11.0 and (t == G.T_GRASS or t == G.T_DARK)
 
 
-const ANIMAL_TARGET := {"deer": 24, "rabbit": 22, "fox": 9, "sheep": 14, "ram": 6, "boar": 9, "wolf": 11, "bear": 5}
+# Наземные звери: в 4 раза больше прежнего. Морские и птицы - в province.restock(), без изменений.
+const ANIMAL_TARGET := {"deer": 96, "rabbit": 88, "fox": 36, "sheep": 56, "ram": 24, "boar": 36, "wolf": 44, "bear": 20}
+
+# Пространственный индекс зверей: поиск добычи и угрозы смотрит только соседние участки.
+const BUCKET := 192.0
+var _buckets := {}
+var _bucket_count := -1
+var _bucket_t := 0.0
+
+func animals_near(pos: Vector2, r: float) -> Array:
+	if _bucket_count != animals.size() or _bucket_t <= 0.0:
+		_bucket_count = animals.size()
+		_bucket_t = 0.4
+		_buckets.clear()
+		for a in animals:
+			var key := Vector2i((a.pos / BUCKET).floor())
+			if not _buckets.has(key): _buckets[key] = []
+			_buckets[key].append(a)
+	var out: Array = []
+	# запас на участок: звери успевают сместиться между перестроениями
+	var lo := Vector2i(((pos - Vector2(r + 40.0, r + 40.0)) / BUCKET).floor())
+	var hi := Vector2i(((pos + Vector2(r + 40.0, r + 40.0)) / BUCKET).floor())
+	for y in range(lo.y, hi.y + 1):
+		for x in range(lo.x, hi.x + 1):
+			out.append_array(_buckets.get(Vector2i(x, y), []))
+	return out
 
 
 func _gen_animals() -> void:
@@ -3057,7 +3084,9 @@ func _sim(dt: float) -> void:
 			animals.erase(a)
 			continue
 		var elapsed:float=dt+a.lod_dt
-		if camera!=null and elapsed<0.125 and not a.raider and (a.kind in ["bird","fish","dolphin"] or (a.kind in ["rabbit","deer","sheep","ram"] and a.state=="idle")) and not near_view.has_point(a.pos):
+		# вне экрана звери думают реже: спокойные и блуждающие - раз в 0,25 с, остальные - раз в 0,12 с
+		var calm:bool=a.kind in ["bird","fish","dolphin"] or a.state in ["idle","wander"]
+		if camera!=null and elapsed<(0.25 if calm else 0.12) and not a.raider and a.angry_t<=0.0 and not near_view.has_point(a.pos):
 			a.lod_dt=elapsed
 			continue
 		a.lod_dt=0
@@ -3133,6 +3162,7 @@ func _sim(dt: float) -> void:
 						made.append("%s +%d (на складе %d)" % [G.RES_NAME[k], int(r.out[k]), get_stock(k)])
 			msg("Готово: " + ", ".join(made))
 			craft_queue.pop_front()
+	_bucket_t -= dt
 	assign_t -= dt
 	if assign_t <= 0.0:
 		assign_t = 3.0
@@ -3588,7 +3618,10 @@ func _respawn_animals() -> void:
 		var want := int(ANIMAL_TARGET[kind])
 		if int(have.get(kind, 0)) >= int(want * 0.7):
 			continue
-		for k in 30:
+		# восполнение постепенное: не больше трёх особей вида за раз, в разных местах
+		var added := 0
+		var gap := int(want * 0.7) - int(have.get(kind, 0))
+		for k in 90:
 			var c := Vector2i(rng.randi_range(5, W - 6), rng.randi_range(5, H - 6))
 			var i := c.y * W + c.x
 			if revealed[i] == 1 or solid[i] == 1 or tiles[i] <= G.T_SHALLOW:
@@ -3596,7 +3629,8 @@ func _respawn_animals() -> void:
 			if not _biome_ok(kind, int(tiles[i]), Vector2(c - spawn_cell).length()):
 				continue
 			spawn_animal(kind, center_of(c))
-			break
+			added += 1
+			if added >= mini(3, gap): break
 
 
 func _update_visuals(delta: float) -> void:
