@@ -113,6 +113,9 @@ func _run() -> void:
 	gs.cam.zoom = Vector2(2.3, 2.3)
 	await _wait(30)
 	await _shot("hud_warning")
+	gs.queue_free()   # сначала игра: иначе она снова включит музыку и звуки природы
+	await get_tree().process_frame
+	await get_tree().process_frame
 	G.silence()
 	await get_tree().create_timer(0.5).timeout
 	get_tree().quit()
