@@ -113,6 +113,8 @@ func _run() -> void:
 	gs.cam.zoom = Vector2(2.3, 2.3)
 	await _wait(30)
 	await _shot("hud_warning")
+	G.silence()
+	await get_tree().create_timer(0.5).timeout
 	get_tree().quit()
 
 # Стены всех уровней, ворота, звери, море, птицы, шкалы, повреждения и молния на одной поляне.

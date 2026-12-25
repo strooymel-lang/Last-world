@@ -896,7 +896,19 @@ func _quantile(arr: PackedFloat32Array, q: float) -> float:
 	return c[int(q * (c.size() - 1))]
 
 
+# Разорвать взаимные ссылки перед заменой мира и перед его удалением.
+func drop_links() -> void:
+	for a in animals: a.unlink()
+	for v in villagers: v.hunt_target = null
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		drop_links()
+
+
 func new_world(sd: int, endless := false) -> void:
+	drop_links()
 	auto_build = false
 	restore_order = false
 	stronghold=null
@@ -3040,6 +3052,7 @@ func _sim(dt: float) -> void:
 		near_view=Rect2(camera.get_screen_center_position()-view_size*0.5,view_size).grow(160)
 	for a in animals.duplicate():
 		if not a.alive:
+			a.unlink()
 			animals.erase(a)
 			continue
 		var elapsed:float=dt+a.lod_dt
@@ -3051,6 +3064,7 @@ func _sim(dt: float) -> void:
 		a.tick(elapsed)
 		a.velocity = (a.pos-previous)/maxf(elapsed,0.0001)
 		if not a.alive:
+			a.unlink()
 			animals.erase(a)
 	_advance_arrows(dt,in_flight)
 	province.tick(dt)
@@ -3189,6 +3203,7 @@ func _kill_villager(v) -> void:
 			b.tender = 0
 	if v.mounted:
 		release_mount(v)
+	v.hunt_target = null
 	villagers.erase(v)
 	memorials.append({"p": v.pos, "t": 10.0, "v": v})
 	sfx_at(v.pos, "memorial")
@@ -5273,6 +5288,7 @@ func load_dict(d: Dictionary) -> bool:
 	var autumn_part := clampf(fmod(time_s / G.DAY_LEN, 3.0) / 2.5, 0.0, 1.0)
 	leaf_litter = clampf(float(d.get("leaf_litter", autumn_part if season() == 2 else (1.0 if season() == 3 else 0.0))), 0.0, 1.0)
 	for i in d.get("melt",{}): thaw[int(i)]=clampf(float(d.melt[i]),0,1)
+	drop_links()
 	villagers = []
 	for vd in d.v:
 		villagers.append(Villager.from_dict(vd, self))

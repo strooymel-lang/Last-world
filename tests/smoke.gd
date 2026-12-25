@@ -1728,4 +1728,6 @@ func _ready() -> void:
 	await check_intro_duration()
 	await preload("res://tests/perf.gd").run(self)
 	print("ИТОГО: пройдено %d, провалено %d" % [passes, fails])
+	g.silence()
+	await get_tree().create_timer(0.5).timeout   # звуковой поток отпускает голоса не сразу
 	get_tree().quit(1 if fails > 0 else 0)

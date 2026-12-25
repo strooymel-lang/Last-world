@@ -38,7 +38,7 @@ void fragment() {
 			col = mix(col, sand * 0.8, shore * (tier == 1 ? 0.30 : 0.42));
 			vec3 a = texture(art, uv + vec2(time * 0.022, time * 0.012)).rgb;
 			float wave = 0.5 + 0.5 * sin(time * 1.6 + a.b * 9.0);
-			if (tier == 1 || far_view) {
+			if (tier == 1) {
 				float foam = 1.0 - smoothstep(0.52, 0.60 + wave * 0.035, wet);
 				col = mix(col, vec3(0.80, 0.90, 0.90), foam * 0.62);
 			} else {

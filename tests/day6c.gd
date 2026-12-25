@@ -10,6 +10,7 @@ static func run(root) -> void:
 		targets(root, endless)
 	lists(root)
 	handbook(root)
+	links(root)
 
 static func _make(root, endless: bool) -> World:
 	var w := World.new()
@@ -110,3 +111,37 @@ static func handbook(root) -> void:
 				full = full and str(c.name) != "" and str(c.about) != "" and G.tex(str(c.icon)) != null
 		root.check("Справочник: все разделы заполнены (%s)" % endless, full)
 		w.free()
+
+
+# Звери и жители с взаимными ссылками обязаны освобождаться вместе с миром и после смерти.
+static func links(root) -> void:
+	var w := _make(root, false)
+	var refs := _pair(w)
+	w.animals[-1].alive = false
+	w.animals[-2].alive = false
+	w._sim(0.05)
+	w.villagers[0].hunt_target = null
+	root.check("Погибшие звери освобождаются, несмотря на взаимные ссылки", refs[0].get_ref() == null and refs[1].get_ref() == null)
+	refs.append_array(_pair(w))
+	var water: Node2D = w.water
+	water.set_far(true)
+	var cheap: bool = water.blocks[0].material == water.far_mat and water.open_blocks[0].material == water.open_far_mat
+	water.set_far(false)
+	root.check("Вода переключает дешёвый материал на дальней камере и обратно", cheap and water.blocks[0].material == water.mat)
+	w.free()
+	root.check("Замена мира освобождает всех зверей и жителей", refs.all(func(r): return r.get_ref() == null))
+
+# отдельная функция: локальные переменные не должны удерживать зверей
+static func _pair(w: World) -> Array:
+	var at := w.center_of(w.spawn_cell + Vector2i(5, 5))
+	w.spawn_animal("wolf", at)
+	w.spawn_animal("deer", at)
+	var a = w.animals[-2]
+	var b = w.animals[-1]
+	a.prey_ref = b
+	b.threat = a
+	b.panic_source = a
+	var v = w.villagers[0]
+	v.hunt_target = a
+	a.foe = v
+	return [weakref(a), weakref(b), weakref(v)]

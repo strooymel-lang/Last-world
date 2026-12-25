@@ -539,6 +539,15 @@ func _move_towards(desired: Vector2, dt: float) -> bool:
 	return moving
 
 
+# Звери и жители ссылаются друг на друга, а это RefCounted: взаимная пара
+# не освободится никогда. Ушедший из мира обязан отпустить свои ссылки.
+func unlink() -> void:
+	foe = null
+	prey_ref = null
+	threat = null
+	panic_source = null
+
+
 func hurt(dmg: float, by) -> void:
 	hp -= dmg
 	if hp <= 0.0:

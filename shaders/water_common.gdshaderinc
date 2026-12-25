@@ -4,7 +4,6 @@ uniform float t = 0.0;
 uniform float snow = 0.0;
 uniform float rain = 0.0;
 uniform float motion = 1.0;
-uniform bool far_view = false;
 
 vec3 open_water(vec2 p, float deep) {
 	vec2 uv = p / 128.0;
@@ -14,10 +13,6 @@ vec3 open_water(vec2 p, float deep) {
 		return col + (texture(art, uv + vec2(time * 0.010, time * 0.004)).r - 0.5) * 0.20;
 	}
 	vec3 a = texture(art, uv + vec2(time * 0.022, time * 0.012)).rgb;
-	if (far_view) {
-		// издалека хватает одной выборки: мелких бликов всё равно не видно
-		return col + (a.r - 0.5) * 0.30;
-	}
 	vec3 b = texture(art, uv * 1.37 - vec2(time * 0.015, time * 0.019)).rgb;
 	float h = (a.r + b.r) * 0.5;
 	col += (h - 0.5) * (tier == 1 ? 0.42 : 0.50);

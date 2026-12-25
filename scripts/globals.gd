@@ -316,7 +316,20 @@ func _process(delta: float) -> void:
 
 
 # Общие кэши картинок лежат в static-переменных и сами при выходе не освобождаются.
+# Остановить звук и отпустить потоки: иначе они остаются занятыми при выходе.
+func silence() -> void:
+	_requested = -1
+	_mus_track = -1
+	for p in [_music, _music_old] + _sfx_players + _fw_players:
+		if is_instance_valid(p):
+			p.stop()
+			p.stream = null
+	_mus_cache.clear()
+	_sfx_cache.clear()
+
+
 func _exit_tree() -> void:
+	silence()
 	for path in ["res://scripts/skins.gd", "res://scripts/items.gd", "res://scripts/farm_art.gd", "res://scripts/water_layer.gd", "res://scripts/foliage.gd", "res://scripts/frontier.gd"]:
 		load(path).release()
 	_tex.clear()

@@ -6,11 +6,16 @@ extends Node2D
 const ART := ["res://assets/water_0.png", "res://assets/water_1.png", "res://assets/water_2.png"]
 const SHADER := preload("res://shaders/water.gdshader")
 const OPEN_SHADER := preload("res://shaders/water_open.gdshader")
+const FAR_SHADER := preload("res://shaders/water_far.gdshader")
+const OPEN_FAR_SHADER := preload("res://shaders/water_open_far.gdshader")
 const BLOCK := 24
 
 var world
 var mat := ShaderMaterial.new()      # берег
 var open_mat := ShaderMaterial.new() # открытая вода
+var far_mat := ShaderMaterial.new()      # то же для отдалённой камеры
+var open_far_mat := ShaderMaterial.new()
+var far := false
 var mask: ImageTexture
 var blocks: Array[Node2D] = []
 var cells: Array = []      # клетки берега по блокам
@@ -35,6 +40,8 @@ static func art(level: int) -> Texture2D:
 func _ready() -> void:
 	mat.shader = SHADER
 	open_mat.shader = OPEN_SHADER
+	far_mat.shader = FAR_SHADER
+	open_far_mat.shader = OPEN_FAR_SHADER
 	var per := ceili(float(World.W) / BLOCK)
 	for pair in [[blocks, cells, mat], [open_blocks, open_cells, open_mat]]:
 		for i in per * per:
@@ -47,8 +54,8 @@ func _ready() -> void:
 
 
 func _set_both(key: String, value) -> void:
-	mat.set_shader_parameter(key, value)
-	open_mat.set_shader_parameter(key, value)
+	for m in [mat, open_mat, far_mat, open_far_mat]:
+		m.set_shader_parameter(key, value)
 
 
 func reset() -> void:
@@ -68,11 +75,20 @@ func _process(delta: float) -> void:
 	_set_both("snow", clampf(world.snow_cover, 0.0, 1.0))
 	_set_both("rain", 1.0 if world.weather in ["rain", "storm"] else 0.0)
 	_set_both("motion", [0.6, 1.0, 1.0, 1.0][clampi(int(G.settings.motion), 0, 3)])
-	_set_both("far_view", world.camera != null and world.camera.zoom.x < 0.85)
+	set_far(world.camera != null and world.camera.zoom.x < 0.85)
 	wait -= delta
 	if wait <= 0.0:
 		wait = 0.4
 		sync()
+
+
+# Мелких бликов и пены издалека не видно — меняем материал на дешёвый.
+func set_far(value: bool) -> void:
+	if value == far:
+		return
+	far = value
+	for node in blocks: node.material = far_mat if far else mat
+	for node in open_blocks: node.material = open_far_mat if far else open_mat
 
 
 # Перестроить маску, только если изменились клетки или разведка.
