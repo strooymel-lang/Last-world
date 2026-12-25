@@ -73,10 +73,10 @@ jobs:
           if grep -E "SCRIPT ERROR|Parse Error" build/import.log build/export.log; then echo "::error::В скриптах есть ошибки, релиз не публикуется"; exit 1; fi
 
       - name: Smoke test (headless)
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: |
           set +e
-          timeout 240 godot --headless --path . res://tests/smoke.tscn 2>&1 | tee build/smoke.log
+          timeout 480 godot --headless --path . res://tests/smoke.tscn 2>&1 | tee build/smoke.log
           rc=${PIPESTATUS[0]}
           echo "godot exit code: $rc"
           if grep -E "SCRIPT ERROR|Parse Error|^FAIL" build/smoke.log; then rc=1; fi

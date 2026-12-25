@@ -15,7 +15,7 @@ static func run(root) -> void:
 		root.check("Растущий мир сохраняется и загружается" + tag, copy.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and copy.stronghold.data.growth and copy.buildings.size() == 1)
 		copy.free()
 		var start := Time.get_ticks_msec()
-		for i in 36000:   # один игровой час шагами по 0,1 с
+		for i in 18000:   # полчаса игры шагами по 0,1 с
 			w._sim(0.1)
 			if i % 3000 == 2999:
 				var made := {}

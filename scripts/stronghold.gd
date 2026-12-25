@@ -125,7 +125,7 @@ const SLOTS := {
 # этапы: [постройка, сколько должно быть]
 const PLAN := [
 	["well",1],["house",2],["farm",1],["house",3],["farm",2],["storage",1],
-	["campfire",2],["sawmill",1],["mine",1],["house",4],["farm",3],["barracks",1],
+	["mine",1],["campfire",2],["sawmill",1],["house",4],["farm",3],["barracks",1],
 	["townhall",1],["house",6],["campfire",3],["workshop",1],["wall",120],["tower",4],
 	["house",8],["tower",12],["house",14],["farm",6]]
 
@@ -178,7 +178,7 @@ func _perimeter_site() -> bool:
 		if b.type in ["wall","gate"] and not b.done: open+=1
 	for c in ring():
 		if open>=4: break
-		if w.bgrid[c.y*w.W+c.x]!=0: continue
+		if w.bgrid[c.y*w.W+c.x]!=0 or data.get("gaps",[]).any(func(g):return Vector2i(g[1],g[2])==c): continue
 		var kind: String="gate" if c==gate() else "wall"
 		if not w.can_afford(kind): break
 		var site=w.place_building(kind,c)
@@ -212,7 +212,7 @@ func grow() -> void:
 	data.road=mini(R-1,maxi(int(data.get("road",1)),1+ready))
 	if has_done("barracks") and not data.get("armed",false):
 		data.armed=true
-		w.raid_cd=240.0
+		w.raid_cd=480.0
 	if sites>0: return
 	var stuck: bool=data.age-float(data.get("moved",0.0))>150.0
 	for step in PLAN:
@@ -224,7 +224,9 @@ func grow() -> void:
 				return
 			if not stuck: return
 			continue
-		if total(kind)>=int(step[1]): continue
+		# разрушенное вернут ремонтом, второй раз то же самое не закладываем
+		var lost: int=data.get("gaps",[]).filter(func(g):return g[0]==kind).size()
+		if total(kind)+lost>=int(step[1]): continue
 		if w.can_afford(kind) and _place_planned(kind):
 			data.moved=data.age
 			return
@@ -315,10 +317,11 @@ func economy(seconds:float) -> void:
 			w.add_stock(want,4)
 			w.msg("Обменяли 10 ед. "+G.RES_NAME[surplus]+" на 4 ед. "+G.RES_NAME[want])
 	if data.plan>0: return
-	if w.auto_build and not data.get("gaps",[]).is_empty() or w.auto_build and w.buildings.values().any(func(b):return b.get("wounds",0)>0 or (not b.done and b.get("restoring",false))):
+	# растущее поселение не останавливает стройку из-за ремонта, на который пока не хватает
+	if not data.get("growth",false) and w.auto_build and not data.get("gaps",[]).is_empty() or w.auto_build and w.buildings.values().any(func(b):return b.get("wounds",0)>0 or (not b.done and b.get("restoring",false))):
 		data.plan=2
 		return
-	if w.auto_build and reinforce():
+	if w.auto_build and not data.get("growth",false) and reinforce():
 		data.plan=4
 		return
 	data.plan=15
@@ -379,6 +382,10 @@ func launch() -> void:
 	w.raid_t=0.0
 	var wave:int=w.raid_wave
 	var n:=3*mini(36,5+int(wave*0.8))
+	# пока стены не замкнуты, на растущее поселение идёт отряд по силам его стражи
+	if data.get("growth",false) and perimeter_left()>0:
+		var fighters: int=w.villagers.filter(func(v):return v.alive and G.is_fighter(v.prof)).size()
+		n=mini(n,maxi(3,fighters+2))
 	for j in n:
 		var candidates:Array=groups[j%groups.size()]
 		var p:Vector2=w.center_of(candidates.pop_at(w.rng.randi_range(0,candidates.size()-1)))
