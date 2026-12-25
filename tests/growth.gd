@@ -3,6 +3,7 @@ extends RefCounted
 
 static func run(root) -> void:
 	wildlife(root)
+	enemy_art(root)
 	for endless in [false, true]:
 		pens(root, endless)
 	for sd in [341, 1207]:
@@ -99,3 +100,14 @@ static func pens(root, endless: bool) -> void:
 	for i in 3: w._sim(0.1)
 	root.check("Без загона овца снова вольная" + tag, sheep.pen == 0)
 	w.free()
+
+static func enemy_art(root) -> void:
+	var Art := preload("res://scripts/enemy_art.gd")
+	var old: int = G.settings.detail
+	var widths: Array = []
+	for level in [0, 1, 3]:
+		G.settings.detail = level
+		widths.append(Art.sheet().get_width())
+	G.settings.detail = old
+	root.check("Свои листы противников на трёх уровнях", widths == [528, 1056, 1584])
+	root.check("Все противники есть в листе", ["bow", "pike", "rider", "giant", "elf", "dwarf", "bandit"].all(func(k): return Art.has(k)))

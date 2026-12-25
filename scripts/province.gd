@@ -750,16 +750,9 @@ func repair_one(queue:Array)->bool:
 	return false
 
 # Разбойник в том же художественном стиле, что и жители выбранного набора: тёмный плащ, повязка, мешок.
-const BANDIT_HD=preload("res://assets/bandit_hd.png")
-const BANDIT_LOW=preload("res://assets/bandit_low.png")
+const EnemyArt:=preload("res://scripts/enemy_art.gd")
 func draw_bandit(a)->void:
-	var step:int=int(a.frame)%4 if a.moving else 0
-	if G.ultra!=null:
-		G.ultra.person(w,"archer",a.pos+Vector2(0,2),0,step,a.face<0,false,BANDIT_HD)
-		return
-	var row:=3 if a.attack_pose>0 else (2 if a.moving else 0)
-	var size:=Vector2(-16 if a.face>0 and row>=2 else 16,24)
-	w.draw_texture_rect_region(BANDIT_LOW,Rect2(a.pos.round()+Vector2(-8,-21),size),Rect2(step*16,row*24,16,24))
+	EnemyArt.draw(w,"bandit",a)
 
 func draw_creature(a)->void:
 	var p:Vector2=a.pos

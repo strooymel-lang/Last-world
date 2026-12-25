@@ -108,6 +108,9 @@ func _run() -> void:
 	for quality in [[0, "low"], [1, "medium"], [3, "ultra"]]:
 		G.choose_profile(quality[0])
 		await _fields(quality[1])
+	for quality in [[0, "low"], [1, "medium"], [3, "ultra"]]:
+		G.choose_profile(quality[0])
+		await _enemies(quality[1])
 	gs.layer.visible = true
 	gs._banner(gs.NIGHT_WARNING, "night")
 	gs.cam.zoom = Vector2(2.3, 2.3)
@@ -315,3 +318,45 @@ func _fields(tag: String) -> void:
 		w._clear_chunks()
 		await _wait(20)
 		await _shot("%s_%s" % [tag, view[0]])
+
+
+# Все противники на поляне и загон со скотом.
+func _enemies(tag: String) -> void:
+	var at := w.spawn_cell + Vector2i(-8, -4)
+	for b in w.buildings.values().duplicate():
+		if Rect2i(b.x, b.y, b.sx, b.sy).intersects(Rect2i(at - Vector2i(1, 1), Vector2i(19, 11))): w.demolish(b)
+	for y in range(-1, 10):
+		for x in range(-1, 18):
+			var c := at + Vector2i(x, y)
+			var i := c.y * World.W + c.x
+			w.remove_obj(c)
+			w.tiles[i] = G.T_GRASS
+			w.revealed[i] = 1
+	w.animals.clear()
+	w.villagers.clear()
+	var had: bool = w.stronghold != null
+	if not had: w.stronghold = preload("res://scripts/stronghold.gd").new(w)
+	var x := 1
+	for kind in ["bow", "pike", "rider", "giant", "elf", "dwarf", "bandit"]:
+		for pose in 2:
+			var a = w.spawn_animal("wolf" if kind in ["bow", "pike", "rider", "giant"] else kind, w.center_of(at + Vector2i(x + pose * 7, 1 + (x % 2) * 2)))
+			if kind in ["bow", "pike", "rider", "giant"]:
+				a.enemy = kind
+				a.raider = true
+			a.render_prev = a.pos
+			a.attack_pose = 0.18 if pose == 1 else 0.0
+		x += 1
+	var pen = w.place_building("pen", at + Vector2i(1, 5), true)
+	if pen != null:
+		pen.done = true
+		for i in 4:
+			var s = w.spawn_animal("sheep" if i % 2 else "ram", w.center_of(at + Vector2i(2 + i % 3, 6 + i % 2)))
+			s.pen = pen.id
+			s.render_prev = s.pos
+	gs.cam.zoom = Vector2(2.3, 2.3)
+	gs.cam.position = w.center_of(at + Vector2i(8, 4))
+	w.time_s = G.DAY_LEN * 3.5
+	w._clear_chunks()
+	await _wait(20)
+	await _shot("%s_enemies" % tag)
+	if not had: w.stronghold = null

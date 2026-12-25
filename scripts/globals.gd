@@ -331,7 +331,7 @@ func silence() -> void:
 
 func _exit_tree() -> void:
 	silence()
-	for path in ["res://scripts/skins.gd", "res://scripts/items.gd", "res://scripts/farm_art.gd", "res://scripts/pen_art.gd", "res://scripts/water_layer.gd", "res://scripts/foliage.gd", "res://scripts/frontier.gd"]:
+	for path in ["res://scripts/skins.gd", "res://scripts/items.gd", "res://scripts/farm_art.gd", "res://scripts/pen_art.gd", "res://scripts/enemy_art.gd", "res://scripts/water_layer.gd", "res://scripts/foliage.gd", "res://scripts/frontier.gd"]:
 		load(path).release()
 	_tex.clear()
 

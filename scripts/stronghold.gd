@@ -485,35 +485,12 @@ func enemy_tick(a,dt:float) -> void:
 	elif assault: strike(b,harm)
 	else: w.hurt_villager(target,harm,NAMES[a.enemy],a)
 
+const EnemyArt:=preload("res://scripts/enemy_art.gd")
 func draw_enemy(a) -> void:
 	var p:Vector2=a.pos
-	var step:=int(a.frame/2.0)%4 if a.moving else 0
-	var bow:bool=a.enemy=="bow"
-	var color:=Color("ee817a")
-	var body:Texture2D=G.tex("ch_guard_0")
-	w._shadow(p,11.0)
-	if a.enemy=="giant":
-		w.draw_set_transform(p,0,Vector2(-a.face,1)*1.95)
-		w.draw_texture_rect_region(body,Rect2(-10,-24,20,24),Rect2(step*16,48,16,24),Color("ba8171"))
-		w.draw_colored_polygon(PackedVector2Array([Vector2(-10,-15),Vector2(2,-15),Vector2(-6,-5)]),Color("cd5f23"))
-		var head:=Vector2(-14,-26+96*a.attack_pose)
-		w.draw_line(Vector2(-3,-6),head,Color("975230"),3)
-		w.draw_rect(Rect2(head-Vector2(6,4),Vector2(12,8)),Color("91949f"))
-		w.draw_set_transform(Vector2.ZERO)
-	elif a.enemy=="rider":
-		w.art.horse(w,p,a.face,a.frame*TAU/8 if a.moving else 0.0,true,a.attack_pose*5,0,body,Rect2(0,48,16,17),Rect2(-8,-34,16,17),color,true)
-	else:
-		w.draw_set_transform(p,0,Vector2(-a.face,1)*1.22)
-		w.draw_texture_rect_region(body,Rect2(-8,-24,16,24),Rect2(step*16,48,16,24),color)
-		if bow:
-			w.draw_arc(Vector2(-5,-13),8,PI*0.55,PI*1.45,12,Color("dc9c52"),2)
-			w.draw_line(Vector2(-6,-21),Vector2(-6,-5),Color.WHITE)
-		else:
-			var tip:=Vector2(-12-40*a.attack_pose,-30+85*a.attack_pose)
-			w.draw_line(Vector2(-3,-5),tip,Color("da9353"),2)
-			w.draw_circle(tip,2,Color("d7e0f1"))
-		w.draw_set_transform(Vector2.ZERO)
-	w.health_strip(p+Vector2(0,-49 if a.enemy=="giant" else -39),a.hp,a.maxhp,true,true,a)
+	w._shadow(p,17.0 if a.enemy=="rider" else (14.0 if a.enemy=="giant" else 10.0))
+	EnemyArt.draw(w,a.enemy,a)
+	w.health_strip(p+Vector2(0,-49 if a.enemy in ["giant","rider"] else -39),a.hp,a.maxhp,true,true,a)
 
 func durability(b)->float:
 	return (480.0 if b.type=="gate" else (300.0 if b.type=="tower" else 160.0))*b.lvl

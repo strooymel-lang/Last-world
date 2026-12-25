@@ -77,6 +77,7 @@ const Flight = preload("res://scripts/flight.gd")
 const Items = preload("res://scripts/items.gd")
 const FarmArt = preload("res://scripts/farm_art.gd")
 const PenArt := preload("res://scripts/pen_art.gd")
+const EnemyArt := preload("res://scripts/enemy_art.gd")
 const WorkAnim = preload("res://scripts/work_anim.gd")
 var shots: Array = []
 var stumps: Array = []
@@ -4708,7 +4709,11 @@ func _draw_animal(a: Animal) -> void:
 		fr = 1 + ((fr - 1) & 6)
 	var wet := in_water_px(a.pos)
 	var lunge := Vector2(float(a.face) * sin(a.attack_pose / 0.18 * PI) * 1.5, 1)
-	if Skins.has(a.kind):
+	if EnemyArt.has(a.kind):
+		if not wet: _shadow(a.pos + Vector2(0, 1), 9.0)
+		EnemyArt.draw(self, a.kind, a, wet)
+		if wet: _swim_ripples(a.pos + Vector2(0, 1), float(a.swim), int(a.get_instance_id() % 97), -fh - 6.0)
+	elif Skins.has(a.kind):
 		var pad := float(Skins.Table.PAD)
 		if wet:
 			var bob := sin(anim_t * 5.0 + float(a.get_instance_id() % 97)) * 1.2
