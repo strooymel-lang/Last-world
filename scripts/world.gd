@@ -1290,6 +1290,11 @@ var _buckets := {}
 var _bucket_count := -1
 var _bucket_t := 0.0
 
+# погибший зверь не должен оставаться в индексе
+func _forget_buckets() -> void:
+	_buckets.clear()
+	_bucket_count = -1
+
 func animals_near(pos: Vector2, r: float) -> Array:
 	if _bucket_count != animals.size() or _bucket_t <= 0.0:
 		_bucket_count = animals.size()
@@ -3082,11 +3087,12 @@ func _sim(dt: float) -> void:
 		if not a.alive:
 			a.unlink()
 			animals.erase(a)
+			_forget_buckets()
 			continue
 		var elapsed:float=dt+a.lod_dt
 		# вне экрана звери думают реже: спокойные и блуждающие - раз в 0,25 с, остальные - раз в 0,12 с
 		var calm:bool=a.kind in ["bird","fish","dolphin"] or a.state in ["idle","wander"]
-		if camera!=null and elapsed<(0.25 if calm else 0.12) and not a.raider and a.angry_t<=0.0 and not near_view.has_point(a.pos):
+		if (camera!=null or animals.size()>200) and elapsed<(0.3 if calm else 0.15) and not a.raider and a.angry_t<=0.0 and not near_view.has_point(a.pos):
 			a.lod_dt=elapsed
 			continue
 		a.lod_dt=0
@@ -3096,6 +3102,7 @@ func _sim(dt: float) -> void:
 		if not a.alive:
 			a.unlink()
 			animals.erase(a)
+			_forget_buckets()
 	_advance_arrows(dt,in_flight)
 	province.tick(dt)
 	_separate_villagers()
