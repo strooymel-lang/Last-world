@@ -73,6 +73,6 @@ func _run() -> void:
 			for i in 150: await get_tree().process_frame
 			print("BENCH %s далеко БЕЗ ВОДЫ: кадр %.2f мс" % [quality[1], float(Time.get_ticks_usec() - start) / 150000.0])
 			w.water.visible = true
-	G.silence()
+	if G.has_method("silence"): G.call("silence")
 	await get_tree().create_timer(0.5).timeout
 	get_tree().quit()

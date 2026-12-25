@@ -210,6 +210,7 @@ func check_intro_duration() -> void:
 	vp.size = Vector2i(1280, 576)
 	add_child(vp)
 	var intro = preload("res://scenes/intro.tscn").instantiate()
+	intro.chime.free()   # set_script создаст переменную заново, старый узел иначе повиснет
 	intro.set_script(IntroProbe)
 	intro.set_process(false)
 	vp.add_child(intro)
