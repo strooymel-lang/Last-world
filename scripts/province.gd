@@ -615,6 +615,8 @@ func threat(p:Vector2):
 
 func raid()->void:
 	data.danger=35
+	# растущему поселению без казармы отбиваться нечем - разбойник пока не приходит
+	if w.stronghold!=null and w.stronghold.data.get("growth",false) and not w.stronghold.data.get("armed",false): return
 	var p:Vector2=w.center_of(w.spawn_cell)
 	var depot=w.nearest_building_of(p,["storage"])
 	if depot==null: depot=w.nearest_building_of(p,["house","workshop","wall"])
