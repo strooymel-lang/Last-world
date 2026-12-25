@@ -86,7 +86,7 @@ static func hazards(root)->void:
 	for endless in [false,true]:
 		var w:=World.new()
 		root.add_child(w)
-		w.new_world(118,endless)
+		w.new_world(118,endless, true)
 		w.animals.clear()
 		var p=w.province
 		var v=w.villagers[0]

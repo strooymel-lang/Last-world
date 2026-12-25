@@ -907,7 +907,7 @@ func _notification(what: int) -> void:
 		drop_links()
 
 
-func new_world(sd: int, endless := false) -> void:
+func new_world(sd: int, endless := false, garrisoned := false) -> void:
 	drop_links()
 	auto_build = false
 	restore_order = false
@@ -924,7 +924,8 @@ func new_world(sd: int, endless := false) -> void:
 	_gen_animals()
 	if endless:
 		animals=animals.filter(func(a): return not stronghold.inside(cell_of(a.pos),3))
-		stronghold.start()
+		if garrisoned: stronghold.start()   # готовая крепость нужна проверкам
+		else: stronghold.found_village()
 	else:
 		_start_settlement()
 	_pasture()

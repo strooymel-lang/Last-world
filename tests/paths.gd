@@ -5,7 +5,7 @@ static func run(root)->void:
 	for endless in [false,true]:
 		var w:=World.new()
 		root.add_child(w)
-		w.new_world(812,endless)
+		w.new_world(812,endless, true)
 		var mode:="Крепость" if endless else "Деревня"
 		var p=w.province
 		if not endless:

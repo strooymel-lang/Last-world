@@ -132,7 +132,7 @@ func check_barracks_training() -> void:
 	for endless in [false, true]:
 		var w := World.new()
 		add_child(w)
-		w.new_world(4242, endless)
+		w.new_world(4242, endless, true)
 		var mode := " (бесконечный)" if endless else " (стандартный)"
 		var b: Dictionary
 		if endless:

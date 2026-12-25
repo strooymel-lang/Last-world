@@ -15,7 +15,7 @@ static func run(root) -> void:
 static func _make(root, endless: bool) -> World:
 	var w := World.new()
 	root.add_child(w)
-	w.new_world(909, endless)
+	w.new_world(909, endless, true)
 	return w
 
 static func hall(root) -> void:

@@ -18,7 +18,7 @@ static func run(root)->void:
 	for endless in [false,true]:
 		var w:=World.new()
 		root.add_child(w)
-		w.new_world(613,endless)
+		w.new_world(613,endless, true)
 		var v=w.villagers[0]
 		v.prof="hunter"
 		for mode in ["idle","rest","sleep","work","hunt","walk"]:

@@ -72,7 +72,7 @@ static func run(root) -> void:
 	for endless in [false,true]:
 		var sample:=World.new()
 		root.add_child(sample)
-		sample.new_world(111,endless)
+		sample.new_world(111,endless, true)
 		sample.milestone.connect(G.record_feat)
 		var wolf:=sample.spawn_animal("wolf",Vector2(500,500))
 		sample.hit_animal(wolf,1,null)

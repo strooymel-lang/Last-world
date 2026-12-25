@@ -27,6 +27,7 @@ static func run(root)->void:
 	winter(root,w)
 	preload("res://tests/day6b.gd").run(root)
 	preload("res://tests/day6c.gd").run(root)
+	preload("res://tests/growth.gd").run(root)
 	G.settings=saved
 	G.apply_settings()
 	w.free()

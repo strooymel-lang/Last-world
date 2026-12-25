@@ -24,7 +24,7 @@ static func run(root)->void:
 	for endless in [false,true]:
 		var w:=World.new()
 		root.add_child(w)
-		w.new_world(812,endless)
+		w.new_world(812,endless, true)
 		w.animals.clear()
 		var a=w.villagers[0]
 		var b=w.villagers[1]

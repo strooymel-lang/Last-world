@@ -3,7 +3,7 @@ extends RefCounted
 static func run(root) -> void:
 	var w:=World.new()
 	root.add_child(w)
-	w.new_world(875,true)
+	w.new_world(875,true,true)
 	var f=w.stronghold
 	root.check("Крепость: 10 жителей и 120 секций",w.villagers.size()==10 and w.buildings.values().filter(func(b): return b.type=="wall").size()==119 and w.buildings[f.data.gate].type=="gate")
 	root.check("Крепость: жильё, вода, шахта, ферма", w.free_beds()>=2 and w.has_station("well") and w.has_station("mine") and w.has_station("farm"))
@@ -108,7 +108,7 @@ static func run(root) -> void:
 	for mode in [false,true]:
 		var arena:=World.new()
 		root.add_child(arena)
-		arena.new_world(231,mode)
+		arena.new_world(231,mode,true)
 		root.check("Разные наборы музыки "+str(mode),(G.score(arena)>=6)==mode)
 		var v=arena.villagers[0]
 		var a=arena.spawn_animal("wolf",v.pos+Vector2(20,0))

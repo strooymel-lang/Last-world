@@ -85,22 +85,153 @@ func start() -> void:
 	for x in [-13,13]:
 		for y in [-13,13]: ready_build("tower",w.spawn_cell+Vector2i(x,y))
 	for x in [-9,9]: ready_build("campfire",w.spawn_cell+Vector2i(x,1))
-	for item in {"tree":40,"bush":14,"rock":12,"iron":6,"coal":5,"mush":8,"crystal":3}.keys():
-		var amount: int={"tree":40,"bush":14,"rock":12,"iron":6,"coal":5,"mush":8,"crystal":3}[item]
-		for i in amount:
-			for attempt in 80:
-				var c: Vector2i=w.spawn_cell+Vector2i(w.rng.randi_range(-13,13),w.rng.randi_range(-13,13))
-				if streets.has(c) or absi(c.x-w.spawn_cell.x)<2 or absi(c.y-w.spawn_cell.y)<2 or not w._cell_free(c.x,c.y): continue
-				if G.OBJ[item].solid and (c.x%2!=0 or c.y%2!=0): continue
-				w._put(c.x,c.y,item)
-				if G.OBJ[item].solid: w._set_blocked(c,true)
-				break
+	_scatter([])
 	var jobs := ["builder","miner","farmer","gatherer","builder","farmer","archer","archer","spearman","swordsman"]
 	for i in jobs.size():
 		var v=w.add_villager(w.spawn_cell+Vector2i(i-5,1),jobs[i])
 		v.job_wait=180
 	w.assign_homes()
 	w.msg("Гарнизон готов. До первого штурма три минуты.")
+
+# Природа внутри будущих стен. keep - клетки будущих построек, их не занимаем.
+func _scatter(keep: Array) -> void:
+	var counts:={"tree":40,"bush":14,"rock":12,"iron":6,"coal":5,"mush":8,"crystal":3}
+	for item in counts:
+		for i in int(counts[item]):
+			for attempt in 80:
+				var c: Vector2i=w.spawn_cell+Vector2i(w.rng.randi_range(-13,13),w.rng.randi_range(-13,13))
+				if streets.has(c) or absi(c.x-w.spawn_cell.x)<2 or absi(c.y-w.spawn_cell.y)<2 or not w._cell_free(c.x,c.y): continue
+				if keep.any(func(r):return r.has_point(c)): continue
+				if G.OBJ[item].solid and (c.x%2!=0 or c.y%2!=0): continue
+				w._put(c.x,c.y,item)
+				if G.OBJ[item].solid: w._set_blocked(c,true)
+				break
+
+# ---------------- Постепенная застройка новых миров ----------------
+# Ориентир планировки: площадь с костром, кварталы, поля, склад, казарма, стены с воротами и вышками.
+const SLOTS := {
+	"well":[[-2,0]],
+	"house":[[-5,4],[4,4],[-12,4],[10,4],[-12,10],[10,10]],
+	"farm":[[-5,-12],[3,-12],[3,-4]],
+	"campfire":[[-9,1],[9,1]],
+	"storage":[[-5,-4]],
+	"sawmill":[[-12,-11]],
+	"mine":[[10,-11]],
+	"townhall":[[3,9]],
+	"barracks":[[-5,10]],
+	"workshop":[[-12,-4],[9,-4]],
+	"tower":[[-3,14],[3,14],[-13,-13],[13,-13],[-13,13],[13,13],[-6,-14],[6,-14],[-14,6],[-14,-6],[14,6],[14,-6]],
+}
+# этапы: [постройка, сколько должно быть]
+const PLAN := [
+	["well",1],["house",2],["farm",1],["house",3],["farm",2],["storage",1],
+	["campfire",2],["sawmill",1],["mine",1],["house",4],["farm",3],["barracks",1],
+	["townhall",1],["house",6],["campfire",3],["workshop",1],["wall",120],["tower",4],
+	["house",8],["tower",12],["house",14],["farm",6]]
+
+func found_village() -> void:
+	data.growth=true
+	data.road=1
+	data.gate=0
+	w.auto_build=true
+	w.raid_cd=240.0
+	w.time_s=G.DAY_LEN/3.0
+	w.stock={"wood":60,"stone":30,"berries":30,"bread":12,"grain":12,"mushrooms":6}
+	# выход горной породы под будущую шахту
+	for y in range(-12,-8):
+		for x in range(9,13):
+			var c: Vector2i=w.spawn_cell+Vector2i(x,y)
+			w.tiles[c.y*w.W+c.x]=G.T_STONE
+	var keep: Array=[]
+	for kind in SLOTS:
+		var size: Array=G.BUILD[kind].size
+		for at in SLOTS[kind]: keep.append(Rect2i(w.spawn_cell+Vector2i(at[0],at[1]),Vector2i(size[0],size[1])))
+	_scatter(keep)
+	var fire=ready_build("campfire",w.spawn_cell)
+	fire.fuel=100.0
+	var jobs := ["builder","builder","gatherer","farmer","miner","gatherer"]
+	for i in jobs.size():
+		var v=w.add_villager(w.spawn_cell+Vector2i(i-3,1),jobs[i])
+		v.job_wait=60
+	w.msg("Здесь будет поселение. Жители сами соберут ресурсы и постепенно всё отстроят.")
+
+func paved(c: Vector2i) -> bool:
+	if not data.get("growth",false): return true
+	var d: Vector2i=c-w.spawn_cell
+	return maxi(absi(d.x),absi(d.y))<=int(data.get("road",1))
+
+# Секции периметра: сначала ворота, дальше по кругу от них.
+func ring() -> Array:
+	var out: Array=[gate()]
+	for i in range(1,R+1):
+		for side in [-1,1]: out.append(w.spawn_cell+Vector2i(i*side,R))
+	for i in range(R-1,-R,-1):
+		for side in [-1,1]: out.append(w.spawn_cell+Vector2i(R*side,i))
+	for i in range(R,-1,-1):
+		out.append(w.spawn_cell+Vector2i(i,-R))
+		if i>0: out.append(w.spawn_cell+Vector2i(-i,-R))
+	return out
+
+func _perimeter_site() -> bool:
+	var open:=0
+	for b in w.buildings.values():
+		if b.type in ["wall","gate"] and not b.done: open+=1
+	for c in ring():
+		if open>=4: break
+		if w.bgrid[c.y*w.W+c.x]!=0: continue
+		var kind: String="gate" if c==gate() else "wall"
+		if not w.can_afford(kind): break
+		var site=w.place_building(kind,c)
+		if site==null: continue
+		if kind=="gate": data.gate=site.id
+		open+=1
+		return true
+	return open>0
+
+func perimeter_left() -> int:
+	return ring().filter(func(c):return w.bgrid[c.y*w.W+c.x]==0 and w.can_place("wall",c)).size()
+
+func _place_planned(kind: String) -> bool:
+	for at in SLOTS.get(kind,[]):
+		var c: Vector2i=w.spawn_cell+Vector2i(at[0],at[1])
+		if not w.can_place(kind,c): continue
+		var site=w.place_building(kind,c)
+		if site!=null:
+			w.msg("Совет начал стройку — "+G.BUILD[kind].name)
+			return true
+	return worksite(kind)
+
+# Что строить следующим. Этапы идут по порядку; если на текущий долго не хватает
+# ресурсов, берём следующий доступный, чтобы поселение не застывало.
+func grow() -> void:
+	var ready:=0
+	var sites:=0
+	for b in w.buildings.values():
+		if b.done: ready+=1
+		elif not b.type in ["wall","gate"]: sites+=1
+	data.road=mini(R-1,maxi(int(data.get("road",1)),1+ready))
+	if has_done("barracks") and not data.get("armed",false):
+		data.armed=true
+		w.raid_cd=240.0
+	if sites>0: return
+	var stuck: bool=data.age-float(data.get("moved",0.0))>150.0
+	for step in PLAN:
+		var kind: String=step[0]
+		if kind=="wall":
+			if perimeter_left()==0: continue
+			if _perimeter_site():
+				data.moved=data.age
+				return
+			if not stuck: return
+			continue
+		if total(kind)>=int(step[1]): continue
+		if w.can_afford(kind) and _place_planned(kind):
+			data.moved=data.age
+			return
+		if not stuck: return
+
+func has_done(kind: String) -> bool:
+	return w.buildings.values().any(func(b):return b.type==kind and b.done)
 
 func restore(saved: Dictionary) -> void:
 	data.merge(saved,true)
@@ -191,9 +322,14 @@ func economy(seconds:float) -> void:
 		data.plan=4
 		return
 	data.plan=15
+	var growing: bool=data.get("growth",false)
 	if w.craft_queue.size()<3:
 		if w.get_stock("grain")>=8: w.start_craft("bread")
-		if w.get_stock("wood")>30 and w.get_stock("plank")<45: w.start_craft("plank")
+		if w.get_stock("wood")>(130 if growing else 30) and w.get_stock("plank")<45: w.start_craft("plank")
+	if growing:
+		data.plan=4
+		if w.auto_build: grow()
+		return
 	if not w.auto_build or w.buildings.values().any(func(b):return not b.done): return
 	for k in ["well","campfire","storage","barracks","sawmill","workshop","farm","house","tower"]:
 		var needed:=1
@@ -263,6 +399,10 @@ func waves(dt:float) -> void:
 	data.charge=minf(100,float(data.get("charge",0))+dt*100/(120-10*int(data.get("quiver",0))))
 	arrows(dt)
 	if not w.raid_on:
+		# пока нет казармы, защищаться нечем: штурмы растущему поселению не назначаются
+		if data.get("growth",false) and not data.get("armed",false):
+			w.raid_cd=240.0
+			return
 		w.raid_cd-=dt
 		if w.raid_cd<=0 and not w.villagers.is_empty(): launch()
 		return

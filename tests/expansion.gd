@@ -3,7 +3,7 @@ extends RefCounted
 static func run(root)->void:
 	var w:=World.new()
 	root.add_child(w)
-	w.new_world(676,true)
+	w.new_world(676,true,true)
 	var p=w.province
 	root.check("Доступен атлас мира",p.atlas!=null and p.atlas.get_width()==1254 and G.tex("i_gold").get_width()>0)
 	var old_frames:int=G.settings.frames
@@ -109,7 +109,7 @@ static func run(root)->void:
 	for endless in [false,true]:
 		var test:=World.new()
 		root.add_child(test)
-		test.new_world(875,endless)
+		test.new_world(875,endless,true)
 		var worker=test.villagers[0]
 		worker.prof="builder"
 		var beast=test.spawn_animal("wolf",worker.pos+Vector2(15,0))
@@ -153,7 +153,7 @@ static func run(root)->void:
 		test.free()
 	var winter:=World.new()
 	root.add_child(winter)
-	winter.new_world(875,true)
+	winter.new_world(875,true,true)
 	winter.time_s=9.5*G.DAY_LEN
 	winter.snow_cover=1.0
 	var hearth:=winter.center_of(winter.spawn_cell)

@@ -305,7 +305,7 @@ func ground(canvas:Node2D,view:Rect2i)->void:
 	tone.a=0.88-w.snow_cover*0.56
 	if w.stronghold!=null:
 		for cell in w.stronghold.streets:
-			if not view.has_point(cell) or w.bgrid[cell.y*w.W+cell.x]!=0: continue
+			if not view.has_point(cell) or w.bgrid[cell.y*w.W+cell.x]!=0 or not w.stronghold.paved(cell): continue
 			var mask:int=w.stronghold.streets[cell]
 			if cell.distance_squared_to(w.spawn_cell)<=5: mask=255
 			var size:=Vector2(70,48) if cell.x==w.spawn_cell.x else Vector2(48,48)

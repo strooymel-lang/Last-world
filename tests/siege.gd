@@ -2,7 +2,7 @@ extends Node
 func _ready()->void:
 	var w:=World.new()
 	add_child(w)
-	w.new_world(341,true)
+	w.new_world(341,true,true)
 	w.raid_wave=9
 	w.raid_cd=30
 	for i in 3800:

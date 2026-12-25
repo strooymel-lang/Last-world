@@ -39,7 +39,7 @@ static func art(root) -> void:
 static func _make(root, endless: bool) -> World:
 	var w := World.new()
 	root.add_child(w)
-	w.new_world(911, endless)
+	w.new_world(911, endless, true)
 	return w
 
 static func _building(w: World) -> Dictionary:

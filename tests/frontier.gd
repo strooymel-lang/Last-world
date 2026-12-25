@@ -16,7 +16,7 @@ static func run(root)->void:
 	for endless in [false,true]:
 		var w:=World.new()
 		root.add_child(w)
-		w.new_world(341,endless)
+		w.new_world(341,endless, true)
 		var p=w.province
 		root.check("Разведка зависит от режима",w.revealed.has(0)!=endless)
 		root.check("Птицы за границей села",w.animals.any(func(a):return a.kind=="bird" and w.cell_of(a.pos).distance_to(w.spawn_cell)>20))
