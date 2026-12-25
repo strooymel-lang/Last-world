@@ -257,8 +257,9 @@ var chunk_trees:Node2D
 var tree_cursor:=0
 var chunk_cursor:=0
 var chunk_base:Node2D
+var water:Node2D
+const WaterLayer=preload("res://scripts/water_layer.gd")
 var chunk_over:Node2D
-var chunk_wave:=0
 var chunk_heat:={}      # Vector2i -> сколько раз вокруг менялся растаявший снег
 var chunk_repaints:=0
 
@@ -271,6 +272,9 @@ func _ready() -> void:
 	add_child(terrain)
 	chunk_base=Node2D.new()
 	terrain.add_child(chunk_base)
+	water=WaterLayer.new()
+	water.world=self
+	terrain.add_child(water)
 	chunk_over=Node2D.new()
 	terrain.add_child(chunk_over)
 	chunk_trees=Node2D.new()
@@ -3733,10 +3737,11 @@ func _clear_chunks()->void:
 			node.queue_free()
 	chunks.clear()
 	chunk_heat.clear()
+	if water!=null: water.reset()
 
 func _chunk(at:Vector2i)->Dictionary:
 	if chunks.has(at): return chunks[at]
-	var chunk:={"base":Node2D.new(),"over":Node2D.new(),"trees":Node2D.new(),"tree_key":[],"key":[],"water":false,"painted":false,"dirty":false}
+	var chunk:={"base":Node2D.new(),"over":Node2D.new(),"trees":Node2D.new(),"tree_key":[],"key":[],"painted":false,"dirty":false}
 	chunk_base.add_child(chunk.base)
 	chunk_over.add_child(chunk.over)
 	chunk.base.draw.connect(_paint_ground.bind(at))
@@ -3752,13 +3757,10 @@ func _chunk(at:Vector2i)->Dictionary:
 	return chunk
 
 func _chunk_key(at:Vector2i,chunk:Dictionary)->Array:
-	# вдали волны неразличимы, поэтому вода там не анимируется
-	var wave:int=chunk_wave if chunk.water and camera.zoom.x>=0.85 else 0
-	return [wave,G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),int(leaf_litter*16),season()==0,season()==3,int(G.settings.quality),chunk_heat.get(at,0),province.junctions.size(),province.route_key,province.data.get("progress",0),stronghold!=null,G.ultra!=null]
+	return [G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),int(leaf_litter*16),season()==0,season()==3,int(G.settings.quality),chunk_heat.get(at,0),province.junctions.size(),province.route_key,province.data.get("progress",0),stronghold!=null,G.ultra!=null]
 
 func _update_chunks()->void:
 	if tile_tex.is_empty() or terrain_view.size.x<=0 or terrain_view.size.y<=0: return
-	chunk_wave=int(anim_t*(1+int(G.settings.motion)))%4
 	var first:=terrain_view.position/CHUNK
 	var last:=(terrain_view.end-Vector2i.ONE)/CHUNK
 	var stale:Array=[]
@@ -3876,10 +3878,8 @@ func _paint_ground(at:Vector2i)->void:
 	var started:=Time.get_ticks_usec()
 	var canvas:Node2D=chunks[at].base
 	var cells:=_chunk_cells(at)
-	var water:=false
 	var detail := int(G.settings.detail)
 	var hd := G.ultra != null and camera.zoom.x >= 1.4 and hd_tiles.size() == tile_tex.size()
-	var wf := chunk_wave if camera.zoom.x >= 0.85 else 0
 	var flowers := 13 if detail == 1 else 23
 	var snow_tex: Texture2D = G.tex("t_snow") if snow_cover > 0.001 else null
 	# --- земля: сначала все клетки, потом пучки, потом снег. Одинаковые картинки подряд
@@ -3893,9 +3893,8 @@ func _paint_ground(at:Vector2i)->void:
 				continue
 			var t := int(tiles[i])
 			var v := int(tvar[i])
-			if t <= 1:
-				water=true
-				v = (v + wf) % 4
+			if t <= G.T_SHALLOW:
+				continue # воду рисует отдельный слой
 			if t == G.T_GRASS or t == G.T_DARK:
 				var far := camera.zoom.x < 0.85
 				var cell := 16 if far else 64
@@ -3917,7 +3916,6 @@ func _paint_ground(at:Vector2i)->void:
 		canvas.draw_texture_rect_region(TUFTS,tuft[0],tuft[1])
 	for c in snowed:
 		_snow_tile(canvas, c.x, c.y, (((c.x * 73856093) ^ (c.y * 19349663)) & 0xFFFF) % 4, snow_tex)
-	chunks[at].water=water
 	_clock("ground",started)
 
 # Сугробы и тропы выступают за клетку, поэтому лежат отдельным слоем поверх всех кусков земли.

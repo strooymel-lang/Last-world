@@ -99,6 +99,9 @@ func _run() -> void:
 	for quality in [[0, "low"], [1, "medium"], [3, "ultra"]]:
 		G.choose_profile(quality[0])
 		await _zoo(quality[1])
+	for quality in [[0, "low"], [1, "medium"], [3, "ultra"]]:
+		G.choose_profile(quality[0])
+		await _sea(quality[1])
 	gs.layer.visible = true
 	gs._banner(gs.NIGHT_WARNING, "night")
 	gs.cam.zoom = Vector2(2.3, 2.3)
@@ -186,3 +189,35 @@ func _zoo(tag: String) -> void:
 	await _wait(90)
 	await _shot("%s_fog" % tag)
 	gs.layer.visible = false
+
+# Настоящий берег из карты: днём, в дождь, зимой и ночью.
+func _sea(tag: String) -> void:
+	w.animals.clear()
+	w.villagers.clear()
+	w.memorials.clear()
+	w.province.data.crows = []
+	for i in World.W * World.H: w.revealed[i] = 1
+	var best := Vector2i(20, 20)
+	var score := 1e9
+	for y in range(12, World.H - 12, 3):
+		for x in range(12, World.W - 12, 3):
+			var wet := 0
+			var deep := 0
+			for dy in range(-5, 6):
+				for dx in range(-9, 10):
+					var t: int = w.tiles[(y + dy) * World.W + x + dx]
+					if t <= G.T_SHALLOW: wet += 1
+					if t == G.T_DEEP: deep += 1
+			var value := absf(wet - 100) + absf(deep - 45) * 0.6
+			if value < score:
+				score = value
+				best = Vector2i(x, y)
+	gs.cam.position = w.center_of(best)
+	for view in [["sea", 3.5, "clear", 0.0, 2.0], ["sea_rain", 3.5, "rain", 0.0, 2.0], ["sea_winter", 9.5, "clear", 0.85, 2.0], ["sea_night", 9.95, "clear", 0.0, 2.0], ["sea_far", 3.5, "clear", 0.0, 0.7]]:
+		w.time_s = G.DAY_LEN * float(view[1])
+		w.weather = view[2]
+		w.snow_cover = view[3]
+		gs.cam.zoom = Vector2.ONE * float(view[4])
+		w._clear_chunks()
+		await _wait(30)
+		await _shot("%s_%s" % [tag, view[0]])
