@@ -1,7 +1,8 @@
 extends RefCounted
 # Кирка, топор, копьё, лук, стрела и молоток: свой рисунок на каждый уровень графики.
 
-const SHEETS := [preload("res://assets/items_0.png"), preload("res://assets/items_1.png"), preload("res://assets/items_2.png")]
+# load, а не preload: скрипт подключается из автозагрузки ещё до импорта картинок
+const SHEETS := ["res://assets/items_0.png", "res://assets/items_1.png", "res://assets/items_2.png"]
 const NAMES := ["pickaxe", "axe", "spear", "bow", "arrow", "hammer"]
 # где предмет держат (доля кадра)
 const GRIP := {"pickaxe": Vector2(0.5, 0.82), "axe": Vector2(0.48, 0.82), "spear": Vector2(0.5, 0.64),
@@ -11,7 +12,7 @@ static var _sheets := {}
 
 static func sheet(tier: int) -> Texture2D:
 	if not _sheets.has(tier):
-		var img: Image = SHEETS[tier].get_image()
+		var img: Image = (load(SHEETS[tier]) as Texture2D).get_image()
 		if img.is_compressed(): img.decompress()
 		img.generate_mipmaps()
 		_sheets[tier] = ImageTexture.create_from_image(img)
@@ -43,7 +44,7 @@ static func draw(canvas: CanvasItem, kind: String, grip: Vector2, angle: float, 
 # значок для интерфейса в прежнем размере
 static func icon(kind: String, size: Vector2i) -> Image:
 	var tier: int = G.texture_slot()
-	var img: Image = SHEETS[tier].get_image()
+	var img: Image = (load(SHEETS[tier]) as Texture2D).get_image()
 	if img.is_compressed(): img.decompress()
 	img = img.get_region(Rect2i(src(kind, tier)))
 	img.convert(Image.FORMAT_RGBA8)
