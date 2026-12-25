@@ -23,10 +23,10 @@ jobs:
           unzip -q Godot_v${V}_linux.x86_64.zip
           sudo mv Godot_v${V}_linux.x86_64 /usr/local/bin/godot
       - name: Take screenshots
-        timeout-minutes: 8
+        timeout-minutes: 11
         run: |
           godot --headless --path . --import > /dev/null 2>&1 || true
-          timeout 400 xvfb-run -a -s "-screen 0 1280x576x24" godot --path . --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x576 res://tools/shots.tscn 2>&1 | tee shots.log || true
+          timeout 560 xvfb-run -a -s "-screen 0 1280x576x24" godot --path . --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x576 res://tools/shots.tscn 2>&1 | tee shots.log || true
       - name: Frame time before and after (same scene)
         timeout-minutes: 20
         run: |

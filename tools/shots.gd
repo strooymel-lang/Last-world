@@ -254,9 +254,10 @@ func _work(tag: String) -> void:
 			v.dir = 3
 			if row < 2:
 				w._put(cell.x + 1, cell.y, "tree" if row == 0 else "rock", 0)
+				w.obj_at(cell + Vector2i(1, 0)).amt = 5
 				v.work_kind = "gather"
 				v.gdata = {"cell": cell + Vector2i(1, 0)}
-				v.pos = w.center_of(cell + Vector2i(1, 0)) + v._rock_offset(Vector2i(1, 0))
+				v.pos = w.center_of(cell + Vector2i(1, 0)) + v._rock_offset(Vector2i(-1, 0))
 			else:
 				var wall = w.place_building("wall", cell + Vector2i(1, 0), true)
 				wall.done = false
