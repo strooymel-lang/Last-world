@@ -145,6 +145,7 @@ var want_continue := false
 var _tex := {}
 const TRACKS := ["hearth","valley","watch","frost","iron","siege","vigil","march","breach","rampart","embers","triumph","giants","market","moonwall","crown","meadow","river","dawn","fair","orchard","road","fireflies","lullaby","stars","snowfall","sleigh","wolves","shields","storm"]
 # Ситуации, где музыка берётся из плейлиста: ключ -> номера треков. Боссы и тревога играют свою тему.
+const ENDINGS := ["ashes","laurel"]
 const PLAYLISTS := {
 	"day":[0,1,13,16,17,18,19,20,21], "night":[2,14,22,23,24], "winter":[3,25,26], "raid":[4,5,27,28,29],
 	"fort_day":[13,10,16,17,18,19,20,21], "fort_night":[14,22,23,24], "fort_raid":[8,9,27,28,29],
@@ -198,7 +199,8 @@ func _ready() -> void:
 
 func _get_track(idx:int)->AudioStreamOggVorbis:
 	if not _mus_cache.has(idx):
-		var track=load("res://assets/score_%s.ogg"%TRACKS[idx])
+		var cue:String=TRACKS[idx] if idx<TRACKS.size() else ENDINGS[idx-TRACKS.size()]
+		var track=load("res://assets/score_%s.ogg"%cue)
 		if track==null: return null
 		track.loop=true
 		_mus_cache[idx]=track

@@ -11,12 +11,35 @@ func verify(ok:bool,label:String)->void:
 
 func _ready()->void:
 	G.settings.sfx=0.0
+	for idx in G.ENDINGS.size():
+		var theme=G._get_track(G.TRACKS.size()+idx)
+		verify(theme!=null and theme.loop and theme.get_length()>23.5,"ending "+str(idx))
+	for animal in ["hen","rooster","goat"]:
+		var clip=load("res://assets/s_%s.wav"%animal)
+		verify(clip is AudioStreamWAV and clip.get_length()>1.0,"voice "+animal)
 	for profile in G.ART_LEVELS:
 		G.choose_profile(profile)
 		verify(Engine.max_fps==(120 if profile==3 else 60),"preset")
 		for endless in [false,true]:
 			for level in 3:
 				run_case(endless,level,profile)
+	var village:=World.new()
+	add_child(village)
+	village.new_world(341,true)
+	var fence=village.stronghold
+	var gate:Vector2i=fence.gate()
+	for side in [Vector2i.LEFT,Vector2i.RIGHT]:
+		village._set_blocked(gate+side,true)
+	fence.raise_fence()
+	verify(not fence.has_done("gate"),"gate requires a wall")
+	village.free()
+	village=World.new()
+	add_child(village)
+	village.new_world(341,true)
+	for i in 30: village.stronghold.raise_fence()
+	var gates:=village.buildings.values().filter(func(b):return b.type=="gate")
+	verify(gates.size()==4 and gates.all(func(b):return village.stronghold._beside_fence(Vector2i(b.x,b.y))),"four connected gates")
+	village.free()
 	var fort:=World.new()
 	add_child(fort)
 	fort.new_world(875,true,true,2)

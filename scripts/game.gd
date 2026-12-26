@@ -372,7 +372,7 @@ func _on_game_over() -> void:
 	_join_save()
 	if not world.won: G.delete_save()
 	G._fade_out=1.0
-	G.game_music(G.TRACKS.find("triumph" if world.won else "frost"))
+	G.game_music(G.TRACKS.size()+int(world.won))
 	if not world.won:
 		_defeat()
 		return

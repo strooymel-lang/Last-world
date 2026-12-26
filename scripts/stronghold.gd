@@ -190,12 +190,19 @@ func raise_fence()->void:
 	var cursor:=int(data.palisade)
 	if cursor>=8*R: return
 	if border.is_empty(): border=ring()
-	for i in range(cursor,mini(cursor+4,border.size())):
-		data.palisade=i+1
-		var c:Vector2i=border[i]
+	# Process walls before crossings even when the first cell is the south gate.
+	var batch:=border.slice(cursor,mini(cursor+4,border.size()))
+	data.palisade=cursor+batch.size()
+	var ordered:=[]
+	for c in batch:
+		if c.x!=w.spawn_cell.x and c.y!=w.spawn_cell.y: ordered.append(c)
+	for c in batch:
+		if c.x==w.spawn_cell.x or c.y==w.spawn_cell.y: ordered.append(c)
+	for c in ordered:
 		if not w.can_place("wall",c) or data.get("gaps",[]).any(func(g):return Vector2i(g[1],g[2])==c): continue
 		if w.villagers.any(func(v):return v.cell()==c): continue
 		var crossroad:bool=c.x==w.spawn_cell.x or c.y==w.spawn_cell.y
+		if crossroad and not _beside_fence(c): continue
 		var b=ready_build("gate" if crossroad else "wall",c)
 		b.starter=true
 		if c==gate(): data.gate=b.id
@@ -212,6 +219,14 @@ func ring() -> Array:
 		if i>0: out.append(w.spawn_cell+Vector2i(-i,-R))
 	return out
 
+func _beside_fence(c:Vector2i)->bool:
+	for side in SIDES:
+		var n:Vector2i=c+side
+		if not w.in_map(n): continue
+		var b=w.buildings.get(w.bgrid[n.y*w.W+n.x])
+		if b!=null and b.type=="wall" and b.done: return true
+	return false
+
 func _perimeter_site() -> bool:
 	var open:=0
 	for b in w.buildings.values():
@@ -221,7 +236,7 @@ func _perimeter_site() -> bool:
 		if w.bgrid[c.y*w.W+c.x]!=0 or data.get("gaps",[]).any(func(g):return Vector2i(g[1],g[2])==c): continue
 		var offset:Vector2i=c-w.spawn_cell
 		var crossing:=offset.x==0 or offset.y==0
-		if crossing and w.wall_mask(c)==0: continue
+		if crossing and not _beside_fence(c): continue
 		var kind: String="gate" if crossing else "wall"
 		if not w.can_afford(kind): break
 		var site=w.place_building(kind,c)
