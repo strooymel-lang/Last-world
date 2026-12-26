@@ -4128,6 +4128,11 @@ func _paint_ground(at:Vector2i)->void:
 	var snow_tex: Texture2D = G.tex("t_snow") if snow_cover > 0.001 else null
 	# --- земля: сначала все клетки, потом пучки, потом снег. Одинаковые картинки подряд
 	# склеиваются в один вызов отрисовки - зимой на отдалении это главный расход кадра.
+	var surfaces:={}
+	var tier:=G.texture_slot()
+	var far:=camera.zoom.x<0.85
+	var cell:=16 if far else 64
+	var meadow:Texture2D=(GRASS_FAR if far else GRASS)[tier]
 	var tufts:=[]
 	var shore:=[]
 	var snowed:=[]
@@ -4140,14 +4145,20 @@ func _paint_ground(at:Vector2i)->void:
 			var v := int(tvar[i])
 			if t <= G.T_SHALLOW:
 				continue # воду рисует отдельный слой
-			if t == G.T_GRASS or t == G.T_DARK:
-				var far := camera.zoom.x < 0.85
-				var cell := 16 if far else 64
-				canvas.draw_texture_rect_region((GRASS_FAR if far else GRASS)[G.texture_slot()], Rect2(x*T,y*T,T,T), grass_src(x,y,v,t==G.T_DARK,cell))
-			elif hd and hd_tiles[t] != null:
-				canvas.draw_texture_rect_region(hd_tiles[t], Rect2(x*T,y*T,T,T),Rect2(v*64,0,64,64))
+			# Непересекающиеся тайлы объединяем по текстуре, сохраняя порядок слоёв.
+			var surface:Texture2D
+			var src:Rect2
+			if t==G.T_GRASS or t==G.T_DARK:
+				surface=meadow
+				src=grass_src(x,y,v,t==G.T_DARK,cell)
+			elif hd and hd_tiles[t]!=null:
+				surface=hd_tiles[t]
+				src=Rect2(v*64,0,64,64)
 			else:
-				canvas.draw_texture_rect_region(tile_tex[t], Rect2(x*T,y*T,T,T),Rect2(v*32,0,32,32))
+				surface=tile_tex[t]
+				src=Rect2(v*32,0,32,32)
+			if not surfaces.has(surface): surfaces[surface]=[]
+			surfaces[surface].append([Rect2(x*T,y*T,T,T),src])
 			if season() != 3 and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < flowers + 9:
@@ -4163,6 +4174,9 @@ func _paint_ground(at:Vector2i)->void:
 						shore.append([coast,6.0+(v%3)])
 			if snow_tex != null and t > G.T_SHALLOW:
 				snowed.append(Vector2i(x,y))
+	for tex_group in surfaces:
+		for pair in surfaces[tex_group]:
+			canvas.draw_texture_rect_region(tex_group,pair[0],pair[1])
 	for blot in shore:
 		disc(blot[0],blot[1],Color("c3a76d88"),canvas)
 	for tuft in tufts:
@@ -4534,6 +4548,34 @@ func _obj_art(o: Dictionary) -> Dictionary:
 
 
 # Рисует объект так, чтобы низ кадра встал в точку bc (на карте или в кэше куска).
+# Сохраняем исходное разрешение и порядок перекрытия крон. Один атлас на активный сезон.
+var grove_atlas:ImageTexture
+var grove_stamp:=-1
+var grove_sources:={}
+func _grove()->void:
+	var stamp:=season()*4+G.texture_slot()
+	if grove_stamp==stamp: return
+	grove_sources.clear()
+	grove_stamp=stamp
+	var sheet:=Image.create(512,256,false,Image.FORMAT_RGBA8)
+	for k in 6:
+		var tree:=_tree_tex(k)
+		var dims:=Vector2i(tree[1],tree[2])
+		var src:=Rect2i(Vector2i(tree[3]*dims.x,0),dims)
+		var at:=Vector2i(2+84*k,2)
+		for snow in 2:
+			var tex:Texture2D=tree[0] if snow==0 else _tree_snow(k)
+			var pixels:=tex.get_image()
+			if pixels==null or pixels.is_empty(): continue
+			if pixels.is_compressed() and pixels.decompress()!=OK: continue
+			if not Rect2i(Vector2i.ZERO,pixels.get_size()).encloses(src): continue
+			if pixels.get_format()!=Image.FORMAT_RGBA8: pixels.convert(Image.FORMAT_RGBA8)
+			var target:=at+Vector2i(0,86*snow)
+			sheet.blit_rect(pixels,src,target)
+			if not grove_sources.has(tex): grove_sources[tex]={}
+			grove_sources[tex][int(tree[3])]=Rect2(Vector2(target),Vector2(dims))
+	grove_atlas=ImageTexture.create_from_image(sheet)
+
 func _put_obj_art(canvas: CanvasItem, t: String, look: Dictionary, bc: Vector2, mod: Color) -> void:
 	var frame:=Vector2(int(look.fw),int(look.fh))
 	var size:Vector2=look.get("size",frame)
@@ -4541,6 +4583,16 @@ func _put_obj_art(canvas: CanvasItem, t: String, look: Dictionary, bc: Vector2, 
 	var src:=Rect2(Vector2(int(look.fr)*int(look.fw),row),frame)
 	var dest:=Rect2(bc.round()+Vector2(-size.x*0.5,-size.y+float(look.get("drop",0.0))),size)
 	var white:=_snow_alpha() if look.snow!=null else 0.0
+	if t=="tree":
+		_grove()
+		var frame_id:=int(look.fr)
+		if grove_sources.has(look.tex) and grove_sources[look.tex].has(frame_id):
+			var covered:bool=white>=0.99 and G.ultra!=null and frame.x==64
+			var has_snow:bool=grove_sources.has(look.snow) and grove_sources[look.snow].has(frame_id)
+			if white<=0.0 or has_snow:
+				if not covered: canvas.draw_texture_rect_region(grove_atlas,dest,grove_sources[look.tex][frame_id],mod)
+				if white>0.0: canvas.draw_texture_rect_region(grove_atlas,dest,grove_sources[look.snow][frame_id],mod if covered else Color(mod,white))
+				return
 	# у новых деревьев снежный вариант - целая картинка: под полным снегом вторую не рисуем
 	if t=="bush":
 		if season()==0: mod*=Color(1.12,1.14,0.9)
