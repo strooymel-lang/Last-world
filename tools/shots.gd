@@ -96,6 +96,21 @@ func _run() -> void:
 		w._clear_chunks()
 		await _wait(30)
 		await _shot("%s_far" % quality[1])
+		# лучи живут в слое интерфейса: для этого снимка слой включаем
+		if quality[0] > 0:
+			gs.layer.visible = true
+			w.weather = "clear"
+			var hour_at := 0.0
+			for step in 200:
+				w.time_s = G.DAY_LEN * (3.0 + step / 200.0)
+				if absf(w.hour() - 12.0) < 0.2:
+					hour_at = w.time_s
+					break
+			w.time_s = hour_at
+			await _wait(90)
+			print("RAYS hour ", w.hour(), " weather ", w.weather)
+			await _shot("%s_rays" % quality[1])
+			gs.layer.visible = false
 	for quality in [[0, "low"], [1, "medium"], [3, "ultra"]]:
 		G.choose_profile(quality[0])
 		await _zoo(quality[1])
