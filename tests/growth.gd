@@ -3,6 +3,8 @@ extends RefCounted
 
 static func run(root) -> void:
 	wildlife(root)
+	var sun = preload("res://scripts/sun_layer.gd")
+	root.check("Лучи только при ясном солнце и не на Низкой", sun.strength(12.0, "clear", 1) == 1.0 and sun.strength(12.0, "rain", 2) == 0.0 and sun.strength(23.0, "clear", 2) == 0.0 and sun.strength(12.0, "clear", 0) == 0.0)
 	stalled(root)
 	enemy_art(root)
 	for endless in [false, true]:

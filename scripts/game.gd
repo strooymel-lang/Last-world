@@ -592,6 +592,10 @@ func _build_ui() -> void:
 	clouds.camera = cam
 	clouds.world = world
 	root.add_child(clouds)
+	var rays := preload("res://scripts/sun_layer.gd").new()
+	rays.camera = cam
+	rays.world = world
+	root.add_child(rays)
 	fx_ctl = Control.new()
 	fx_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fx_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1860,15 +1864,6 @@ func _advance_weather(delta:float,weather:String) -> void:
 
 func _draw_weather() -> void:
 	var s := fx_ctl.size
-	if G.texture_slot()>0 and world.weather not in ["rain","storm","snow"]:
-		var sun:=smoothstep(5.5,8.0,world.hour())*(1.0-smoothstep(17,20,world.hour()))
-		if sun>0:
-			for i in 3:
-				var x:=s.x*(0.15+0.29*i)
-				var shift:=s.y*0.42
-				var corners:=PackedVector2Array([Vector2(x,0),Vector2(x+42,0),Vector2(x+shift+160,s.y),Vector2(x+shift,s.y)])
-				var tint:=Color(1,0.89,0.58,sun*0.052)
-				draw_beam(corners,tint)
 	if world.weather == "rain" or world.weather == "storm":
 		var count:=drop_count(world.weather)
 		if count>0:
@@ -1920,7 +1915,3 @@ func chronicle()->void:
 
 func buy_upgrade(key:String)->void:
 	if world.stronghold.buy(key): chronicle()
-
-func draw_beam(corners:PackedVector2Array,tint:Color)->void:
-	var clear:=Color(tint,0)
-	fx_ctl.draw_polygon(corners,PackedColorArray([tint,tint,clear,clear]))
