@@ -36,6 +36,7 @@ const STATS := {
 var kind := "deer"
 var lod_dt:=0.0
 var march_delay:=0.0
+var clear_t:=0.0   # пока больше нуля, людей поблизости нет и искать незачем
 var pen:=0          # id загона; отрицательный - пока ведут к нему
 var leader:=0       # id жителя, который ведёт
 var focus:=0
@@ -127,7 +128,7 @@ func state_text() -> String:
 
 func _pack() -> int:
 	var n := 0
-	for a in w.animals:
+	for a in w.animals_near(pos, 130.0):
 		if a.alive and a.kind == kind and a.pos.distance_to(pos) < 130.0:
 			n += 1
 	return n
@@ -234,6 +235,17 @@ func _glide(to: Vector2, speed: float, dt: float) -> void:
 	state = "wander"
 
 
+# Большинству зверей рядом никого нет: не перебираем всех жителей на каждом шаге.
+func _villager_within(r: float) -> Variant:
+	if clear_t > 0.0:
+		return null
+	var v = w.nearest_villager(pos, maxf(r, 240.0))
+	if v == null:
+		clear_t = randf_range(0.35, 0.55)
+		return null
+	return v if pos.distance_to(v.pos) * (0.45 if v.spartan else 1.0) < r else null
+
+
 func _tick_ai(dt: float) -> void:
 	var st: Dictionary = STATS[kind]
 	atk_cd = maxf(0.0, atk_cd - dt)
@@ -241,6 +253,7 @@ func _tick_ai(dt: float) -> void:
 	angry_t = maxf(0.0, angry_t - dt)
 	scan_t -= dt
 	threat_t -= dt
+	clear_t -= dt
 	moving = false
 	var spd: float = float(st.speed)
 	stam = minf(100.0, stam + dt * (3.0 if state == "flee" else 12.0))
@@ -263,13 +276,13 @@ func _tick_ai(dt: float) -> void:
 		_polar_tick(st,spd,dt)
 		return
 	if kind=="wolf" and rest_t<=0 and hp>maxhp*0.35:
-		var close=w.nearest_villager(pos,62)
+		var close=_villager_within(62.0)
 		if close!=null and _fight(close,st,spd,dt):
 			return
 	# --- опасные хищники против жителей (редко и с отдыхом)
 	if hostile() and rest_t <= 0.0 and hp > maxhp * 0.35 and w.can_wild_attack(self):
 		var night_mul: float = 1.25 if w.night_f > 0.5 else 1.0
-		var v = w.nearest_villager(pos, float(st.aggro) * night_mul)
+		var v = _villager_within(float(st.aggro) * night_mul)
 		if v != null:
 			var crowd: int = w.count_villagers_near(v.pos, 70.0)
 			if kind == "bear" or _pack() >= crowd or v.hp < 50.0:
@@ -282,7 +295,7 @@ func _tick_ai(dt: float) -> void:
 				state = "stalk"
 				return
 	elif hostile() and hp <= maxhp * 0.35:
-		var vv = w.nearest_villager(pos, 110.0)
+		var vv = _villager_within(110.0)
 		if vv != null:
 			var run_k := 0.8 if stam > 0.0 else 0.45
 			stam = maxf(-20.0, stam - dt * 14.0)
@@ -301,7 +314,7 @@ func _tick_ai(dt: float) -> void:
 		var source = null
 		if panic_source != null and is_instance_valid(panic_source) and panic_source.alive:
 			source = panic_source
-		var v2 = w.nearest_villager(pos, flee_r)
+		var v2 = _villager_within(flee_r)
 		if v2 != null and not (bool(st.get("retal", false)) and angry_t > 0.0):
 			source = v2
 		if source == null and threat_t <= 0.0:

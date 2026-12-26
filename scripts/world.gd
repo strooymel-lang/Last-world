@@ -3097,7 +3097,10 @@ func _sim(dt: float) -> void:
 		var elapsed:float=dt+a.lod_dt
 		# вне экрана звери думают реже: спокойные и блуждающие - раз в 0,25 с, остальные - раз в 0,12 с
 		var calm:bool=a.kind in ["bird","fish","dolphin"] or a.state in ["idle","wander"]
-		if (camera!=null or animals.size()>200) and elapsed<(0.3 if calm else 0.15) and not a.raider and a.angry_t<=0.0 and not near_view.has_point(a.pos):
+		# на отдалённой камере спокойным зверям в кадре тоже хватает десяти шагов в секунду
+		var seen:bool=near_view.has_point(a.pos)
+		var wait:float=(0.12 if calm and far_view() and a.pen==0 else 0.0) if seen else (0.4 if calm else 0.2)
+		if (camera!=null or animals.size()>200) and elapsed<wait and not a.raider and a.angry_t<=0.0:
 			a.lod_dt=elapsed
 			continue
 		a.lod_dt=0

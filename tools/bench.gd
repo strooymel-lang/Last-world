@@ -39,6 +39,16 @@ func _run() -> void:
 	for i in 90:
 		var c := sp + Vector2i(i % 18 - 9, i / 18 - 8)
 		w.spawn_animal(kinds[i % kinds.size()], w.center_of(c))
+	# одинаковая популяция в обеих версиях: вчетверо больше прежней
+	var land := ["sheep", "deer", "fox", "ram", "boar", "rabbit", "deer", "rabbit"]
+	var tries := 0
+	while w.animals.size() < 460 and tries < 20000:
+		tries += 1
+		var c := Vector2i(randi_range(5, World.W - 6), randi_range(5, World.H - 6))
+		var i := c.y * World.W + c.x
+		if w.solid[i] == 1 or w.tiles[i] <= G.T_SHALLOW: continue
+		w.spawn_animal(land[w.animals.size() % land.size()], w.center_of(c))
+	print("BENCH зверей: %d" % w.animals.size())
 	w.time_s = G.DAY_LEN * 3.45
 	w.raid_cd = 100000.0
 	w.weather = "clear"
@@ -73,6 +83,16 @@ func _run() -> void:
 			for i in 150: await get_tree().process_frame
 			print("BENCH %s далеко БЕЗ ВОДЫ: кадр %.2f мс" % [quality[1], float(Time.get_ticks_usec() - start) / 150000.0])
 			w.water.visible = true
+	for quality in [[3, "ультра"], [0, "низкая"]]:
+		G.choose_profile(quality[0])
+		Engine.max_fps = 0
+		gs.cam.zoom = Vector2(0.55, 0.55)
+		w._clear_chunks()
+		w.animals.clear()
+		for i in 60: await get_tree().process_frame
+		var start := Time.get_ticks_usec()
+		for i in 150: await get_tree().process_frame
+		print("BENCH %s далеко БЕЗ ЗВЕРЕЙ: кадр %.2f мс" % [quality[1], float(Time.get_ticks_usec() - start) / 150000.0])
 	if G.has_method("silence"): G.call("silence")
 	await get_tree().create_timer(0.5).timeout
 	get_tree().quit()
