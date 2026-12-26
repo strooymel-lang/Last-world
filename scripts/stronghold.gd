@@ -511,7 +511,6 @@ func enemy_tick(a,dt:float) -> void:
 	var tangent:=Vector2i(-normal.y,normal.x)
 	var lane:=0 if normal==Vector2i.DOWN else (7 if Vector2(tangent).dot(a.rhome-w.center_of(w.spawn_cell))>0 else -7)
 	var breach:Vector2i=w.spawn_cell+normal*R+tangent*lane
-	var b=w.buildings.get(w.bgrid[breach.y*w.W+breach.x])
 	var target=null
 	var best:=INF
 	var ranged:bool=a.enemy=="bow"
@@ -521,6 +520,7 @@ func enemy_tick(a,dt:float) -> void:
 	if not inside(w.cell_of(a.pos),14):
 		a._raid_walk(w.center_of(breach)+Vector2(normal)*32+spread,SPEED[a.enemy],dt)
 		return
+	var b=w.buildings.get(w.bgrid[breach.y*w.W+breach.x])
 	a.focus_t-=dt
 	target=w.victim(a,INF,reach,true)
 	if target!=null: best=a.pos.distance_to(target.pos)

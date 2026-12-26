@@ -86,6 +86,8 @@ var rhome := Vector2.ZERO
 var rpath := PackedVector2Array()
 var rpath_i := 0
 var rpath_t := 0.0
+var route_revision:=-1
+var route_step:=-1
 var swim := 100.0
 var spath := PackedVector2Array()
 var spath_i := 0
@@ -444,8 +446,15 @@ func _swim_to_shore(spd: float, dt: float) -> bool:
 
 func _raid_walk(dest: Vector2, speed: float, dt: float) -> void:
 	rpath_t -= dt
+	# Keep an exact, progressing route to a fixed destination. Retry stalled
+	# units and invalidate on changes to gates, buildings and obstacles.
+	if rpath_t<=0 and enemy!="" and rpath_i>route_step and rpath_i<rpath.size() and route_revision==w.terrain_revision and w.cell_of(rpath[rpath.size()-1])==w.cell_of(dest):
+		route_step=rpath_i
+		rpath_t=2.5
 	if rpath_t <= 0.0 or (rpath_i >= rpath.size() and not rpath.is_empty() and pos.distance_to(dest)>32):
 		rpath_t = 1.2 if enemy=="" else 2.5
+		route_step=0
+		route_revision=w.terrain_revision
 		# A diagonal neighbour can still be outside melee range.
 		var target_cell: Vector2i = w.cell_of(dest)
 		var p = w.path_any(pos, [target_cell])

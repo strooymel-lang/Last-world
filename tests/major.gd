@@ -52,6 +52,8 @@ func run_case(endless:bool,level:int,profile:int)->void:
 	add_child(w)
 	w.new_world(987,endless,false,level)
 	verify(not w.villagers.any(func(u):return u.spartan),tag+" starter")
+	var site:=w.spawn_cell+(Vector2i(10,-11) if endless else Vector2i(-3,-3))
+	verify(w.can_place("mine",site),tag+" initial mine site")
 	var v:Villager=w.villagers[0]
 	v.prof="spearman"
 	v.mounted=true

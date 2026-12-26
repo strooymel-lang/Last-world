@@ -1252,12 +1252,15 @@ func _gen_objects() -> void:
 					elif r >=0.08 and r < 0.084:
 						_put(x, y, "iron")
 				TL_STONE:
-					if r < 0.055:
+					if r < 0.025:
 						_put(x, y, "rock")
-					elif r < 0.21:
+					elif r < 0.046:
 						_put(x, y, "iron")
-					elif r < 0.089:
+					elif r < 0.058:
 						_put(x, y, "coal")
+					elif r < 0.21:
+						# Preserve the variant draw consumed by the previous generator.
+						rng.randi()
 					elif r >=0.255 and r < 0.261:
 						_put(x, y, "crystal")
 				TL_SAND:
@@ -1523,6 +1526,34 @@ func _ensure_path(a: Vector2i, b: Vector2i) -> void:
 			astar.set_point_weight_scale(c, 2.0)
 
 
+# Only new Standard maps. The central meadow is dry for every terrain seed.
+func _starter_mine()->void:
+	var site:=spawn_cell+Vector2i(-3,-3)
+	for y in 2:
+		for x in 2:
+			var c:=site+Vector2i(x,y)
+			tiles[c.y*W+c.x]=G.T_STONE
+	# Supply missing materials in harvestable seams, never in the stockpile.
+	var need:Dictionary=G.build_cost("mine")
+	for kind in ["iron","rock","coal"]:
+		var item:String=G.OBJ[kind].res
+		var missing:=int(need.get(item,1))-get_stock(item)
+		for dy in range(-8,9):
+			if missing<=0: break
+			for dx in range(-8,9):
+				var c:=spawn_cell+Vector2i(dx,dy)
+				var o=objs[c.y*W+c.x]
+				if o!=null and o.t==kind and revealed[c.y*W+c.x] and path_any(center_of(spawn_cell+Vector2i(0,2)),target_cells(c))!=null:
+					missing-=int(o.amt)
+					if missing<=0: break
+		for offset in [Vector2i(-4,-1),Vector2i(-4,1),Vector2i(-1,-4),Vector2i(1,-4),Vector2i(4,-1)]:
+			if missing<=0: break
+			var c:Vector2i=spawn_cell+offset
+			if not _cell_free(c.x,c.y): continue
+			_put(c.x,c.y,kind,0)
+			_set_blocked(c,true)
+			missing-=int(G.OBJ[kind].amt)
+
 func _start_settlement() -> void:
 	# проходимость стартовой зоны
 	for off in [Vector2i(-13, -7), Vector2i(13, -8), Vector2i(-12, 9), Vector2i(12, 10)]:
@@ -1531,6 +1562,7 @@ func _start_settlement() -> void:
 			_ensure_path(spawn_cell + Vector2i(0, 2), c)
 	stock = {"wood": 30, "stone": 12, "berries": 14, "mushrooms": 6, "grain": 6}
 	reveal(spawn_cell, 11)
+	_starter_mine()
 	var fire = place_building("campfire", spawn_cell, true)
 	fire.done = true
 	fire.prog = 1.0
