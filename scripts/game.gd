@@ -179,13 +179,14 @@ func save_game(quiet: bool = false, background:=false) -> bool:
 	var d := world.to_dict()
 	d["title"]=G.world_title
 	d["cam"] = [cam.position.x, cam.position.y, cam.zoom.x]
-	# Only an immutable snapshot is handed to the worker, never nodes or live dictionaries.
-	var raw:=JSON.stringify(d,"",true,true)
 	if quiet and background:
 		save_worker=Thread.new()
-		if save_worker.start(G.write_slot.bind(G.active_slot,raw,false))==OK: return true
+		# Deep-copy live inventories and buildings before serializing off the main thread.
+		if save_worker.start(G.write_snapshot.bind(G.active_slot,d.duplicate(true)))==OK:
+			autosave_t=60.0
+			return true
 		save_worker=null
-	if not G.write_slot(G.active_slot,raw,not quiet):
+	if not G.write_slot(G.active_slot,JSON.stringify(d,"",true,true),not quiet):
 		_toast("Ошибка записи. Проверьте свободное место и повторите сохранение.")
 		return false
 	autosave_t=60.0
@@ -200,6 +201,10 @@ func _load_game() -> bool:
 	if d.is_empty(): return false
 	if not manual and G.recovered_slot==G.active_slot:
 		call_deferred("_toast","Мир восстановлен из резервной копии")
+	# A manual checkpoint restores progress but keeps the current world name.
+	if manual:
+		var current:=G.read_slot(G.active_slot)
+		d["title"]=current.get("title",d.get("title","Прежний мир"))
 	G.world_title=str(d.get("title","Прежний мир"))
 	G.endless=bool(d.get("endless",false))
 	if not world.load_dict(d):

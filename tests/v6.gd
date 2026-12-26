@@ -34,6 +34,10 @@ static func run(root)->void:
 		root.check("V6 фоновый снимок независим от следующего кадра",G.read_slot(slot).stock.wood==92)
 		root.check("V6 ручная точка не затирается",G.read_copy(slot,".manual").stock.wood==87)
 		root.check("V6 ротация трёх копий",G.read_copy(slot,".3").stock.wood==89)
+		var temp:=ProjectSettings.globalize_path(G.slot_path(slot)+".tmp")
+		var blocked:=DirAccess.make_dir_absolute(temp)==OK
+		root.check("V6 отказ записи сохраняет все исправные поколения",blocked and not scene.save_game(true) and G.read_copy(slot,".3").stock.wood==89 and G.read_slot(slot).stock.wood==92)
+		if blocked: DirAccess.remove_absolute(temp)
 		var raw:=FileAccess.get_file_as_string(G.slot_path(slot))
 		root.check("V6 защита от подмены номера слота",G._decode_slot((slot+1)%15,raw).is_empty())
 		var packet:Dictionary=JSON.parse_string(raw)
@@ -42,12 +46,17 @@ static func run(root)->void:
 		root.check("V6 восстановление после повреждения",G.read_slot(slot).stock.wood==91)
 		root.check("V6 старый JSON читается",G._decode_slot(slot,JSON.stringify(d)).stock.wood==87)
 		root.check("V6 запись отклоняет неполный мир",not G.write_slot(slot,"{}"))
+		G._write_atomic(G.slot_path(slot),raw)
+		G._write_atomic(G.slot_path(slot)+".1","broken")
+		G.world_title="V6 переименован"
+		root.check("V6 испорченная копия не вытесняет исправную",scene.save_game(true) and G.read_copy(slot,".2").stock.wood==90 and G.read_copy(slot,".3").stock.wood==89)
 		G.manual_slot=slot
 		G.want_continue=true
 		scene.free()
 		scene=load("res://scenes/game.tscn").instantiate()
 		root.add_child(scene)
 		w=scene.world
+		root.check("V6 ручная точка сохраняет новое имя",G.world_title=="V6 переименован")
 		root.check("V6 загрузка ручной точки в новой сцене",w.get_stock("wood")==87)
 	G.erase_slot(slot)
 	root.check("V6 удаление слота вместе с копиями",not G.slot_exists(slot))
@@ -81,7 +90,18 @@ static func run(root)->void:
 				root.check("V6 груз в пути",v.goal=="build" and b.issued and b.prog==0)
 				var copy:=World.new()
 				root.add_child(copy)
-				root.check("V6 резерв сохранён при перезапуске",copy.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and copy.buildings[b.id].has("supply") and copy.buildings[b.id].carrier==0)
+				var snapshot:Dictionary=JSON.parse_string(JSON.stringify(w.to_dict()))
+				var loaded:=copy.load_dict(snapshot)
+				var carrier:Villager=copy.villagers[0]
+				root.check("V6 после загрузки тот же строитель продолжает доставку",loaded and copy.buildings[b.id].has("supply") and copy.buildings[b.id].carrier==v.id and carrier.goal=="build" and carrier.gdata.get("cargo",false) and copy.get_stock("wood")==paid)
+				carrier.interrupt()
+				root.check("V6 прерванная доставка освобождает резерв без нового списания",copy.buildings[b.id].carrier==0 and not copy.buildings[b.id].issued and copy.get_stock("wood")==paid)
+				for saved in snapshot.b:
+					if saved.id==b.id: saved.carrier=-1
+				var orphan:=World.new()
+				root.add_child(orphan)
+				root.check("V6 исчез перевозчик — заказ доступен другому строителю",orphan.load_dict(snapshot) and orphan.buildings[b.id].carrier==0 and orphan.buildings[b.id].has("supply"))
+				orphan.free()
 				copy.free()
 				if not v.path.is_empty(): v.pos=v.path[-1]
 				v._arrive()
@@ -90,3 +110,32 @@ static func run(root)->void:
 			w.demolish(b)
 			root.check("V6 отмена возвращает резерв один раз",w.get_stock("wood")==80)
 		w.free()
+
+		# A complete but inaccessible yard must not block a reachable one.
+		var town:=World.new()
+		root.add_child(town)
+		town.new_world(341,mode)
+		var mover:Villager=town.villagers[0]
+		mover.interrupt()
+		mover.prof="builder"
+		var depot_cell=root.find_free(town,"depot",0,[])
+		if depot_cell!=null:
+			var yard=town.place_building("depot",depot_cell,true)
+			yard.done=true
+			var blocked_yard={"id":-40,"type":"depot","x":-10,"y":-10,"sx":3,"sy":2,"done":true}
+			town.buildings[-40]=blocked_yard
+			var request:={"id":-50,"type":"house","carrier":0,"supply":{"wood":5},"done":false}
+			town.buildings[-50]=request
+			# Force the closest option to have no passable entrance.
+			var close_cell:=town.cell_of(mover.pos)
+			blocked_yard.x=close_cell.x-1
+			blocked_yard.y=close_cell.y-1
+			var previous:={}
+			for point in town.access_cells(blocked_yard):
+				previous[point]=town.solid[point.y*World.W+point.x]
+				town.solid[point.y*World.W+point.x]=1
+			root.check("V6 доступный стройдвор вместо перекрытого",mover._request_supply(request) and mover.gdata.source==yard.id)
+			for point in previous: town.solid[point.y*World.W+point.x]=previous[point]
+			mover.interrupt()
+		else: root.check("V6 место для проверки стройдвора",false)
+		town.free()

@@ -939,22 +939,42 @@ func _job_upgrade(hall_only := false) -> bool:
 	return _go(p, "upgrade", {"bid": b.id, "level": int(b.lvl)})
 
 
+# Try another yard if the nearest gate is blocked. A camp is a fallback
+# only when no completed yard is usable.
+func _request_supply(site:Dictionary)->bool:
+	var options:=[]
+	for source in w.buildings.values():
+		if not source.done or source.type not in ["depot","campfire"]: continue
+		var centre:=Vector2(source.x+source.sx*0.5,source.y+source.sy*0.5)*World.T
+		options.append([pos.distance_to(centre)+(0.0 if source.type=="depot" else 100000.0),source])
+	options.sort_custom(func(a,b):return a[0]<b[0])
+	for option in options:
+		var source:Dictionary=option[1]
+		if _go(_visit(source),"pickup",{"bid":site.id,"source":source.id}):
+			site.carrier=id
+			act="За материалами · "+str(G.BUILD[site.type].name)
+			return true
+	if options.is_empty() and _go(w.path_any(pos,w.target_cells(w.spawn_cell)),"pickup",{"bid":site.id,"source":0}):
+		site.carrier=id
+		act="За материалами на стартовую площадку"
+		return true
+	act="Нет пути к выдаче"
+	return false
+
+func resume_cargo(site:Dictionary)->bool:
+	if not alive or inside or prof!="builder" or state!="idle" or site.done: return false
+	if not _go(_visit(site),"build",{"bid":site.id,"cargo":true}): return false
+	site.carrier=id
+	site.issued=true
+	act="Везёт материалы · "+str(G.BUILD[site.type].name)
+	return true
+
 func _job_build(restoration_only:=false) -> bool:
 	# недоступная стройка не должна останавливать остальные: пробуем следующие по очереди
 	var tries := 0
 	for b in w.site_queue(pos,restoration_only):
 		if b.has("supply"):
-			var source=w.nearest_building_of(pos,["depot"])
-			if source==null: source=w.nearest_building_of(pos,["campfire"])
-			var route=_visit(source) if source!=null else w.path_any(pos,w.target_cells(w.spawn_cell))
-			if route==null:
-				act="Нет пути к выдаче"
-				timer=3.0
-				return true
-			# материалы не берём, если до самой стройки всё равно не дойти
-			if _visit(b)!=null and _go(route,"pickup",{"bid":b.id,"source":source.id if source!=null else 0}):
-				b.carrier=id
-				act="За материалами · "+str(G.BUILD[b.type].name)
+			if _visit(b)!=null and _request_supply(b):
 				return true
 		else:
 			var p = _visit(b)

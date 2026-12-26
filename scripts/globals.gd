@@ -652,32 +652,48 @@ func read_slot(i: int) -> Dictionary:
 			return d
 	return {}
 
+func write_snapshot(i:int, snapshot:Dictionary)->bool:
+	# This dictionary belongs to the worker only.
+	return write_slot(i,JSON.stringify(snapshot,"",true,true))
+
 func write_slot(i: int, raw: String, manual:=false) -> bool:
 	if i<0 or i>=15 or not valid_world(JSON.parse_string(raw)): return false
 	var path:=slot_path(i)
 	var packet:=JSON.stringify({"format":1,"slot":i,"payload":raw,"checksum":raw.sha256_text()})
-	# Copy, never move, the previous generation before committing.
+	# Finish staging first. Running out of space must not evict the oldest backup.
+	if not _stage_file(path,packet): return false
+	if manual and not _stage_file(path+".manual",packet): return false
 	if FileAccess.file_exists(path):
 		var previous:=FileAccess.get_file_as_string(path)
 		if not _decode_slot(i,previous).is_empty():
-			for n in [2,1]:
-				var old:=path+"."+str(n)
-				if FileAccess.file_exists(old):
-					var destination:=path+"."+str(n+1)
-					if DirAccess.rename_absolute(ProjectSettings.globalize_path(old),ProjectSettings.globalize_path(destination))!=OK: return false
-			if not _write_atomic(path+".1",previous): return false
-	if not _write_atomic(path,packet): return false
-	return not manual or _write_atomic(path+".manual",packet)
+			if not _stage_file(path+".1",previous): return false
+			# Compact valid generations only. A corrupt .1 must not displace a good .3.
+			var valid:Array[String]=[]
+			for suffix in [".1",".2",".3"]:
+				if not read_copy(i,suffix).is_empty(): valid.append(path+suffix)
+				if valid.size()==2: break
+			for n in range(valid.size()-1,-1,-1):
+				var destination:=path+"."+str(n+2)
+				if valid[n]!=destination and not _move_file(valid[n],destination): return false
+			if not _move_file(path+".1.tmp",path+".1"): return false
+	if not _move_file(path+".tmp",path): return false
+	return not manual or _move_file(path+".manual.tmp",path+".manual")
 
-func _write_atomic(file:String,raw:String) -> bool:
-	var path := ProjectSettings.globalize_path(file)
-	var f := FileAccess.open(path+".tmp",FileAccess.WRITE)
+func _move_file(source:String,target:String)->bool:
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(source),ProjectSettings.globalize_path(target))==OK
+
+func _stage_file(file:String,raw:String)->bool:
+	var temp:=file+".tmp"
+	var f:=FileAccess.open(temp,FileAccess.WRITE)
 	if f==null: return false
 	f.store_string(raw)
 	f.flush()
-	var ok := f.get_error()==OK
+	var ok:=f.get_error()==OK
 	f.close()
-	return ok and FileAccess.get_file_as_string(path+".tmp")==raw and DirAccess.rename_absolute(path+".tmp",path)==OK
+	return ok and FileAccess.get_file_as_string(temp)==raw
+
+func _write_atomic(file:String,raw:String) -> bool:
+	return _stage_file(file,raw) and _move_file(file+".tmp",file)
 
 func has_save() -> bool:
 	for i in 15:
@@ -687,6 +703,7 @@ func has_save() -> bool:
 func erase_slot(i:int) -> bool:
 	for suffix in [".3",".2",".1",".manual",""]:
 		var file:=ProjectSettings.globalize_path(slot_path(i)+suffix)
+		if FileAccess.file_exists(file+".tmp") and DirAccess.remove_absolute(file+".tmp")!=OK: return false
 		if FileAccess.file_exists(file) and DirAccess.remove_absolute(file)!=OK: return false
 	return true
 

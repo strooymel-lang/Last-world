@@ -188,7 +188,8 @@ func card(i:int,d:Dictionary,name_text:String)->PanelContainer:
 	stats.clip_text=true
 	v.add_child(stats)
 	if FileAccess.file_exists(G.slot_path(i)+".manual"):
-		button(v,"Ручное сохранение",open_manual.bind(i))
+		var when:=Time.get_datetime_dict_from_unix_time(int(FileAccess.get_modified_time(G.slot_path(i)+".manual"))+int(Time.get_time_zone_from_system().bias)*60)
+		button(v,"Ручное · %02d.%02d  %02d:%02d"%[when.day,when.month,when.hour,when.minute],open_manual.bind(i))
 	var enter:=button(v,"Войти",open_world.bind(i))
 	enter.disabled=d.is_empty()
 	panel.set_meta("enter",enter)

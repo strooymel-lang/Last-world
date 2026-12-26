@@ -4108,6 +4108,16 @@ func _near_cells(buckets:Array,x0:int,x1:int,y0:int,y1:int)->Dictionary:
 			for y in range(y0+ry,mini(y1,y0+ry+2)+1):
 				for x in range(maxi(x0,left),mini(x1,right)+1):
 					near[y*W+x]=true
+	# Draw foreground canopies over stumps and saplings just like actors.
+	# Keep the stump itself visible through transparent parts of the tree.
+	for stump in stumps:
+		var sx:=int(stump.x)
+		var sy:=int(stump.y)
+		if sx<x0 or sx>x1 or sy<y0 or sy>y1: continue
+		for y in range(sy+1,mini(y1,sy+2)+1):
+			for x in range(maxi(x0,sx-1),mini(x1,sx+1)+1):
+				var front=objs[y*W+x]
+				if front!=null and front.t in ["tree","apple"]: near[y*W+x]=true
 	if selected.get("kind","") in ["obj","remains"]:
 		var i:=int(selected.ref.y)*W+int(selected.ref.x)
 		var row:=i/W
@@ -4429,10 +4439,6 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 		if sx < x0 or sx > x1 or sy < y0 or sy > y1 or revealed[sy * W + sx] == 0:
 			continue
 		if objs[sy*W+sx]!=null: continue
-		# In the far view the tree canopy is on a cached canvas behind this layer.
-		if _trees_cached() and sy+1<H:
-			var front=objs[(sy+1)*W+sx]
-			if front!=null and front.t in ["tree","apple"]: continue
 		var bc := Vector2(sx * T + T * 0.5, sy * T + 30)
 		var tt := float(st.t)
 		if tt<=15.0:
@@ -5732,7 +5738,7 @@ func load_dict(d: Dictionary) -> bool:
 		if bd.has("delivered"): b["delivered"]=bd.delivered
 		if not b.done and bd.has("supply"):
 			b["supply"]=bd.supply
-			# Movement paths are transient. Return undelivered cargo to the same reservation.
+			# Restore the trip only after loading residents and walkable cells.
 			b["carrier"]=0
 			b["issued"]=false
 		buildings[b.id] = b
@@ -5795,6 +5801,16 @@ func load_dict(d: Dictionary) -> bool:
 	if season() == 3:
 		_update_snow(0)
 		_winter_visitor()
+	# Rebuild routes from saved positions. If a builder or route is gone,
+	# the original reservation remains free for another builder.
+	for saved in d.b:
+		if not saved.get("issued",false) or not saved.has("supply"): continue
+		var site=get_building(int(saved.id))
+		if site==null or not site.has("supply"): continue
+		for worker in villagers:
+			if worker.id==int(saved.get("carrier",0)):
+				worker.resume_cargo(site)
+				break
 	return true
 
 func _combat_sprite(unit,human:bool)->void:
