@@ -361,6 +361,20 @@ func in_map(c: Vector2i) -> bool:
 	return c.x >= 0 and c.y >= 0 and c.x < W and c.y < H
 
 
+func motion_tile(p:Vector2)->int:
+	var c:=cell_of(p)
+	return tiles[c.y*W+c.x]
+
+func animal_step_allowed(pos:Vector2,p:Vector2)->bool:
+	# Test the destination once per movement substep. Only a deep
+	# destination needs the source tile (animals may swim out).
+	var x:=floori(p.x/T)
+	var y:=floori(p.y/T)
+	if x<0 or y<0 or x>=W or y>=H: return false
+	var index:=y*W+x
+	return solid[index]==0 and (tiles[index]!=G.T_DEEP or in_deep_px(pos))
+
+
 func walkable_px(p: Vector2) -> bool:
 	var c := Vector2i(int(floor(p.x / T)), int(floor(p.y / T)))
 	if not in_map(c):

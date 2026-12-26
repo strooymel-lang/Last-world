@@ -66,7 +66,7 @@ const BEAST_MULT := 2.0
 const ACCEL := 95.0
 const BRAKE := 150.0
 const WALK_FRAMES := 8
-var w:World
+var w
 var stam := 100.0
 var rest_t := 0.0
 var angry_t := 0.0
@@ -564,8 +564,7 @@ func _find_threat(r: float) -> Variant:
 
 func _step(dirv: Vector2, speed: float, dt: float) -> bool:
 	step_requested = true
-	var current:=w.cell_of(pos)
-	var tile:=w.tiles[current.y*World.W+current.x]
+	var tile:int=w.motion_tile(pos)
 	if tile==G.T_DEEP:
 		speed *= 0.55
 	elif tile==G.T_SHALLOW:
@@ -575,13 +574,7 @@ func _step(dirv: Vector2, speed: float, dt: float) -> bool:
 
 
 func _can_step(p: Vector2) -> bool:
-	# Test the destination once per movement substep. Only a deep
-	# destination needs the source tile (animals may swim out).
-	var x:=floori(p.x/World.T)
-	var y:=floori(p.y/World.T)
-	if x<0 or y<0 or x>=World.W or y>=World.H: return false
-	var index:=y*World.W+x
-	return w.solid[index]==0 and (w.tiles[index]!=G.T_DEEP or w.in_deep_px(pos))
+	return w.animal_step_allowed(pos,p)
 
 
 func _move_towards(desired: Vector2, dt: float) -> bool:
