@@ -50,9 +50,9 @@ func _run() -> void:
 		a.rhome = at
 		a.maxhp = 100000.0
 		a.hp = 100000.0
+		a.march_delay = 1.0e9   # враги стоят и никого не убивают: населённость не меняется
 	w.raid_on = true
 	w.raid_wave = 8
-	for v in w.villagers: v.hp = 100000.0
 	gs.cam.position = w.center_of(sp)
 	for scene in [["дождь", "rain", 3.45, 0.0], ["зима", "snow", 9.5, 1.0]]:
 		w.time_s = G.DAY_LEN * scene[2]
@@ -70,6 +70,11 @@ func _run() -> void:
 				var line := "BENCH город %s %s %s:" % [scene[0], quality[1], view[1]]
 				for speed in [1.0, 2.0, 3.0]:
 					w.speed = speed
+					for v in w.villagers:
+						v.hp = v.hp_limit()
+						v.thirst = 100.0
+						v.warmth = 100.0
+						v.hunger = 100.0
 					var start := Time.get_ticks_usec()
 					for i in 60: await get_tree().process_frame
 					line += " x%d %.2f мс" % [int(speed), float(Time.get_ticks_usec() - start) / 60000.0]

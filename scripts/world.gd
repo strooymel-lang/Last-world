@@ -4129,6 +4129,7 @@ func _paint_ground(at:Vector2i)->void:
 	# --- земля: сначала все клетки, потом пучки, потом снег. Одинаковые картинки подряд
 	# склеиваются в один вызов отрисовки - зимой на отдалении это главный расход кадра.
 	var tufts:=[]
+	var shore:=[]
 	var snowed:=[]
 	for y in range(cells.position.y, cells.end.y):
 		for x in range(cells.position.x, cells.end.x):
@@ -4154,14 +4155,16 @@ func _paint_ground(at:Vector2i)->void:
 					# 0-3 пучки травы, 4-7 цветы; лист нарисован вдвое крупнее, чтобы не было пикселей
 					var kind:int=(4 if (variant>=14 or (detail==0 and hh%7==0)) else 0)+variant%4
 					tufts.append([Rect2(x*T+(hh>>3)%14,y*T+8+(hh>>6)%16,18,14),Rect2(kind*36,maxi(0,G.texture_slot()-1)*28,36,28)])
-			if t==G.T_SAND and x>0 and x<W-1 and y>0 and y<H-1:
+			if t==G.T_SAND and camera.zoom.x>=0.85 and x>0 and x<W-1 and y>0 and y<H-1:
 				for dir in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
 					var other:int=i+dir.x+dir.y*W
 					if tiles[other]<=G.T_SHALLOW and revealed[other]:
 						var coast:=Vector2(x*T+16,y*T+16)+Vector2(dir)*14
-						canvas.draw_circle(coast,6.0+(v%3),Color("c3a76d88"))
+						shore.append([coast,6.0+(v%3)])
 			if snow_tex != null and t > G.T_SHALLOW:
 				snowed.append(Vector2i(x,y))
+	for blot in shore:
+		disc(blot[0],blot[1],Color("c3a76d88"),canvas)
 	for tuft in tufts:
 		canvas.draw_texture_rect_region(TUFTS,tuft[0],tuft[1])
 	for c in snowed:
@@ -4346,8 +4349,8 @@ func _draw() -> void:
 			draw_rect(Rect2(at,Vector2(8,5)),Color(Color("61544a") if j%2 else Color("372d29"),fade))
 			if j%2==0:
 				var u:=fmod(age*0.65+j*0.17,1.0)
-				draw_circle(at-Vector2(0,4+u*26),3+5*u,Color(0.08,0.07,0.08,0.48*fade*(1-u)))
-				draw_circle(at-Vector2(0,2),2+sin(anim_t*8+j),Color(1,0.42,0.08,fade*(1-age/6)))
+				disc(at-Vector2(0,4+u*26),3+5*u,Color(0.08,0.07,0.08,0.48*fade*(1-u)))
+				disc(at-Vector2(0,2),2+sin(anim_t*8+j),Color(1,0.42,0.08,fade*(1-age/6)))
 	province.draw_events()
 	# A quiet, purely symbolic memorial; no extra PointLight2D slots.
 	for m in memorials:
@@ -4358,10 +4361,10 @@ func _draw() -> void:
 			_draw_fading_villager(m.v, mp, age)
 		for j in 5:
 			var haze := Vector2(sin(age + j * 3.1) * 9, -age * 0.7 + j - 2)
-			draw_circle(mp + haze, 4 + age * 0.45, Color(0.8,0.9,1,0.14 * alpha * smoothstep(5.0,8.0,age)))
+			disc(mp + haze, 4 + age * 0.45, Color(0.8,0.9,1,0.14 * alpha * smoothstep(5.0,8.0,age)))
 		for k in range(4, 0, -1):
-			draw_circle(mp + Vector2(0, -age * 1.5), float(k) * 4.0, Color(0.95, 0.87, 0.65, alpha * 0.055))
-		draw_circle(mp + Vector2(0, -age * 1.5), 2.0, Color(1.0, 0.95, 0.8, alpha * 0.7))
+			disc(mp + Vector2(0, -age * 1.5), float(k) * 4.0, Color(0.95, 0.87, 0.65, alpha * 0.055))
+		disc(mp + Vector2(0, -age * 1.5), 2.0, Color(1.0, 0.95, 0.8, alpha * 0.7))
 	_draw_fireworks()
 	_queue_building_bars(x0,x1,y0,y1)
 	_flush_bars()
@@ -4425,6 +4428,20 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 			draw_arc(bc-Vector2(0,3),10,0,TAU,20,Color("f0c669"),1.5)
 		if tt > 15.0: _sapling(bc,mini(2,int((tt-15)/15)),int(st.v)<3)
 
+# Круг одной общей картинкой: в отличие от draw_circle такие круги собираются в один вызов отрисовки.
+static var disc_tex: Texture2D
+
+func disc(at:Vector2,r:float,color:Color,canvas:CanvasItem=null)->void:
+	if disc_tex==null:
+		var img:=Image.create(32,32,false,Image.FORMAT_RGBA8)
+		for y in 32:
+			for x in 32:
+				var d:=Vector2(x-15.5,y-15.5).length()
+				img.set_pixel(x,y,Color(1,1,1,clampf(16.0-d,0.0,1.0)))
+		img.generate_mipmaps()
+		disc_tex=ImageTexture.create_from_image(img)
+	(canvas if canvas!=null else self).draw_texture_rect(disc_tex,Rect2(at-Vector2(r,r),Vector2(r*2,r*2)),false,color)
+
 func _sapling(p:Vector2,stage:int,evergreen:bool)->void:
 	var top:=p-Vector2(0,10+stage*9)
 	var bark:=Color("62432e")
@@ -4438,9 +4455,9 @@ func _sapling(p:Vector2,stage:int,evergreen:bool)->void:
 		var tip:=root+Vector2(side*(3+stage+j),-3 if not evergreen else 3)
 		draw_line(root,tip,bark,1.4)
 		if season()!=3 or evergreen:
-			draw_circle(tip,2+stage,hue)
-			if tier>0: draw_circle(tip-Vector2(1,2),1+tier,hue.lightened(0.18))
-			if tier==2: draw_circle(tip+Vector2(1,2),1.6,hue.darkened(0.23))
+			disc(tip,2+stage,hue)
+			if tier>0: disc(tip-Vector2(1,2),1+tier,hue.lightened(0.18))
+			if tier==2: disc(tip+Vector2(1,2),1.6,hue.darkened(0.23))
 
 # Прощание: тот же человек в той же одежде и в том же наборе графики плавно тает, поднимаясь.
 # Картинка берётся в момент рисования, поэтому смена качества видна сразу.
@@ -4754,11 +4771,12 @@ func _draw_villager_art(v: Villager) -> void:
 		for i in 3: draw_line(crate+Vector2(1,i*3),crate+Vector2(11,i*3),Color("d89b55"),1.5)
 	_draw_emote(v)
 	if v.say_t>0 and not v.say.is_empty(): speech_queue.append(v)
-	if v.warmth<45 or (season()==1 and v.thirst<45):
+	# на отдалении значок нужды не различить, а стоит он как целый житель
+	if not far_view() and (v.warmth<45 or (season()==1 and v.thirst<45)):
 		var cold:=v.warmth<45 and (season()!=1 or v.warmth<=v.thirst)
 		var deficit:=1.0-(v.warmth if cold else v.thirst)/45.0
 		var badge:=v.pos+Vector2(19,-40 if v.mounted else -27)
-		draw_circle(badge,5.5,Color("192938cc"))
+		disc(badge,5.5,Color("192938cc"))
 		draw_arc(badge,4,-PI/2,-PI/2+TAU*deficit,12,Color("bbf1ff" if cold else "46acff"),2)
 	health_strip(v.pos+Vector2(0,-43 if v.mounted or v.spartan else -32),v.hp,v.hp_limit(),raid_on or (selected.get("kind")=="villager" and selected.get("ref")==v),false,v)
 	if v.heal_time>0: healing_glow(v.pos-Vector2(0,38),v.heal_time)
@@ -4953,10 +4971,10 @@ func _draw_animal(a: Animal) -> void:
 			for x in [-2,2]: draw_line(feet+Vector2(x,-5),feet+Vector2(x+bob,0),Color("d8a14e"),1)
 			var body:=feet+Vector2(0,-6+bob)
 			var head:=body+Vector2(side*4,-4)
-			draw_circle(body,4.5,Color("a9502a" if a.kind=="rooster" else "ebd2a1"))
-			draw_circle(head,2.8,Color("e5b070"))
-			draw_circle(head+Vector2(0,-3),1.8,Color("b82921"))
-			draw_circle(head+Vector2(side,0),0.7,Color.BLACK)
+			disc(body,4.5,Color("a9502a" if a.kind=="rooster" else "ebd2a1"))
+			disc(head,2.8,Color("e5b070"))
+			disc(head+Vector2(0,-3),1.8,Color("b82921"))
+			disc(head+Vector2(side,0),0.7,Color.BLACK)
 			draw_line(head+Vector2(side*2,1),head+Vector2(side*4,1),Color("f6bf44"),1.4)
 			if a.kind=="rooster": draw_line(body-Vector2(side*3,0),body-Vector2(side*7,5),Color("24433f"),3)
 		return
@@ -5264,8 +5282,8 @@ func _structure_fx(b:Dictionary)->void:
 		var from:=base-Vector2(10-9*j,21-j*2)
 		draw_polyline(PackedVector2Array([from,from+Vector2(4,6),from+Vector2(1,9),from+Vector2(4,16)]),Color("302529"),1.6)
 		var u:=fmod(anim_t*0.72+j*0.36,1.0)
-		draw_circle(from+Vector2(2,u*20),1.5,Color(0.53,0.45,0.37,1-u))
-		if stage>=2: draw_circle(from-Vector2(-u*8,u*34),2+4*u,Color(0.12,0.1,0.09,0.4*(1-u)))
+		disc(from+Vector2(2,u*20),1.5,Color(0.53,0.45,0.37,1-u))
+		if stage>=2: disc(from-Vector2(-u*8,u*34),2+4*u,Color(0.12,0.1,0.09,0.4*(1-u)))
 
 func _draw_building(b: Dictionary) -> void:
 	if b.done and b.type=="sawmill" and G.settings.motion>1:
