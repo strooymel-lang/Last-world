@@ -38,11 +38,14 @@ func expand_if_ready()->void:
 	if w.get_stock("wood")<30 or w.get_stock("stone")<10: return
 	var radius:=int(data.get("radius",R))
 	if radius>=maxi(w.W,w.H): return
+	var available:=[]
 	for side in SIDES:
-		var next:Vector2i=w.spawn_cell+side*(radius+1)
-		if w.in_map(next) and w.walkable_px(w.center_of(next)) and w.path_any(w.center_of(w.spawn_cell),[next])!=null:
-			data.radius=radius+1
-			return
+		for lane in [0,-7,7]:
+			var next:Vector2i=w.spawn_cell+side*(radius+1)+Vector2i(-side.y,side.x)*lane
+			if w.in_map(next) and w.tiles[next.y*w.W+next.x]>G.T_SHALLOW and w.walkable_px(w.center_of(next)):
+				available.append(next)
+	if not available.is_empty() and w.path_any(w.center_of(w.spawn_cell),available)!=null:
+		data.radius=radius+1
 
 func gate() -> Vector2i:
 	return w.spawn_cell+Vector2i(0,R)
@@ -301,6 +304,16 @@ func worksite(kind:String) -> bool:
 			if site!=null:
 				w.msg("Совет начал стройку — "+G.BUILD[kind].name)
 				return true
+	# Застраиваем доступную полосу за первой оградой только после освоения центра.
+	var radius:=int(data.get("radius",R))
+	if radius>R+2 and not w.raid_on and w.hall_level()>=2:
+		for i in 32:
+			var normal:Vector2i=SIDES[i%4]
+			var pos:Vector2i=w.spawn_cell+normal*w.rng.randi_range(R+2,radius)+Vector2i(-normal.y,normal.x)*w.rng.randi_range(-radius,radius)
+			if not w.can_place(kind,pos) or reserved(pos,kind): continue
+			var door:Vector2i=pos+Vector2i(int(G.BUILD[kind].size[0])/2,G.BUILD[kind].size[1])
+			if w.path_any(w.center_of(w.spawn_cell),[door])!=null:
+				return w.place_building(kind,pos)!=null
 	return false
 
 func economy(seconds:float) -> void:

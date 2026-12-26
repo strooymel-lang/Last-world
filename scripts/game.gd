@@ -231,6 +231,49 @@ func _exit_to_menu() -> void:
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
+# Однократная заставка рисуется только пока виден итоговый экран.
+func _crest(canvas:Control, victory:bool, progress:float)->void:
+	var mid:=canvas.size*0.5
+	var gold:=Color("f2c778")
+	var steel:=Color("c0d3de")
+	var dark:=Color("211b26")
+	var accent:=Color("196760" if victory else "852d39")
+	var t:=smoothstep(0.0,1.0,progress)
+	for sign_x in [-1,1]:
+		var side:=float(sign_x)
+		var grip:=mid+Vector2(side*48,32)
+		var tip:=mid+Vector2(-side*(48+28*(1-t)),-36)
+		var axis:=grip.direction_to(tip)
+		var cross:=axis.orthogonal()
+		var hilt:=grip+axis*18
+		canvas.draw_line(grip,hilt,gold,6,true)
+		canvas.draw_colored_polygon(PackedVector2Array([hilt+cross*5,tip-axis*12+cross*4,tip,tip-axis*12-cross*4,hilt-cross*5]),steel)
+		canvas.draw_line(hilt,tip,Color("677689"),1.6,true)
+		canvas.draw_line(hilt-cross*12,hilt+cross*12,gold,4,true)
+		var tail:=mid+Vector2(side*(122-16*t),7)
+		var arrow:=tail-Vector2(side*56,0)
+		canvas.draw_line(tail,arrow,gold,2,true)
+		for dy in [-5,5]:
+			canvas.draw_line(arrow,arrow+Vector2(side*9,dy),gold,2,true)
+			for n in 3:
+				var notch:=tail-Vector2(side*(5*n+5),0)
+				canvas.draw_line(notch,notch+Vector2(6*side,dy),gold,2,true)
+	canvas.draw_set_transform(mid,0,Vector2.ONE*(0.75+t*0.25))
+	var shield:=PackedVector2Array([Vector2(-32,-28),Vector2(0,-37),Vector2(32,-28),Vector2(27,16),Vector2(0,37),Vector2(-27,16),Vector2(-32,-28)])
+	canvas.draw_colored_polygon(shield.slice(0,6),accent)
+	canvas.draw_polyline(shield,gold,3,true)
+	if victory:
+		canvas.draw_colored_polygon(PackedVector2Array([Vector2(-21,-12),Vector2(-9,-2),Vector2(0,-20),Vector2(9,-2),Vector2(21,-12),Vector2(16,8),Vector2(-16,8)]),gold)
+		canvas.draw_line(Vector2(-15,13),Vector2(15,13),gold,4,true)
+		canvas.draw_circle(Vector2.ZERO,3,accent)
+	else:
+		canvas.draw_circle(Vector2(0,-4),17,Color("eadbc3"))
+		canvas.draw_rect(Rect2(-10,6,20,12),Color("eadbc3"))
+		for x in [-7,7]: canvas.draw_circle(Vector2(x,-4),5,dark)
+		for x in [-5,0,5]: canvas.draw_line(Vector2(x,12),Vector2(x,18),dark,2)
+		canvas.draw_circle(Vector2(0,5),2,dark)
+	canvas.draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
+
 func _on_game_over() -> void:
 	over = true
 	world.frozen=true
@@ -242,8 +285,16 @@ func _on_game_over() -> void:
 	G._fade_out=1.0
 	G.game_music(G.TRACKS.find("triumph" if world.won else "frost"))
 	var box := _open_panel("Посёлок процветает" if world.won else "Посёлок погиб")
+	var crest:=Control.new()
+	crest.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	crest.custom_minimum_size=Vector2(256,84)
+	box.add_child(crest)
+	crest.draw.connect(func():_crest(crest,world.won,float(crest.get_meta("progress",0.0))))
+	crest.create_tween().tween_method(func(x:float):
+		crest.set_meta("progress",x)
+		crest.queue_redraw(),0.0,1.0,0.55)
 	var emblem:=Label.new()
-	emblem.text="♛   ПОБЕДА   ♛" if world.won else "⚔   ПРОИГРЫШ   ⚔"
+	emblem.text="ПОБЕДА" if world.won else "ПРОИГРЫШ"
 	emblem.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	emblem.add_theme_font_size_override("font_size",36)
 	box.add_child(emblem)
@@ -260,7 +311,7 @@ func _on_game_over() -> void:
 	material_fx.shader=sweep
 	emblem.material=material_fx
 	var tween:=emblem.create_tween()
-	tween.tween_property(material_fx,"shader_parameter/progress",1.2,1.2).from(-0.2)
+	tween.tween_method(func(x:float):material_fx.set_shader_parameter("progress",x),-0.2,1.2,1.2)
 	tween.tween_callback(func():emblem.material=null)
 	var l := Label.new()
 	l.text = "Вы выстояли %d дней."%G.GOALS[world.difficulty] if world.won else "Все жители погибли. Пережито дней: %d." % world.day_num()

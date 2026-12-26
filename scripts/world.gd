@@ -909,26 +909,23 @@ func _astar_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 		return PackedVector2Array()
 	# Через глубокую воду не ходим: иначе житель тонет, выбирается и идёт тем же путём снова.
 	# Разрешено только выбраться из неё, если путь начинается в глубине.
-	var left_deep := tiles[p[0].y * W + p[0].x] != G.T_DEEP
-	for pc in p:
-		var is_deep := tiles[pc.y * W + pc.x] == G.T_DEEP
-		if not is_deep:
-			left_deep = true
-		elif left_deep:
-			return PackedVector2Array()
-	# броды длиннее трёх клеток не переходим: за это время кончается воздух
-	var on_land := tiles[p[0].y * W + p[0].x] > G.T_SHALLOW
-	var run := 0
-	for pc in p:
-		if tiles[pc.y * W + pc.x] > G.T_SHALLOW:
-			on_land = true
-			run = 0
+	# Один проход сохраняет оба ограничения: выход из глубины и короткий брод.
+	var left_deep:=false
+	var on_land:=false
+	var run:=0
+	for k in p.size():
+		var pc:Vector2i=p[k]
+		var tile:=tiles[pc.y*W+pc.x]
+		if tile==G.T_DEEP:
+			if left_deep: return PackedVector2Array()
+		else: left_deep=true
+		if tile>G.T_SHALLOW:
+			on_land=true
+			run=0
 		elif on_land:
-			run += 1
-			if run > MAX_FORD:
-				return PackedVector2Array()
-	for k in range(1, p.size()):
-		out.append(center_of(p[k]))
+			run+=1
+			if run>MAX_FORD: return PackedVector2Array()
+		if k>0: out.append(center_of(pc))
 	if p.size() == 1 and out.is_empty():
 		out.append(center_of(to))
 	return out
@@ -1036,6 +1033,7 @@ func _alloc() -> void:
 	revealed.resize(n)
 	solid.resize(n)
 	bgrid.resize(n)
+	regrowth_cells.clear()
 	objs.resize(n)
 	for i in n:
 		objs[i] = null
@@ -1129,6 +1127,7 @@ func _put(cx: int, cy: int, t: String, v: int = -1) -> void:
 	var i := cy * W + cx
 	var o := {"t": t, "x": cx, "y": cy, "amt": int(G.OBJ[t].amt), "v": (v if v >= 0 else rng.randi() % 6), "rg": 0.0}
 	objs[i] = o
+	if t=="bush" or t=="mush": regrowth_cells[i]=true
 	if bool(G.OBJ[t].solid):
 		solid[i] = 1
 
@@ -1386,7 +1385,7 @@ func animals_near(pos: Vector2, r: float) -> Array:
 		_bucket_count = animals.size()
 		_bucket_t = 0.4
 		_buckets.clear()
-		for a in animals:
+		for a:Animal in animals:
 			var key := Vector2i((a.pos / BUCKET).floor())
 			if not _buckets.has(key): _buckets[key] = []
 			_buckets[key].append(a)
@@ -1422,7 +1421,7 @@ func _someone_near(p: Vector2) -> bool:
 	for v in villagers:
 		if v.alive and v.pos.distance_to(p) < 20.0:
 			return true
-	for a in animals:
+	for a:Animal in animals:
 		if a.alive and a.pos.distance_to(p) < 20.0:
 			return true
 	return false
@@ -2620,7 +2619,7 @@ func find_explore(pos: Vector2, vid: int) -> Variant:
 func nearest_hostile(pos: Vector2, r: float) -> Variant:
 	var best = null
 	var bd := r
-	for a in animals:
+	for a:Animal in animals:
 		if a.alive and a.hostile():
 			var d: float = a.pos.distance_to(pos)
 			if d < bd:
@@ -2651,7 +2650,7 @@ func victim(a, r: float, reach: float = 33.0, skip_post: bool = false) -> Varian
 					return v
 				break
 	var taken := {}
-	for o in animals:
+	for o:Animal in animals:
 		if o != a and o.alive and o.raider and o.focus != 0:
 			taken[o.focus] = int(taken.get(o.focus, 0)) + 1
 	var best = null
@@ -2681,7 +2680,7 @@ func spread_foe(guard, inside_only: bool) -> Variant:
 			taken[v.hunt_target] = int(taken.get(v.hunt_target, 0)) + 1
 	var best = null
 	var rank := INF
-	for a in animals:
+	for a:Animal in animals:
 		if not a.alive or not a.raider: continue
 		if inside_only and not stronghold.inside(cell_of(a.pos), 3): continue
 		var score: float = guard.pos.distance_to(a.pos) + 120.0 * int(taken.get(a, 0))
@@ -2694,7 +2693,7 @@ func spread_foe(guard, inside_only: bool) -> Variant:
 # Налётчики не слипаются в одну колонну.
 func _separate_raiders() -> void:
 	var bins := {}
-	for a in animals:
+	for a:Animal in animals:
 		if not a.alive or not a.raider: continue
 		var cell := cell_of(a.pos)
 		var index := cell.x + cell.y * W
@@ -2729,7 +2728,7 @@ func short_of_food() -> bool:
 func find_prey(pos: Vector2) -> Variant:
 	var best = null
 	var bd := 35.0 * T
-	for a in animals:
+	for a:Animal in animals:
 		if a.alive and a.livestock():
 			if a.pen != 0 and (a.pen < 0 or pen_load(a.pen) <= 2): continue
 			if villagers.any(func(v): return v.alive and v.state=="hunt" and v.hunt_target==a): continue
@@ -3059,7 +3058,7 @@ func sync_gates()->void:
 func _town_threatened()->bool:
 	var gates:=buildings.values().filter(func(b):return b.type=="gate" and b.done)
 	if gates.is_empty(): return false
-	for a in animals:
+	for a:Animal in animals:
 		if not a.alive or not a.hostile(): continue
 		if cell_of(a.pos).distance_squared_to(spawn_cell)<=100: return true
 		for b in gates:
@@ -3169,7 +3168,7 @@ func _sim(dt: float) -> void:
 		weather_t=110.0
 		_winter_visitor()
 	elif old_season==3 and season()!=3:
-		for a in animals:
+		for a:Animal in animals:
 			if a.kind=="polar": a.alive=false
 	_update_fireworks(real_dt(dt))
 	_update_chat(dt)
@@ -3207,7 +3206,9 @@ func _sim(dt: float) -> void:
 	if camera!=null:
 		var view_size:=get_viewport_rect().size/camera.zoom
 		near_view=Rect2(camera.get_screen_center_position()-view_size*0.5,view_size).grow(160)
-	for a in animals.duplicate():
+	var distant:=far_view()
+	var use_lod:=camera!=null or animals.size()>200
+	for a:Animal in animals.duplicate():
 		if not a.alive:
 			a.unlink()
 			animals.erase(a)
@@ -3215,13 +3216,14 @@ func _sim(dt: float) -> void:
 			continue
 		var elapsed:float=dt+a.lod_dt
 		# вне экрана звери думают реже: спокойные и блуждающие - раз в 0,25 с, остальные - раз в 0,12 с
-		var calm:bool=a.kind in ["bird","fish","dolphin"] or a.state in ["idle","wander"]
-		# на отдалённой камере спокойным зверям в кадре тоже хватает десяти шагов в секунду
-		var seen:bool=near_view.has_point(a.pos)
-		var wait:float=(0.12 if calm and far_view() and a.pen==0 else 0.0) if seen else (0.4 if calm else 0.2)
-		if (camera!=null or animals.size()>200) and elapsed<wait and not a.raider and a.angry_t<=0.0:
-			a.lod_dt=elapsed
-			continue
+		if use_lod and not a.raider and a.angry_t<=0.0:
+			var seen:=near_view.has_point(a.pos)
+			if not seen or (distant and a.pen==0):
+				var calm:=a.state=="idle" or a.state=="wander" or a.kind=="bird" or a.kind=="fish" or a.kind=="dolphin"
+				var wait:float=(0.12 if calm else 0.0) if seen else (0.4 if calm else 0.2)
+				if elapsed<wait:
+					a.lod_dt=elapsed
+					continue
 		a.lod_dt=0
 		var previous: Vector2 = a.pos
 		a.tick(elapsed)
@@ -3340,6 +3342,7 @@ func service_tick(b:Dictionary,dt:float)->void:
 		add_stock("medicine",1)
 		fx_text(center_of(Vector2i(b.x+1,b.y)),"Урожай",Color("aeec82"))
 
+var regrowth_cells:Dictionary={}
 func _regrow(dt: float) -> void:
 	for st in stumps.duplicate():
 		st.t = float(st.t) + dt
@@ -3349,7 +3352,8 @@ func _regrow(dt: float) -> void:
 				stumps.erase(st)
 			elif float(st.t) >= 120.0:
 				stumps.erase(st)
-	for o in objs:
+	for cell in regrowth_cells:
+		var o=objs[cell]
 		if o != null and (o.t == "bush" or o.t == "mush"):
 			var mx: int = int(G.OBJ[o.t].amt)
 			if int(o.amt) < mx:
@@ -3485,7 +3489,7 @@ func settlement_center() -> Vector2:
 
 func raiders_alive() -> int:
 	var n := 0
-	for a in animals:
+	for a:Animal in animals:
 		if a.alive and a.raider:
 			n += 1
 	return n
@@ -3494,7 +3498,7 @@ func raiders_alive() -> int:
 func nearest_raider(p: Vector2) -> Variant:
 	var best = null
 	var bd := 1e9
-	for a in animals:
+	for a:Animal in animals:
 		if a.alive and a.raider:
 			var d: float = a.pos.distance_to(p)
 			if d < bd:
@@ -3518,7 +3522,7 @@ func _raid_tick(dt: float) -> void:
 			_raid_cleanup(true)
 			victory_show()
 		elif raid_t > 220.0:
-			for a in animals:
+			for a:Animal in animals:
 				if a.alive and a.raider:
 					a.raider = false
 					if Animal.STATS[a.kind].get("man", false):
@@ -3748,7 +3752,7 @@ func _winter_visitor()->void:
 
 func _restock_flock()->void:
 	var count:=0
-	for a in animals:
+	for a:Animal in animals:
 		if a.alive and a.livestock() and settlement_area_contains(cell_of(a.pos)): count+=1
 	if count>=3: return
 	for i in 50:
@@ -3762,7 +3766,7 @@ func _respawn_animals() -> void:
 	_restock_flock()
 	province.restock()
 	var have := {}
-	for a in animals:
+	for a:Animal in animals:
 		if a.alive:
 			have[a.kind] = int(have.get(a.kind, 0)) + 1
 	for kind in ANIMAL_TARGET:
@@ -4243,7 +4247,7 @@ func _draw() -> void:
 		if hc.y>=y0 and hc.y<=y1 and hc.x>=x0 and hc.x<=x1 and revealed[hc.y*W+hc.x]:
 			buckets[hc.y-y0].append([horse_pos.y,4,null])
 	var flying:=[]
-	for a in animals:
+	for a:Animal in animals:
 		var c := cell_of(a.pos)
 		if c.x >= x0 and c.x <= x1 and c.y >= y0 and c.y <= y1 and (revealed[c.y * W + c.x] == 1 or (a.enemy!="" and stronghold.inside(c,8))):
 			if a.kind=="bird": flying.append(a)
@@ -5003,7 +5007,7 @@ const PEN_ROOM := 6
 # Сколько голов уже в загоне или ведут к нему.
 func pen_load(id: int) -> int:
 	var n := 0
-	for a in animals:
+	for a:Animal in animals:
 		if a.alive and (a.pen == id or a.pen == -id): n += 1
 	return n
 
@@ -5011,7 +5015,7 @@ func pen_load(id: int) -> int:
 func find_stray(from: Vector2) -> Variant:
 	var best = null
 	var bd := INF
-	for a in animals:
+	for a:Animal in animals:
 		if not a.alive or a.pen != 0 or not a.livestock(): continue
 		var c := cell_of(a.pos)
 		if revealed[c.y * W + c.x] == 0 or (c - spawn_cell).length() > (22.0 if stronghold != null else 36.0): continue
@@ -5479,7 +5483,7 @@ func pick(wp: Vector2) -> Dictionary:
 	if best != null:
 		return {"kind": "villager", "ref": best}
 	bd = 22.0
-	for a in animals:
+	for a:Animal in animals:
 		if not a.alive:
 			continue
 		var c := cell_of(a.pos)
@@ -5557,7 +5561,7 @@ func to_dict() -> Dictionary:
 	for v in villagers:
 		vl.append(v.to_dict())
 	var al: Array = []
-	for a in animals:
+	for a:Animal in animals:
 		if a.alive: al.append(a.to_dict())
 	return {"difficulty":difficulty,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
@@ -5600,6 +5604,7 @@ func load_dict(d: Dictionary) -> bool:
 		var t := str(e[2])
 		if G.OBJ.has(t):
 			var i := int(e[1]) * W + int(e[0])
+			if t=="bush" or t=="mush": regrowth_cells[i]=true
 			objs[i] = {"t": t, "x": int(e[0]), "y": int(e[1]), "amt": mini(1,int(e[4])) if t=="bush" else int(e[4]), "v": int(e[3]), "rg": float(e[5])}
 			if bool(G.OBJ[t].solid):
 				solid[i] = 1

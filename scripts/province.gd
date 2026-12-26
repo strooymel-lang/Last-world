@@ -503,6 +503,15 @@ func behave(a,dt:float)->void:
 				a.pos=a.target
 				a.perch=2.5
 				return
+		# Плавно меняем направление перед кроной или камнем, не меняя высоту спрайта скачком.
+		if tree!=null and tree.t in ["tree","apple","rock","iron","coal","crystal"]:
+			var side:=1.0 if a.home.x>w.center_of(lookup).x else -1.0
+			for turn in [side,-side]:
+				var avoid:=direction.rotated(0.76*turn)
+				if sky_clear(a.pos+avoid*40):
+					a.target=a.pos+avoid*62
+					direction=avoid
+					break
 		if not sky_clear(a.pos+direction*20):
 			for angle in [0.78,-0.78,1.57,-1.57,2.36,-2.36,PI]:
 				var turn:=direction.rotated(angle)
