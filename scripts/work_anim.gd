@@ -27,29 +27,21 @@ static func draw(w, v, contact: Vector2, tool_kind: String, chips: Color) -> voi
 		side = -1.0 if v.dir == 2 else 1.0
 	var delta: Vector2 = contact - v.pos
 	var face := 2 if absf(delta.x) >= absf(delta.y + 8.0) else (1 if delta.y < -8.0 else 0)
-	var shoulder: Vector2 = v.pos + Vector2(side * 2.0, -12.0)
-	var reach: Vector2 = contact - shoulder
-	var hit_angle := reach.angle() + PI / 2.0
-	var angle := hit_angle - side * 2.3 * (1.0 - s)
-	var hand := shoulder + Vector2(sin(angle), -cos(angle)) * 5.0
-	var behind := face == 1
-	if behind:
-		_arm(w, shoulder, hand)
-		Items.draw(w, tool_kind, hand, angle, 14.0)
-	_body(w, v, face, side, (s - 0.45) * 0.13 * side)
-	if not behind:
-		_arm(w, shoulder, hand)
-		Items.draw(w, tool_kind, hand, angle, 14.0)
-	w.draw_circle(hand, 1.5, Color("e9b684"))
+	# The hand is part of the character frame. Rotate the grip around the same pivot as the body.
+	var lean:float=(s-0.45)*0.13*side
+	var hand:Vector2=v.pos+Vector2(side*(5 if G.ultra!=null else 3),-9 if G.ultra!=null else -8).rotated(lean)
+	var reach:Vector2=contact-hand
+	var edge:=Vector2(0.36*side,-0.52) if tool_kind=="axe" else Vector2(0.32*side,-0.55)
+	var angle:=reach.angle()-edge.angle()-side*1.95*(1-s)
+	var length:=clampf(reach.length()/edge.length(),13,32)
+	if face==1: Items.draw(w,tool_kind,hand,angle,length,Color.WHITE,side<0)
+	_body(w,v,face,side,lean)
+	if face!=1: Items.draw(w,tool_kind,hand,angle,length,Color.WHITE,side<0)
 	if phase >= 0.49 and phase < 0.68 and (w.camera == null or w.camera.zoom.x >= 0.85):
 		var k := (phase - 0.49) / 0.19
 		for i in 4:
 			var out := Vector2(-side * (2.0 + i * 1.7), -3.0 - (i % 2) * 3.0) * k * 2.2 + Vector2(0, 9.0 * k * k)
 			w.draw_rect(Rect2(contact + out, Vector2(1.6, 1.6)), Color(chips, 1.0 - k))
-
-
-static func _arm(w, shoulder: Vector2, hand: Vector2) -> void:
-	w.draw_line(shoulder, hand, Color("68412e"), 2.8)
 
 
 # фигура стоит на месте: только лёгкий наклон вокруг ступней, размер не меняется

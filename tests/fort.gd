@@ -153,7 +153,7 @@ static func run(root) -> void:
 			source.title="Стандартный"
 			root.check("Меняется только название",result.recursive_equal(source,20))
 			root.check("В облаке виден фактический режим",archive.slot.get_item_text(free).ends_with("Бесконечный  ·  Стандартный"))
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(G.slot_path(free)))
+			G.erase_slot(free)
 			G.world_title=prior
 	archive.free()
 	var intro=load("res://scenes/intro.tscn").instantiate()

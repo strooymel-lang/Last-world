@@ -177,6 +177,7 @@ func paint(canvas: Control, clock: float) -> void:
 	origin = Vector2(s.x * 0.715, s.y * 0.54) + Vector2((0.5-u) * (160 if shot == 3 else 60), 9*sin(u*PI))
 	c.draw_set_transform(origin,0,Vector2.ONE*scale)
 	_land()
+	_dragon(clock)
 	match shot:
 		0: _build()
 		1: _raid()
@@ -208,3 +209,29 @@ func paint(canvas: Control, clock: float) -> void:
 		if i == shot:
 			c.draw_line(p,p+Vector2(44*u,0),Color("ffcc76"),3)
 	c = null
+
+# Pure menu scenery, no gameplay nodes or timers.
+func _dragon(clock:float)->void:
+	var phase:=fposmod(clock,18.0)/18.0
+	var p:=Vector2(240-500*phase,-66+9*sin(TAU*phase*2))
+	var wing:=sin(clock*4.3)
+	var dark:=Color("302739")
+	var back:=Color("584155")
+	var tail:=p+Vector2(10,0)
+	for j in 9:
+		var tip:=p+Vector2(13+j*3,2+sin(j*0.55+clock*2)*j*0.7)
+		c.draw_line(tail,tip,dark,4-j*0.4,true)
+		tail=tip
+	for sign_x in [1,-1]:
+		var a:=p+Vector2(-2,0)
+		var elbow:=p+Vector2(4+sign_x*5,-9-10*wing)
+		var top:=p+Vector2(27+sign_x*6,-11-22*wing)
+		var shade:=back if sign_x==1 else dark
+		c.draw_colored_polygon(PackedVector2Array([a,elbow,top]),shade)
+		for k in 3:
+			var point:=p+Vector2(17-4*k,1+k*2-wing*6)
+			c.draw_colored_polygon(PackedVector2Array([elbow,top,point]),shade)
+			c.draw_line(elbow,point,shade.lightened(0.12),0.65,true)
+			top=point
+	c.draw_colored_polygon(PackedVector2Array([p+Vector2(-24,-3),p+Vector2(-17,-7),p+Vector2(-13,-11),p+Vector2(-14,-5),p+Vector2(1,-4),p+Vector2(15,0),p+Vector2(3,5),p+Vector2(-7,3),p+Vector2(-15,-2),p+Vector2(-24,0)]),dark)
+	c.draw_circle(p+Vector2(-19,-4),0.9,Color("ffc870"))

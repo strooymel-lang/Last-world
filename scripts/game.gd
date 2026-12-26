@@ -49,7 +49,7 @@ var tap_info := {}
 var pinch_d := 0.0
 var build_type := ""
 var build_rot := 0
-var autosave_t := 45.0
+var autosave_t := 60.0
 var ui_t := 0.0
 var speeds := [1.0, 2.0, 0.0]
 var speed_i := 0
@@ -158,23 +158,47 @@ func _ready() -> void:
 
 
 # =================================================================== сохранение
-func save_game(quiet: bool = false) -> void:
+var save_worker:Thread
+
+func _join_save()->void:
+	if save_worker==null: return
+	var ok:bool=save_worker.wait_to_finish()
+	save_worker=null
+	if not ok and is_inside_tree():
+		_toast("Автосохранение не удалось. Проверьте свободное место.")
+		autosave_t=10.0
+
+func _exit_tree()->void:
+	_join_save()
+
+func save_game(quiet: bool = false, background:=false) -> bool:
+	_join_save()
 	G.flush_feats()
-	if over or world.villagers.is_empty():
-		return
+	if over or world==null or world.villagers.is_empty(): return false
 	var d := world.to_dict()
 	d["title"]=G.world_title
 	d["cam"] = [cam.position.x, cam.position.y, cam.zoom.x]
-	if not G.write_slot(G.active_slot,JSON.stringify(d)):
-		_toast("Не удалось сохранить игру")
-		return
+	# Only an immutable snapshot is handed to the worker, never nodes or live dictionaries.
+	var raw:=JSON.stringify(d,"",true,true)
+	if quiet and background:
+		save_worker=Thread.new()
+		if save_worker.start(G.write_slot.bind(G.active_slot,raw,false))==OK: return true
+		save_worker=null
+	if not G.write_slot(G.active_slot,raw,not quiet):
+		_toast("Ошибка записи. Проверьте свободное место и повторите сохранение.")
+		return false
+	autosave_t=60.0
 	if not quiet:
-		_toast("Игра сохранена")
-
+		_toast("Сохранено · "+G.world_title+" · "+Time.get_time_string_from_system())
+	return true
 
 func _load_game() -> bool:
-	var d := G.read_slot(G.active_slot)
+	var manual:=G.manual_slot==G.active_slot
+	G.manual_slot=-1
+	var d := G.read_copy(G.active_slot,".manual") if manual else G.read_slot(G.active_slot)
 	if d.is_empty(): return false
+	if not manual and G.recovered_slot==G.active_slot:
+		call_deferred("_toast","Мир восстановлен из резервной копии")
 	G.world_title=str(d.get("title","Прежний мир"))
 	G.endless=bool(d.get("endless",false))
 	if not world.load_dict(d):
@@ -189,7 +213,7 @@ func _load_game() -> bool:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
-		save_game(true)
+		if not over and not save_game(true): return
 		if what == NOTIFICATION_WM_CLOSE_REQUEST:
 			get_tree().quit()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -202,7 +226,7 @@ func _notification(what: int) -> void:
 
 
 func _exit_to_menu() -> void:
-	save_game(true)
+	if not over and not save_game(true): return
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
@@ -212,6 +236,7 @@ func _on_game_over() -> void:
 	for child in root.get_children():
 		if child!=holder and child is CanvasItem: child.hide()
 	G.flush_feats()
+	_join_save()
 	G.delete_save()
 	var box := _open_panel("Посёлок погиб")
 	var l := Label.new()
@@ -1027,7 +1052,12 @@ func _place_ghost() -> void:
 			_toast("Сюда перенести нельзя (занято, вода, туман)")
 		return
 	if not world.can_afford(t):
-		_toast("Не хватает ресурсов: " + _cost_text(G.build_cost(t)))
+		var missing:={}
+		var cost:=G.build_cost(t)
+		for k in cost:
+			var deficit:=int(cost[k])-world.get_stock(k)
+			if deficit>0: missing[k]=deficit
+		_toast("Стройдвор · не хватает "+_cost_text(missing))
 		return
 	var b = world.place_building(t, world.ghost.cell, false, build_rot)
 	if b == null:
@@ -1339,7 +1369,7 @@ func _show_card() -> void:
 			var v: Villager = s.ref
 			title.text = "%s — %s" % [v.vname, ("Конный рыцарь" if v.mounted else G.PROF_NAME[v.prof])]
 			body.text = "%d л. · Здор. %d · Еда %d · Вода %d · Энергия %d · Тепло %d\nНавык: %.1f · Инструменты: %s\nЗадача: %s" % [v.age, int(v.hp), int(v.hunger), int(v.thirst),
-				int(v.energy), int(v.warmth), v.sk(v.prof), ", ".join(v.tools.keys()) if not v.tools.is_empty() else "нет", v.status_text()]
+				int(v.energy), int(v.warmth), v.sk(v.prof), ", ".join(v.tools.keys()) if not v.tools.is_empty() else ("базовый" if v.work_kind in ["gather","build","mend","upgrade","mine"] else "нет"), v.status_text()]
 			if v.mounted: body.text+="\nБелый конь · скорость +38%% · %s"%("привал %d с"%ceili(v.saddle_rest) if v.saddle_rest>0 else "в седле")
 			card_box.add_child(_btn("Подробнее / профессия", _show_villager.bind(v)))
 		"animal":
@@ -1362,6 +1392,8 @@ func _show_card() -> void:
 			card_level = int(b.lvl) if b.done else 0
 			title.text = str(info.name) + (" · Ур. %d" % card_level if b.done else "")
 			var txt: String = str(info.desc)
+			if b.type=="depot" and b.done: txt+="\n"+world.supply_summary()
+			if b.has("delivered") and not b.done: txt+="\nДоставлено · "+world.materials(b.delivered)
 			var fort=world.stronghold
 			var is_gate:bool=fort!=null and b.id==int(fort.data.gate)
 
@@ -1577,6 +1609,7 @@ func _place_scatter() -> void:
 
 
 func _process(delta: float) -> void:
+	if save_worker!=null and not save_worker.is_alive(): _join_save()
 	if over: return
 	_place_scatter()
 	if golden!=null and world.stronghold.release_time>0: golden.queue_redraw()
@@ -1619,10 +1652,10 @@ func _process(delta: float) -> void:
 			var bob := sin(float(Time.get_ticks_msec()) * 0.008) * 7.0
 			var gr := btn_hints.get_global_rect()
 			glove.position = Vector2(gr.position.x + gr.size.x * 0.5 - 20.0, gr.end.y + 2.0 + bob)
-	autosave_t -= delta
+	if not world.frozen and world.speed>0: autosave_t -= delta
 	if autosave_t <= 0.0:
 		autosave_t = 60.0
-		save_game(true)
+		save_game(true,true)
 	if world.selected.has("kind") and card.visible:
 		var sk: String = world.selected.kind
 		if sk in ["obj","remains"]:

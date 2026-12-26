@@ -102,7 +102,7 @@ const OBJ := {
 	"cave": {"name": "Пещера", "res": "", "time": 8.0, "yield": 0, "solid": true, "amt": 1},
 }
 
-const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "farm", "pen", "well", "workshop", "sawmill", "mine", "wall", "gate", "tower", "barracks","clinic","glasshouse"]
+const BUILD_ORDER := ["campfire", "house", "townhall", "storage", "depot", "farm", "pen", "well", "workshop", "sawmill", "mine", "wall", "gate", "tower", "barracks","clinic","glasshouse"]
 # Ратуша дороже: уровень 2 — вдвое против прежнего, уровень 3 — в полтора раза (округление вверх).
 const HALL_UP := {2: {"cost": {"wood": 160, "stone": 100, "plank": 40}, "pop": 6, "time": 90.0}, 3: {"cost": {"wood": 225, "stone": 150, "iron": 23, "plank": 60}, "pop": 10, "time": 140.0}}
 const BUILD := {
@@ -110,6 +110,7 @@ const BUILD := {
 	"townhall": {"name": "Ратуша", "desc": "Центр посёлка: уровни развития, новые здания. Одна на посёлок.", "cost": {"wood": 180, "stone": 120, "iron": 12}, "time": 70.0, "size": [3, 3], "tex": "b_townhall", "solid": true},
 	"campfire": {"name": "Костёр", "desc": "Тепло, свет, готовка. Хранит до 180 каждого ресурса.", "cost": {"wood": 15, "stone": 9}, "time": 3.0, "size": [1, 1], "tex": "b_campfire", "solid": false},
 	"house": {"name": "Дом", "desc": "Тёплый сон для 2 жителей.", "cost": {"wood": 60, "stone": 18}, "time": 18.0, "size": [2, 2], "tex": "b_house", "solid": true},
+	"depot": {"name": "Стройдвор", "desc": "Выдаёт материалы строителям. Пока его нет, выдача у костра.", "cost": {"wood": 30, "stone": 9}, "time": 16.0, "size": [3, 2], "tex": "b_storage", "solid": true},
 	"storage": {"name": "Склад", "desc": "Увеличивает запас каждого ресурса на 360.", "cost": {"wood": 90, "stone": 24}, "time": 30.0, "size": [3, 2], "tex": "b_storage", "solid": true},
 	"farm": {"name": "Ферма", "desc": "Зерно. Нужен фермер.", "cost": {"wood": 45, "stone": 6}, "time": 20.0, "size": [3, 2], "tex": "b_farm", "solid": false},
 	"pen": {"name": "Загон", "desc": "Жители приводят сюда овец и баранов. До 6 голов. Хищники на скот в загоне не охотятся.", "cost": {"wood": 80}, "time": 16.0, "size": [4, 3], "tex": "b_pen", "solid": false},
@@ -571,7 +572,7 @@ func slot_path(i: int) -> String:
 
 func free_slot() -> int:
 	for i in 15:
-		if not FileAccess.file_exists(slot_path(i)): return i
+		if not slot_exists(i): return i
 	return -1
 
 func valid_world(d) -> bool:
@@ -604,14 +605,56 @@ func valid_world(d) -> bool:
 		if not o is Array or o.size()<6 or o[0]<0 or o[0]>=W or o[1]<0 or o[1]>=H: return false
 	return true
 
-func read_slot(i: int) -> Dictionary:
-	if not FileAccess.file_exists(slot_path(i)): return {}
-	var d = JSON.parse_string(FileAccess.get_file_as_string(slot_path(i)))
+var recovered_slot := -1
+var manual_slot := -1
+const COPIES := ["", ".1", ".2", ".3", ".manual"]
+
+func slot_exists(i:int) -> bool:
+	for suffix in COPIES:
+		if FileAccess.file_exists(slot_path(i)+suffix): return true
+	return false
+
+func _decode_slot(i:int, raw:String) -> Dictionary:
+	var parsed := JSON.new()
+	if parsed.parse(raw)!=OK: return {}
+	var d = parsed.data
+	if d is Dictionary and d.has("payload"):
+		if d.get("format")!=1 or d.get("slot")!=i or not d.payload is String: return {}
+		var payload:String=d.payload
+		if payload.sha256_text()!=d.get("checksum"): return {}
+		if parsed.parse(payload)!=OK: return {}
+		d=parsed.data
 	return d if valid_world(d) else {}
 
-func write_slot(i: int, raw: String) -> bool:
-	if i<0 or i>=15: return false
-	return _write_atomic(slot_path(i),raw)
+func read_copy(i:int, suffix:String) -> Dictionary:
+	var file:=slot_path(i)+suffix
+	if not FileAccess.file_exists(file): return {}
+	return _decode_slot(i,FileAccess.get_file_as_string(file))
+
+func read_slot(i: int) -> Dictionary:
+	for suffix in COPIES:
+		var d:=read_copy(i,suffix)
+		if not d.is_empty():
+			recovered_slot=i if suffix!="" else -1
+			return d
+	return {}
+
+func write_slot(i: int, raw: String, manual:=false) -> bool:
+	if i<0 or i>=15 or not valid_world(JSON.parse_string(raw)): return false
+	var path:=slot_path(i)
+	var packet:=JSON.stringify({"format":1,"slot":i,"payload":raw,"checksum":raw.sha256_text()})
+	# Copy, never move, the previous generation before committing.
+	if FileAccess.file_exists(path):
+		var previous:=FileAccess.get_file_as_string(path)
+		if not _decode_slot(i,previous).is_empty():
+			for n in [2,1]:
+				var old:=path+"."+str(n)
+				if FileAccess.file_exists(old):
+					var destination:=path+"."+str(n+1)
+					if DirAccess.rename_absolute(ProjectSettings.globalize_path(old),ProjectSettings.globalize_path(destination))!=OK: return false
+			if not _write_atomic(path+".1",previous): return false
+	if not _write_atomic(path,packet): return false
+	return not manual or _write_atomic(path+".manual",packet)
 
 func _write_atomic(file:String,raw:String) -> bool:
 	var path := ProjectSettings.globalize_path(file)
@@ -621,17 +664,21 @@ func _write_atomic(file:String,raw:String) -> bool:
 	f.flush()
 	var ok := f.get_error()==OK
 	f.close()
-	return ok and DirAccess.rename_absolute(path+".tmp",path)==OK
+	return ok and FileAccess.get_file_as_string(path+".tmp")==raw and DirAccess.rename_absolute(path+".tmp",path)==OK
 
 func has_save() -> bool:
 	for i in 15:
-		if FileAccess.file_exists(slot_path(i)): return true
+		if slot_exists(i): return true
 	return false
 
-func delete_save() -> void:
-	if FileAccess.file_exists(slot_path(active_slot)):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(slot_path(active_slot)))
+func erase_slot(i:int) -> bool:
+	for suffix in [".3",".2",".1",".manual",""]:
+		var file:=ProjectSettings.globalize_path(slot_path(i)+suffix)
+		if FileAccess.file_exists(file) and DirAccess.remove_absolute(file)!=OK: return false
+	return true
 
+func delete_save() -> void:
+	erase_slot(active_slot)
 
 # Блок настроек звука и графики (используется в меню и в игре)
 func _gold_knob(active: bool) -> ImageTexture:

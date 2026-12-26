@@ -26,14 +26,16 @@ static func src(kind: String, tier: int) -> Rect2:
 
 # angle: 0 — предмет смотрит вверх, по часовой стрелке.
 # Четырёхугольник считается здесь, поэтому текущее преобразование холста не сбивается.
-static func draw(canvas: CanvasItem, kind: String, grip: Vector2, angle: float, length: float, tint := Color.WHITE) -> void:
+static func draw(canvas: CanvasItem, kind: String, grip: Vector2, angle: float, length: float, tint := Color.WHITE, mirror:=false) -> void:
 	var tex := sheet(G.texture_slot())
 	var low: Vector2 = -GRIP[kind] * length
 	var index := NAMES.find(kind)
 	var points := PackedVector2Array()
 	var uvs := PackedVector2Array()
 	for corner in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
-		points.append(grip + (low + corner * length).rotated(angle))
+		var local:Vector2=low+corner*length
+		if mirror: local.x=-local.x
+		points.append(grip + local.rotated(angle))
 		uvs.append(Vector2((index + corner.x) / NAMES.size(), corner.y))
 	var colors := PackedColorArray([tint, tint, tint])
 	for tri in [[0, 1, 2], [0, 2, 3]]:

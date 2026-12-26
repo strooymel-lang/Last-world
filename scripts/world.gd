@@ -127,6 +127,9 @@ func site_eta(site: Dictionary) -> int:
 func site_caption(site: Dictionary) -> String:
 	var count := int(crews.get(site.id, 0))
 	var task := "Улучшение" if site.done else "Стройка %d%%" % int(float(site.prog)*100)
+	if site.has("supply"):
+		if site.get("issued",false): return "Материалы в пути"
+		return "Ожидание выдачи" if site.get("carrier",0)!=0 else "Резерв · нужен строитель"
 	if count == 0:
 		return task + " · нужен строитель"
 	return "%s · темп ×%d · осталось %d с работы" % [task, count, site_eta(site)]
@@ -237,6 +240,8 @@ var tile_tex: Array = []
 var warn_cd := 0.0
 var frozen := false
 var font: Font
+var speech_queue:Array[Villager]=[]
+var smoke_budget:=0
 var bubble_style: StyleBoxFlat
 
 
@@ -1558,6 +1563,11 @@ func claim_obj(o: Dictionary, v) -> void:
 
 
 func release_claim(v) -> void:
+	if v.goal in ["pickup","build"]:
+		var site=get_building(int(v.gdata.get("bid",0)))
+		if site!=null and site.get("carrier",0)==v.id:
+			site.carrier=0
+			site.issued=false
 	if v.claim_idx >= 0:
 		if claimed.get(v.claim_idx, -1) == v.id:
 			claimed.erase(v.claim_idx)
@@ -1966,6 +1976,10 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0, re
 	var rs2 := rot_size(t, rot)
 	var b := {"half": not repair,"full_hall": t=="townhall" and not repair,"price_scale":3,"id": next_bid, "type": t, "x": c.x, "y": c.y, "sx": rs2.x, "sy": rs2.y, "rot": rot,
 		"prog": 0.0, "done": false, "time": 4.0*float(info.time), "stage": 0, "grow": 0.0, "tender": 0, "users": 0, "cd": 0.0, "lvl": 1, "up": 0.0, "upg": 0.0, "upg_t": 1.0, "upg_stamp": 0.0, "pri": false}
+	if not free and not repair:
+		b["supply"]=G.build_cost(t).duplicate()
+		b["carrier"]=0
+		b["issued"]=false
 	next_bid += 1
 	buildings[b.id] = b
 	if t == "barracks":
@@ -2348,6 +2362,7 @@ func find_site(pos: Vector2,restoration_only:=false) -> Variant:
 	var best = null
 	var bd := INF
 	for b in buildings.values():
+		if b.get("carrier",0)!=0: continue
 		if b.done or (restoration_only and not b.get("restoring",false)): continue
 		var priority:=0 if b.get("restoring",false) and b.type in ["gate","wall"] else (1 if b.get("restoring",false) else 2)
 		var d:=pos.distance_to(Vector2(b.x*T,b.y*T))+priority*100000.0
@@ -2760,8 +2775,8 @@ func hit_animal(a, dmg: float, by, arrow:=false) -> void:
 	var animal_sound: Dictionary = Animal.STATS[a.kind]
 	if not arrow: sfx_at(a.pos, "hit")
 	if was and not a.alive:
-		# Видовой звук гибели; волк издаёт отдельный вой.
-		sfx_at(a.pos, str(animal_sound.get("death_snd", animal_sound.snd)), float(animal_sound.get("death_pitch", 0.0)))
+		var death:=str(animal_sound.get("death_snd",animal_sound.snd))
+		if not death.is_empty(): sfx_at(a.pos,death,float(animal_sound.get("death_pitch",0.0)))
 	elif not arrow or animal_sound.get("hurt_snd",animal_sound.snd)!="hit":
 		sfx_at(a.pos, str(animal_sound.get("hurt_snd", animal_sound.snd)), float(animal_sound.get("hurt_pitch", 0.0)))
 	if was and not a.alive and by != null:
@@ -4066,6 +4081,8 @@ func _draw() -> void:
 	if camera == null or tile_tex.is_empty():
 		return
 	var started:=Time.get_ticks_usec()
+	speech_queue.clear()
+	smoke_budget=[8,22,36][G.texture_slot()]
 	var cp := camera.get_screen_center_position()
 	var vs := get_viewport_rect().size / camera.zoom
 	var x0 := maxi(0, int(floor((cp.x - vs.x * 0.5) / T)) - 1)
@@ -4135,6 +4152,7 @@ func _draw() -> void:
 						_combat_sprite(it[2],false)
 					2:
 						_draw_building(it[2])
+						if it[2].type=="depot" and it[2].done: _yard(it[2])
 					3:
 						_draw_obj(it[2])
 					4:
@@ -4161,6 +4179,10 @@ func _draw() -> void:
 	_queue_building_bars(x0,x1,y0,y1)
 	_flush_bars()
 	_draw_overlay()
+	if not speech_queue.is_empty():
+		var margin:=Vector2(6,84)/camera.zoom
+		_draw_speech(Rect2(cp-vs*0.5+margin,vs-margin*2))
+		speech_queue.clear()
 	_clock("draw",started)
 
 
@@ -4196,10 +4218,16 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 		var sy := int(st.y)
 		if sx < x0 or sx > x1 or sy < y0 or sy > y1 or revealed[sy * W + sx] == 0:
 			continue
+		if objs[sy*W+sx]!=null: continue
+		# In the far view the tree canopy is on a cached canvas behind this layer.
+		if _trees_cached() and sy+1<H:
+			var front=objs[(sy+1)*W+sx]
+			if front!=null and front.t in ["tree","apple"]: continue
 		var bc := Vector2(sx * T + T * 0.5, sy * T + 30)
 		var tt := float(st.t)
-		draw_rect(Rect2(bc + Vector2(-5, -5), Vector2(10, 5)), Color(0.36, 0.24, 0.14))
-		draw_rect(Rect2(bc + Vector2(-5, -6), Vector2(10, 2)), Color(0.55, 0.4, 0.25))
+		if tt<=15.0:
+			draw_rect(Rect2(bc + Vector2(-5, -5), Vector2(10, 5)), Color(0.36, 0.24, 0.14))
+			draw_rect(Rect2(bc + Vector2(-5, -6), Vector2(10, 2)), Color(0.55, 0.4, 0.25))
 		if selected.get("kind","")=="remains" and is_same(selected.ref,st):
 			draw_arc(bc-Vector2(0,3),10,0,TAU,20,Color("f0c669"),1.5)
 		if tt > 15.0:
@@ -4374,11 +4402,6 @@ func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 		var body := province.skin(v)
 		draw_texture_rect_region(body,Rect2(-8,-21,-16 if side>0 else 16,24),Rect2(0,48,16,24))
 	draw_set_transform(Vector2.ZERO)
-	var shoulder := v.pos+Vector2(side*(2+tilt*12),-13)
-	var contact := base+Vector2(-side*2,-22 if obj.t=="apple" else -6)
-	var hand := (shoulder+Vector2(3*side,3)).lerp(contact,hit)
-	draw_line(shoulder,hand,Color("68412e"),3)
-	draw_circle(hand,1.65,Color("e9b684"))
 
 
 # Стройка, ремонт и улучшение: удары молотком по ближайшей стене.
@@ -4487,36 +4510,12 @@ func _draw_villager_art(v: Villager) -> void:
 		draw_arc(v.pos + Vector2(0, -6), 12.0, 0.0, TAU, 18, Color(1, 0.9, 0.3), 2.0)
 		draw_string_outline(font, v.pos + Vector2(-24, -54 if v.mounted else -40), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 		draw_string(font, v.pos + Vector2(-24, -54 if v.mounted else -40), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1))
+	if v.goal=="build" and v.state=="walk" and v.gdata.get("cargo",false):
+		var crate:=v.pos+Vector2(-6,-14)
+		draw_rect(Rect2(crate,Vector2(12,8)),Color("703f22"))
+		for i in 3: draw_line(crate+Vector2(1,i*3),crate+Vector2(11,i*3),Color("d89b55"),1.5)
 	_draw_emote(v)
-	if v.say_t > 0.0 and v.say != "":
-		var lines := _wrap_speech(v.say, 206.0, 12)
-		var line_h := 15.0
-		var box_w := 0.0
-		for line in lines:
-			box_w = maxf(box_w, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
-		var box_size := Vector2(box_w + 14.0, float(lines.size()) * line_h + 10.0)
-		var box_pos := Vector2(v.pos.x - box_size.x * 0.5, v.pos.y - (64.0 if v.mounted else 48.0) - box_size.y)
-		var fade := smoothstep(0.0, 0.22, v.say_duration - v.say_t) * smoothstep(0.0, 0.28, v.say_t)
-		var bg := bubble_style.bg_color
-		var border := bubble_style.border_color
-		bubble_style.bg_color = Color(bg, bg.a * fade)
-		bubble_style.border_color = Color(border, border.a * fade)
-		box_pos.y += (1.0 - fade) * 7.0
-		draw_style_box(bubble_style, Rect2(box_pos, box_size))
-		var tail_x := v.pos.x
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(tail_x - 5.0, box_pos.y + box_size.y - 1.0),
-			Vector2(tail_x + 5.0, box_pos.y + box_size.y - 1.0),
-			Vector2(tail_x, v.pos.y - (53.0 if v.mounted else 37.0))
-		]), bubble_style.bg_color)
-		bubble_style.bg_color = bg
-		bubble_style.border_color = border
-		for i in lines.size():
-			var line := lines[i]
-			var line_size := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
-			var text_pos := Vector2(v.pos.x - line_size.x * 0.5, box_pos.y + 13.0 + float(i) * line_h)
-			draw_string_outline(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.015, 0.02, 0.025, 0.95 * fade))
-			draw_string(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.96, 0.84, fade))
+	if v.say_t>0 and not v.say.is_empty(): speech_queue.append(v)
 	health_strip(v.pos+Vector2(0,-43 if v.mounted or v.spartan else -32),v.hp,v.hp_limit(),raid_on or (selected.get("kind")=="villager" and selected.get("ref")==v),false,v)
 	if v.heal_time>0: healing_glow(v.pos-Vector2(0,38),v.heal_time)
 	if G.is_fighter(v.prof) and v.armor < Villager.ARMOR_MAX - 0.5:
@@ -4952,6 +4951,7 @@ func _draw_campfire(b: Dictionary) -> void:
 		draw_texture_rect_region(FIRE_BASE,Rect2(at-Vector2(20,18.5)*size,Vector2(40,28)*size),Rect2(tier*80,0,80,56))
 		if level==3: draw_arc(at,17.0*size,0.15,PI-0.15,12,Color("c2a15a"),1.6)
 		_draw_flame(at,size,int(b.id))
+		smoke_at(at-Vector2(0,19)*size,Color("98908a"),0.6)
 		if tier>0 and G.settings.motion>0 and close:
 			for k in 2+tier:
 				var phase:=fmod(anim_t*(0.55+0.08*k)+k*0.29+b.id*0.17,1.0)
@@ -4985,6 +4985,8 @@ func _draw_campfire(b: Dictionary) -> void:
 
 
 func _draw_building(b: Dictionary) -> void:
+	if b.done and b.type=="sawmill" and G.settings.motion>1:
+		smoke_at(Vector2((b.x+b.sx*0.5)*T,(b.y+b.sy)*T-56),Color("a4a19e"),0.4)
 	if b.type == "campfire":
 		_draw_campfire(b)
 		return
@@ -5053,10 +5055,7 @@ func _draw_building(b: Dictionary) -> void:
 					for dx in [-19,19]:
 						draw_texture_rect(G.tex("glow"),Rect2(bx+dx-16,by-31,32,32),false,Color(1,0.53,0.12,0.46*night_f))
 				if G.settings.motion>1 and blv!=2:
-					for j in 4:
-						var u := fmod(anim_t*0.33+j*0.25+b.id*0.37,1.0)
-						var x := (14 if blv==3 else 10)*(-1 if bflip else 1)
-						draw_circle(Vector2(bx+x+sin(u*5+anim_t)*2+u*7,by-dims.y-u*23),1.5+u*4,Color(0.88,0.86,0.84,0.27*(1-u)))
+					smoke_at(Vector2(bx+(14 if blv==3 else 10)*(-1 if bflip else 1),by-dims.y),Color("e1dbd6"),0.75)
 		elif longitudinal:
 			_long_building(tex_name,b.type,blv,tex,Vector2(bx,by),bflip,1.0,Color.WHITE)
 		elif G.classic_rich() and camera.zoom.x >= 0.85 and b.type in SettlementArt.TYPES:
@@ -5066,10 +5065,7 @@ func _draw_building(b: Dictionary) -> void:
 			if b.type == "house" or b.type == "workshop":
 				var chimney := Vector2(14 if b.type == "house" else 30, 12 if b.type == "house" else 6)
 				if G.settings.motion >= 2:
-					for j in 5:
-						var phase := fmod(anim_t*0.32+j*0.2+int(b.id)*0.31,1.0)
-						var puff := chimney+Vector2(phase*9+sin(phase*6+anim_t)*2,-fh-phase*30)
-						draw_circle(puff,2+phase*5,Color(0.83,0.83,0.86,0.29*(1-phase)))
+					smoke_at(chimney+Vector2(0,-fh),Color("d4d4db"),0.8)
 			if night_f > 0.05 and G.settings.light >= 2 and b.type == "house":
 				for dx in [-20,17]:
 					draw_texture_rect(G.tex("glow"),Rect2(dx-16,-34,32,32),false,Color(1,0.53,0.12,0.55*night_f))
@@ -5376,6 +5372,12 @@ func load_dict(d: Dictionary) -> bool:
 			b.upg = b.up
 			b.upg_t = float(G.HALL_UP[int(b.lvl) + 1].time)
 			b.up = 0.0
+		if bd.has("delivered"): b["delivered"]=bd.delivered
+		if not b.done and bd.has("supply"):
+			b["supply"]=bd.supply
+			# Movement paths are transient. Return undelivered cargo to the same reservation.
+			b["carrier"]=0
+			b["issued"]=false
 		buildings[b.id] = b
 		if b.type == "barracks":
 			barracks_ids.append(int(b.id))
@@ -5473,3 +5475,88 @@ func _combat_sprite(unit,human:bool)->void:
 			var blade:=dir.rotated((phase-0.5)*2.5)
 			draw_line(hand,hand+blade*14,Color("c8dfe8"),2)
 			draw_line(hand+blade*3-blade.orthogonal()*3,hand+blade*3+blade.orthogonal()*3,Color("deaa54"),2)
+
+
+func _draw_speech(area:Rect2)->void:
+	var taken:Array[Rect2]=[]
+	for v in speech_queue:
+		var lines := _wrap_speech(v.say, 206.0, 12)
+		var line_h := 15.0
+		var box_w := 0.0
+		for line in lines:
+			box_w = maxf(box_w, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+		var box_size := Vector2(box_w + 14.0, float(lines.size()) * line_h + 10.0)
+		var box_pos := Vector2(v.pos.x - box_size.x * 0.5, v.pos.y - (64.0 if v.mounted else 48.0) - box_size.y)
+		if box_size.x>area.size.x or box_size.y>area.size.y: continue
+		var fade := smoothstep(0.0, 0.22, v.say_duration - v.say_t) * smoothstep(0.0, 0.28, v.say_t)
+		box_pos.y+=(1.0-fade)*7.0
+		box_pos=box_pos.clamp(area.position,area.end-box_size)
+		var available:=false
+		var origin_y:=box_pos.y
+		for step in range(2*taken.size()+1):
+			var offset:=float((step+1)/2)*(box_size.y+8.0)*(-1 if step%2 else 1)
+			box_pos.y=clampf(origin_y+offset,area.position.y,area.end.y-box_size.y)
+			var candidate:=Rect2(box_pos,box_size)
+			available=true
+			for other in taken:
+				if other.intersects(candidate):
+					available=false
+					break
+			if available:
+				taken.append(candidate.grow(6))
+				break
+		if not available: continue
+		var bg := bubble_style.bg_color
+		var border := bubble_style.border_color
+		bubble_style.bg_color = Color(bg, bg.a * fade)
+		bubble_style.border_color = Color(border, border.a * fade)
+		draw_style_box(bubble_style, Rect2(box_pos, box_size))
+		var tail_x := clampf(v.pos.x,box_pos.x+6,box_pos.x+box_size.x-6)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(tail_x - 5.0, box_pos.y + box_size.y - 1.0),
+			Vector2(tail_x + 5.0, box_pos.y + box_size.y - 1.0),
+			Vector2(tail_x,box_pos.y+box_size.y+6)
+		]), bubble_style.bg_color)
+		bubble_style.bg_color = bg
+		bubble_style.border_color = border
+		for i in lines.size():
+			var line := lines[i]
+			var line_size := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+			var text_pos := Vector2(box_pos.x+box_size.x*0.5 - line_size.x * 0.5, box_pos.y + 13.0 + float(i) * line_h)
+			draw_string_outline(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 2, Color(0.015, 0.02, 0.025, 0.95 * fade))
+			draw_string(font, text_pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.96, 0.84, fade))
+
+func smoke_at(p:Vector2, tint:Color, strength:float)->void:
+	if smoke_budget<=0 or strength<=0 or camera==null: return
+	if G.settings.motion==0 or far_view(): return
+	var count:=mini(smoke_budget,2+G.texture_slot())
+	smoke_budget-=count
+	for i in count:
+		var t:=fposmod(anim_t*0.42+p.x*0.03+float(i)/count,1.0)
+		draw_circle(p+Vector2(t*6+sin(t*6+p.y)*2,-t*25),2+4*t,Color(tint,strength*(1-t)*0.38))
+
+func _yard(b:Dictionary)->void:
+	var p:=Vector2((b.x+1.5)*T,(b.y+2)*T-4)
+	for dx in [-22,22]:
+		draw_line(p+Vector2(dx,0),p+Vector2(dx,-22),Color("65412a"),3)
+	draw_rect(Rect2(p-Vector2(26,23),Vector2(52,7)),Color("275f60"))
+	for i in 6:
+		draw_rect(Rect2(p+Vector2(i*9-26,-23),Vector2(4,7)),Color("cbb680"))
+	draw_rect(Rect2(p-Vector2(22,7),Vector2(44,7)),Color("945b34"))
+	for i in 3:
+		draw_line(p+Vector2(-19,-9-3*i),p+Vector2(1,-9-3*i),Color("e1af69"),2)
+	draw_rect(Rect2(p+Vector2(7,-14),Vector2(9,7)),Color("b5824e"))
+
+func supply_summary()->String:
+	var rows:=PackedStringArray()
+	for b in buildings.values():
+		if not b.has("supply") or b.done: continue
+		var state:="В пути" if b.get("issued",false) else "Резерв"
+		rows.append("%s · %s №%d · %s"%[state,G.BUILD[b.type].name,b.id,materials(b.supply)])
+	return "Доступно · "+materials(stock)+"\n"+("Очередь пуста" if rows.is_empty() else "\n".join(rows))
+
+func materials(cost:Dictionary)->String:
+	var parts:=PackedStringArray()
+	for key in cost:
+		if int(cost[key])>0: parts.append("%d %s"%[cost[key],G.RES_NAME.get(key,key)])
+	return ", ".join(parts)

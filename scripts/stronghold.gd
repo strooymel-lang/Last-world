@@ -126,7 +126,7 @@ const SLOTS := {
 # этапы: [постройка, сколько должно быть]
 const PLAN := [
 	["well",1],["house",2],["farm",1],["house",3],["farm",2],["storage",1],
-	["mine",1],["campfire",2],["sawmill",1],["house",4],["pen",1],["farm",3],["barracks",1],
+	["mine",1],["campfire",2],["sawmill",1],["house",4],["depot",1],["pen",1],["farm",3],["barracks",1],
 	["townhall",1],["house",6],["campfire",3],["workshop",1],["wall",120],["tower",4],
 	["house",8],["tower",12],["house",14],["pen",2],["farm",6]]
 
@@ -150,9 +150,10 @@ func found_village() -> void:
 	_scatter(keep)
 	var fire=ready_build("campfire",w.spawn_cell)
 	fire.fuel=100.0
-	var jobs := ["builder","builder","gatherer","farmer","miner","gatherer"]
+	var jobs := ["builder","builder","gatherer","farmer","miner","miner"]
 	for i in jobs.size():
 		var v=w.add_villager(w.spawn_cell+Vector2i(i-3,1),jobs[i])
+		if v.prof=="miner": v.tools={"axe":true,"pickaxe":true}
 		v.job_wait=60
 	w.msg("Здесь будет поселение. Жители сами соберут ресурсы и постепенно всё отстроят.")
 
@@ -347,7 +348,7 @@ func economy(seconds:float) -> void:
 func roles() -> Dictionary:
 	var n:int=w.villagers.size()
 	var armed:bool=w.has_station("barracks")
-	return {"hunter":1 if n>=11 else 0,"builder":maxi(2,n/5),"farmer":maxi(1,n/5),"miner":maxi(1,n/6),"gatherer":maxi(1,n/6),
+	return {"hunter":1 if n>=11 else 0,"builder":maxi(2,n/5),"farmer":maxi(1,n/5),"miner":maxi(2 if data.get("growth",false) else 1,n/6),"gatherer":maxi(1,n/6),
 		"archer":maxi(2,n/5) if armed else 0,"spearman":maxi(1,n/6) if armed else 0,"swordsman":maxi(1,n/7) if armed else 0}
 
 const NAMES:={"bow":"Вражеский лучник","pike":"Вражеский копейщик","rider":"Чёрный всадник","giant":"Гном-разрушитель"}

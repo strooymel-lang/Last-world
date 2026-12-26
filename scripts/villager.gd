@@ -303,6 +303,10 @@ func _strain(dt: float) -> void:
 func tick(dt: float) -> void:
 	if not alive:
 		return
+	if goal in ["pickup","build"] and state=="walk":
+		var site=w.get_building(int(gdata.get("bid",0)))
+		if site==null or site.done or prof!="builder":
+			_idle(0.2)
 	if goal == "tame" and not _can_tame():
 		_idle(0.2)
 	job_wait = maxf(0.0, job_wait - w.real_dt(dt))
@@ -676,7 +680,7 @@ func think() -> void:
 		return
 	if carry_total() > 0 and _deliver():
 		return
-	if w.stronghold!=null and not G.is_fighter(prof) and _job_gather(w.rank_needs(["wood","stone","berries","mushrooms","apples"])): return
+	if w.stronghold!=null and prof=="miner" and _job_gather(w.rank_needs(["berries","mushrooms","apples"])): return
 	act = "Ждёт работы"
 	timer = randf_range(1.5, 2.5)
 
@@ -803,6 +807,10 @@ func _deliver() -> bool:
 
 func _do_order() -> bool:
 	var t: String = str(order.get("type", ""))
+	if prof=="builder" and t=="gather":
+		order={}
+		bubble("Нужен добытчик")
+		return false
 	if t == "gather" or t == "loot":
 		var c: Vector2i = order.cell
 		var o = w.obj_at(c)
@@ -836,7 +844,7 @@ func _do_job() -> bool:
 		"builder":
 			if _job_upgrade(true) or _job_build() or _job_upgrade():
 				return true
-			return _job_gather(w.rank_needs(["wood", "stone"]))
+			return false
 		"miner":
 			return _job_miner()
 		"gatherer":
@@ -896,6 +904,18 @@ func _job_build(restoration_only:=false) -> bool:
 	var b = w.find_site(pos,restoration_only)
 	if b == null:
 		return false
+	if b.has("supply"):
+		var source=w.nearest_building_of(pos,["depot"])
+		if source==null: source=w.nearest_building_of(pos,["campfire"])
+		var route=_visit(source) if source!=null else w.path_any(pos,w.target_cells(w.spawn_cell))
+		if route==null:
+			act="Нет пути к выдаче"
+			timer=3.0
+			return true
+		if not _go(route,"pickup",{"bid":b.id,"source":source.id if source!=null else 0}): return false
+		b.carrier=id
+		act="За материалами · "+str(G.BUILD[b.type].name)
+		return true
 	var p = _visit(b)
 	if p == null:
 		return false
@@ -1038,19 +1058,29 @@ func _job_fire() -> bool:
 
 
 func _job_miner() -> bool:
+	if w.stronghold!=null and w.stronghold.data.get("growth",false):
+		if w.get_stock("wood")<55 or w.get_stock("stone")<25:
+			var wanted:Array=w.rank_needs(["wood","stone"])
+			if w.get_stock("wood")>=55: wanted.erase("wood")
+			if _job_gather(wanted): return true
+			if w.get_stock("stone")<25 and _mine_resource("stone"): return true
 	if w.province.needs_ore() and w.rng.randf()<0.52 and _job_gather(w.rank_needs(["copper","gold","emerald"])): return true
 	var ranked: Array = w.rank_needs(["wood", "stone", "iron", "coal"])
 	for res in ranked:
 		if res != "wood":
-			var m = w.find_mine(pos)
-			if m != null:
-				var pm = _visit(m)
-				if pm != null:
-					m.users = int(m.users) + 1
-					claim_b = m.id
-					act = "Идёт в шахту"
-					return _go(pm, "mine", {"bid": m.id, "res": res})
+			if _mine_resource(res): return true
 	return _job_gather(ranked)
+
+func _mine_resource(res:String)->bool:
+	var m=w.find_mine(pos)
+	if m==null: return false
+	var route=_visit(m)
+	if route==null or not _go(route,"mine",{"bid":m.id,"res":res}): return false
+	m.users=int(m.users)+1
+	claim_b=m.id
+	act="Идёт в шахту"
+	return true
+
 
 
 func _job_farm() -> bool:
@@ -1123,8 +1153,33 @@ func _arrive() -> void:
 					t *= 0.65
 				_begin_work("mine", t, "Работает в шахте")
 				inside = true
+		"pickup":
+			var site=w.get_building(int(gdata.bid))
+			var source=w.get_building(int(gdata.source))
+			if prof!="builder" or site==null or site.done or site.get("carrier",0)!=id or (gdata.source!=0 and (source==null or not w.access_cells(source).has(cell()))):
+				_idle(0.5)
+				return
+			var route=_visit(site)
+			if route==null:
+				bubble("Нет пути к стройке")
+				_idle(2)
+				return
+			bubble("Можно взять %s на %s №%d?"%[w.materials(site.supply),G.BUILD[site.type].name,site.id],2.2,false)
+			act="Выдано · "+w.materials(site.supply)
+			w.fx_text(pos,"Выдано",Color("ffdb82"))
+			site.issued=true
+			if not _go(route,"build",{"bid":site.id,"cargo":true}): _idle(0.5)
 		"build":
 			var sb = w.get_building(int(gdata.bid))
+			if sb!=null and sb.has("supply"):
+				if sb.get("carrier",0)!=id or not sb.issued or not w.access_cells(sb).has(cell()) or prof!="builder":
+					_idle(0.2)
+					return
+				sb["delivered"]=sb.supply
+				sb.erase("supply")
+				sb.carrier=0
+				sb.issued=false
+				bubble("Материалы доставлены")
 			if sb == null or sb.done:
 				_idle(0.2)
 			else:
@@ -1201,6 +1256,9 @@ func _start_sleep() -> void:
 
 
 func _begin_gather() -> void:
+	if prof=="builder" and not gdata.get("eat",false):
+		_idle(0.2)
+		return
 	if not _ensure_contact():
 		return
 	var c: Vector2i = gdata.cell
@@ -1237,18 +1295,18 @@ func _work(dt: float) -> void:
 		pos=start.lerp(end,clampf(1.0-(timer-dt)/work_tot,0.0,1.0))
 	if work_kind=="gather" and not _ensure_contact():
 		return
+	var previous_phase:=frame/6.0+float(id%7)*0.13
 	frame += w.real_dt(dt) * 6.0
+	var contact:=floori(previous_phase+0.5)!=floori(previous_phase+w.real_dt(dt)+0.5)
 	snd_t -= w.real_dt(dt) if work_kind=="gather" else dt
 	match work_kind:
 		"build":
 			var b = w.get_building(int(gdata.bid))
-			if b == null or b.done or prof != "builder" or not w.access_cells(b).has(cell()):
+			if b == null or b.done or b.has("supply") or prof != "builder" or not w.access_cells(b).has(cell()):
 				_idle(0.2)
 				return
 			b.prog = float(b.prog) + w.site_seconds(b, dt) / float(b.time)
-			if snd_t <= 0.0:
-				snd_t = 1.1
-				w.sfx_at(pos, "build")
+			if contact: w.sfx_at(pos,"build")
 			if float(b.prog) >= 1.0:
 				b.prog = 1.0
 				w.finish_building(b)
@@ -1262,9 +1320,7 @@ func _work(dt: float) -> void:
 				return
 			_face(Vector2i(mb.x, mb.y) + Vector2i(int(mb.sx) / 2, int(mb.sy) / 2))
 			gdata.clock = float(gdata.get("clock",0.0)) + w.real_dt(dt)
-			if snd_t <= 0.0:
-				snd_t = 1.1
-				w.sfx_at(pos, "build")
+			if contact: w.sfx_at(pos,"build")
 			if float(gdata.clock) >= 1.0:
 				gdata.clock = float(gdata.clock) - 1.0
 				if not w.take_stock("wood",1):
@@ -1285,9 +1341,7 @@ func _work(dt: float) -> void:
 			_face(Vector2i(ub2.x, ub2.y) + Vector2i(int(ub2.sx) / 2, int(ub2.sy) / 2))
 			ub2.upg_stamp = w.time_s
 			ub2.upg = float(ub2.upg) - w.site_seconds(ub2, dt)
-			if snd_t <= 0.0:
-				snd_t = 1.1
-				w.sfx_at(pos, "build")
+			if contact: w.sfx_at(pos,"build")
 			if float(ub2.upg) <= 0.0:
 				w.finish_upgrade(ub2)
 				add_skill("builder", 0.4)
@@ -1304,8 +1358,7 @@ func _work(dt: float) -> void:
 					_end_mine()
 					_idle(0.3)
 					return
-			if snd_t <= 0.0:
-				snd_t = 1.0
+			if contact:
 				if work_kind=="mine" or w.obj_at(gdata.cell).t not in ["bush","mush","apple"]:
 					w.sfx_at(pos, "chop" if (work_kind == "gather" and _gather_is_wood()) else "mine")
 	timer -= dt

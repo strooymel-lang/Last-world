@@ -528,6 +528,7 @@ func check_fieldwork() -> void:
 	check("конь ждёт идущего к нему копейщика",stop==w.horse_pos)
 	v.interrupt()
 	var c: Vector2i = w.spawn_cell+Vector2i(3,3)
+	v.prof="miner"
 	var home := w.center_of(c+Vector2i(-2,-2))
 	for kind in ["tree","dead","rock","iron","coal","crystal","bush","mush"]:
 		w.remove_obj(c)
@@ -1725,6 +1726,7 @@ func _ready() -> void:
 	await check_horse_and_trees()
 	preload("res://tests/fort.gd").run(self)
 	update_checks()
+	preload("res://tests/v6.gd").run(self)
 	check_barracks_training()
 	await check_intro_duration()
 	await preload("res://tests/perf.gd").run(self)

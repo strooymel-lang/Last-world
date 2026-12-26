@@ -26,7 +26,7 @@ const STATS := {
 	"boar": {"name": "Кабан", "hp": 65.0, "speed": 44.0, "hostile": false, "meat": 7, "tex": "a_boar", "fw": 32, "fh": 22,
 		"dmg": 9.0, "cd": 1.6, "aggr": "Опасен, если напасть", "snd": "grunt", "hurt_snd": "grunt", "death_snd": "grunt", "hurt_pitch": 0.92, "death_pitch": 0.78, "prey": [], "retal": true},
 	"wolf": {"name": "Волк", "hp": 45.0, "speed": 46.0, "hostile": true, "meat": 3, "tex": "a_wolf", "fw": 32, "fh": 22,
-		"dmg": 5.0, "cd": 1.6, "aggro": 95.0, "aggr": "Хищник, стайный", "snd": "growl", "hurt_snd": "growl", "death_snd": "howl", "hurt_pitch": 0.88, "death_pitch": 0.92, "prey": ["deer", "rabbit", "sheep"], "limit": 16.0},
+		"dmg": 5.0, "cd": 1.6, "aggro": 95.0, "aggr": "Хищник, стайный", "snd": "growl", "hurt_snd": "growl", "death_snd": "", "hurt_pitch": 0.88, "death_pitch": 0.92, "prey": ["deer", "rabbit", "sheep"], "limit": 16.0},
 	"polar": {"name":"Белый медведь","hp":220.0,"speed":43.0,"hostile":true,"meat":14,"tex":"a_polar","fw":40,"fh":30,
 		"dmg":19.0,"cd":1.65,"aggro":320.0,"aggr":"Зимний хищник, атакует людей","snd":"growl","hurt_snd":"growl","death_snd":"growl","hurt_pitch":0.56,"death_pitch":0.52,"prey":[],"limit":95.0},
 	"bear": {"name": "Медведь", "hp": 110.0, "speed": 38.0, "hostile": true, "meat": 10, "tex": "a_bear", "fw": 40, "fh": 30,

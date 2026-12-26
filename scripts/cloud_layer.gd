@@ -24,6 +24,7 @@ var camera: Camera2D
 var world
 var cover := 0.0
 var wind := 0.0
+var last_zoom:=0.0
 var refresh:=0.0
 var mask_age := 1.0
 var mask_data := PackedByteArray()
@@ -54,7 +55,8 @@ func _process(delta:float) -> void:
 		mask_age += delta
 		if mask_tex == null or mask_age >= 0.25: _update_mask()
 		_aim_mask()
-	if refresh>=0.05 or cover==0:
+	if refresh>=0.05 or cover==0 or camera.zoom.x!=last_zoom:
+		last_zoom=camera.zoom.x
 		refresh=0
 		queue_redraw()
 
@@ -86,15 +88,16 @@ func _aim_mask() -> void:
 
 func _draw() -> void:
 	if cover <= 0.0 or texture == null: return
-	var focus := camera.get_screen_center_position() * camera.zoom.x
+	var focus := camera.get_screen_center_position()
+	var scale_factor:=pow(camera.zoom.x,0.35)
 	for i in (6 if G.texture_slot()==1 else 9):
 		var depth := 0.32 + 0.12 * (i % 4)
 		var span := size.x * (0.22 + 0.19 * depth)
-		var extent := Vector2(span, span * 0.5)
-		var period := size + extent
+		var extent := Vector2(span, span * 0.5)*scale_factor
+		var period := size + Vector2(span,span*0.5)*1.1
 		var pos := Vector2(0.38197*i+0.17, 0.277*i+0.23)*period - focus*depth
 		pos += Vector2(14, 2)*wind*depth
-		pos = pos.posmodv(period) - extent
+		pos = pos.posmodv(period) - (period-size+extent)*0.5
 		var dist := ((pos+extent*0.5)/size - Vector2(0.5,0.5)).length()
 		var alpha := cover * (0.07 + 0.23*smoothstep(0.14,0.48,dist))
 		draw_texture_rect_region(texture,Rect2(pos,extent),Rect2(0,192*(i%2),384,192),Color(1,1,1,alpha))

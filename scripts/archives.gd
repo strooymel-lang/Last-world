@@ -126,7 +126,7 @@ func refresh() -> void:
 	slot.clear()
 	for i in 15:
 		var name_text := "Свободно"
-		var exists := FileAccess.file_exists(G.slot_path(i))
+		var exists := G.slot_exists(i)
 		if exists and not cache.has(i):
 			var saved:=G.read_slot(i)
 			if saved.is_empty(): cache[i]={}
@@ -187,6 +187,8 @@ func card(i:int,d:Dictionary,name_text:String)->PanelContainer:
 	if not d.is_empty(): stats.text+="  ·  день %d  ·  жителей %d"%[1+int(float(d.time)/G.DAY_LEN),d.people]
 	stats.clip_text=true
 	v.add_child(stats)
+	if FileAccess.file_exists(G.slot_path(i)+".manual"):
+		button(v,"Ручное сохранение",open_manual.bind(i))
 	var enter:=button(v,"Войти",open_world.bind(i))
 	enter.disabled=d.is_empty()
 	panel.set_meta("enter",enter)
@@ -250,7 +252,7 @@ func ask(caption: String, cb: Callable) -> void:
 func erase_world(i: int) -> void:
 	cache.erase(i)
 	ask("Удалить местный мир №%d? Облачная копия сохранится."%(i+1),func():
-		if DirAccess.remove_absolute(ProjectSettings.globalize_path(G.slot_path(i)))==OK:
+		if G.erase_slot(i):
 			refresh()
 			message.text="Местный мир удалён"
 		else: message.text="Не удалось удалить файл")
@@ -273,7 +275,14 @@ func open_world(i: int) -> void:
 		return
 	enter_saved(i)
 
-func enter_saved(i:int)->void:
+func open_manual(i:int)->void:
+	if G.read_copy(i,".manual").is_empty():
+		message.text="Ручная копия повреждена"
+		return
+	ask("Вернуться к ручной точке? Следующее автосохранение продолжит эту игру.",enter_saved.bind(i,true))
+
+func enter_saved(i:int,manual:=false)->void:
+	G.manual_slot=i if manual else -1
 	if G.read_slot(i).is_empty():
 		message.text="Не удалось прочитать мир №%d. Файл оставлен без изменений."%(i+1)
 		return
@@ -301,7 +310,7 @@ func transfer(upload: bool, approved := false) -> void:
 	selected=i
 	sending=upload
 	var headers := PackedStringArray(["Authorization: Basic "+Marshalls.utf8_to_base64(login.text+":"+secret.text),"Content-Type: application/json"])
-	var data := FileAccess.get_file_as_string(G.slot_path(i)) if upload else ""
+	var data := JSON.stringify(G.read_slot(i),"",true,true) if upload else ""
 	var err := request.request(url+"/lastworld-%02d.json"%(i+1),headers,HTTPClient.METHOD_PUT if upload else HTTPClient.METHOD_GET,data)
 	busy=err==OK
 	message.text="Копирование…" if busy else "Не удалось подключиться."

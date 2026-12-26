@@ -889,10 +889,11 @@ func weather_tick(dt:float)->void:
 	else: data.thunder=6
 	if data.fires.is_empty(): return
 	for f in data.fires.duplicate():
-		f.life-=dt
+		f.life-=dt*(1.6 if w.weather=="storm" else (1.3 if w.weather=="rain" else 1.0))
 		if f.life<=0:
 			data.fires.erase(f)
 			continue
+		if f.life<=2: continue
 		f.pulse-=dt
 		if f.pulse>0: continue
 		f.pulse+=1.5
@@ -907,9 +908,22 @@ func draw_events()->void:
 	draw_flock()
 	for f in data.fires:
 		var p:Vector2=w.center_of(Vector2i(f.x,f.y))
-		var radius:=32+3*sin(w.anim_t*11)
-		w.draw_texture_rect(G.tex("glow"),Rect2(p-Vector2.ONE*radius,Vector2.ONE*radius*2),false,Color(1,0.37,0.08,0.8))
-		w._spr(G.tex("b_campfire"),Rect2(int(w.anim_t*8)%3*32,0,32,32),p+Vector2(0,10),false,Color(1,0.78,0.5,minf(1,f.life)))
+		if not w.revealed[int(f.y)*w.W+int(f.x)]: continue
+		if not w.get_viewport_rect().grow(64).has_point(w.get_canvas_transform()*p): continue
+		var heat:=clampf((float(f.life)-2)/7,0,1)
+		var fade:=minf(1,float(f.life))
+		w.draw_set_transform(p,0,Vector2(1,0.53))
+		w.draw_circle(Vector2.ZERO,11,Color(0.23,0.13,0.08,fade))
+		w.draw_circle(Vector2.ZERO,8,Color(0.07,0.05,0.04,fade))
+		for j in 7:
+			var q:=Vector2.from_angle(j*TAU/7)*(6+j%3)
+			w.draw_circle(q,1.8,Color(0.34+heat*0.6,0.17,0.05,fade))
+		w.draw_set_transform(Vector2.ZERO)
+		if heat>0:
+			var r:=Vector2.ONE*(24+3*sin(w.anim_t*11))*heat
+			w.draw_texture_rect(G.tex("glow"),Rect2(p-r,r*2),false,Color(1,0.37,0.08,heat))
+			w._draw_flame(p,0.75*sqrt(heat),int(f.x),heat)
+		w.smoke_at(p-Vector2(0,8*heat),Color("78716b"),fade)
 	if lightning>0:
 		var low:=G.texture_slot()==0
 		var previous:=impact
