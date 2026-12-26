@@ -245,7 +245,7 @@ func _sea(tag: String) -> void:
 				score = value
 				best = Vector2i(x, y)
 	gs.cam.position = w.center_of(best)
-	for view in [["coast_zoom_out", 3.5, "rain", 0.0, 0.5], ["sea", 3.5, "clear", 0.0, 2.0], ["sea_rain", 3.5, "rain", 0.0, 2.0], ["sea_winter", 9.5, "clear", 0.85, 2.0], ["sea_night", 9.95, "clear", 0.0, 2.0], ["sea_far", 3.5, "clear", 0.0, 0.7]]:
+	for view in [["coast_zoom_out", 3.5, "rain", 0.0, 0.5], ["shore_close", 3.5, "clear", 0.0, 3.6], ["sea", 3.5, "clear", 0.0, 2.0], ["sea_rain", 3.5, "rain", 0.0, 2.0], ["sea_winter", 9.5, "clear", 0.85, 2.0], ["sea_night", 9.95, "clear", 0.0, 2.0], ["sea_far", 3.5, "clear", 0.0, 0.7]]:
 		w.time_s = G.DAY_LEN * float(view[1])
 		w.weather = view[2]
 		w.snow_cover = view[3]

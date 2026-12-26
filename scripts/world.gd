@@ -1582,10 +1582,10 @@ func reveal(c: Vector2i, r: int) -> void:
 						terrain_revision+=1
 						var at:=Vector2i(x,y)/CHUNK
 						if chunks.has(at): chunks[at].dirty=true
-						if tiles[y*W+x]==G.T_SAND:
-							for side in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
-								var adjacent:Vector2i=(Vector2i(x,y)+side)/CHUNK
-								if chunks.has(adjacent): chunks[adjacent].dirty=true
+						# мягкие переходы заходят в соседние клетки, в том числе другого куска
+						for side in [Vector2i(-1,-1),Vector2i(1,-1),Vector2i(-1,1),Vector2i(1,1)]:
+							var adjacent:Vector2i=(Vector2i(x,y)+side)/CHUNK
+							if chunks.has(adjacent): chunks[adjacent].dirty=true
 					revealed[y * W + x] = 1
 
 
@@ -2255,15 +2255,6 @@ func _herb_layer(at:Vector2i)->void:
 	for tuft in part.plants:
 		part.herbs.draw_texture_rect_region(tuft[0],tuft[1],tuft[2])
 
-func coast_mask(x:int,y:int)->int:
-	var i:=y*W+x
-	if not revealed[i] or tiles[i]>G.T_SHALLOW: return 0
-	var m:=0
-	if x>0 and revealed[i-1] and tiles[i-1]==G.T_SAND: m|=1
-	if x<W-1 and revealed[i+1] and tiles[i+1]==G.T_SAND: m|=2
-	if y>0 and revealed[i-W] and tiles[i-W]==G.T_SAND: m|=4
-	if y<H-1 and revealed[i+W] and tiles[i+W]==G.T_SAND: m|=8
-	return m
 # Трава своя для каждого набора: 8 вариантов клетки; строки - луг, чаща, луг зимой, чаща зимой.
 const GRASS:=[preload("res://assets/grass_0.png"),preload("res://assets/grass_1.png"),preload("res://assets/grass_2.png")]
 const GRASS_FAR:=[preload("res://assets/grass_far_0.png"),preload("res://assets/grass_far_1.png"),preload("res://assets/grass_far_2.png")]
@@ -4238,6 +4229,7 @@ func _paint_ground(at:Vector2i)->void:
 	var tufts:Array=chunks[at].plants
 	tufts.clear()
 	var snowed:=[]
+	var edged:=[]
 	for y in range(cells.position.y, cells.end.y):
 		for x in range(cells.position.x, cells.end.x):
 			var i := y * W + x
@@ -4246,7 +4238,9 @@ func _paint_ground(at:Vector2i)->void:
 			var t := int(tiles[i])
 			var v := int(tvar[i])
 			if t <= G.T_SHALLOW:
-				continue # воду рисует отдельный слой
+				# воду рисует отдельный слой; у берега под ней лежит тот же песок, что и на суше
+				if far or not _beside_land(x,y): continue
+				t=G.T_SAND
 			# Непересекающиеся тайлы объединяем по текстуре, сохраняя порядок слоёв.
 			var surface:Texture2D
 			var src:Rect2
@@ -4265,6 +4259,7 @@ func _paint_ground(at:Vector2i)->void:
 				src=Rect2(v*32,0,32,32)
 			if not surfaces.has(surface): surfaces[surface]=[]
 			surfaces[surface].append([Rect2(x*T,y*T,T,T),src])
+			if not far and ground_rank(t)>=0: edged.append(Vector2i(x,y))
 			if season() != 3 and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < flowers + 9:
@@ -4272,30 +4267,110 @@ func _paint_ground(at:Vector2i)->void:
 					# 0-3 пучки травы, 4-7 цветы; лист нарисован вдвое крупнее, чтобы не было пикселей
 					var kind:int=(4 if (variant>=14 or (detail==0 and hh%7==0)) else 0)+variant%4
 					tufts.append([herbs,Rect2(x*T+(hh>>3)%14,y*T+8+(hh>>6)%16,18,14),Rect2(kind*tw,0,tw,th)])
-			if snow_tex != null and t > G.T_SHALLOW:
+			if snow_tex != null:
 				snowed.append(Vector2i(x,y))
 	for tex_group in surfaces:
 		for pair in surfaces[tex_group]:
 			canvas.draw_texture_rect_region(tex_group,pair[0],pair[1])
+	for c in edged:
+		_blend_ground(canvas,c,meadow,land,cell)
 	chunks[at].herbs.queue_redraw()
 	for c in snowed:
 		_snow_tile(canvas, c.x, c.y, (((c.x * 73856093) ^ (c.y * 19349663)) & 0xFFFF) % 4, snow_tex)
 	_clock("ground",started)
+
+# Переходы между видами земли: верхний слой заходит на нижний неровным тающим краем.
+# -1 - мостовая: у неё свои края. Дно у берега считается песком.
+static func ground_rank(t:int)->int:
+	match t:
+		G.T_DEEP, G.T_SHALLOW, G.T_SAND: return 0
+		G.T_DIRT: return 1
+		G.T_STONE: return 2
+		G.T_GRASS: return 3
+		G.T_DARK: return 4
+	return -1
+
+# Глубина края в точке сетки. Зависит только от места, поэтому соседние клетки стыкуются.
+static func _edge_depth(px:int,py:int)->float:
+	return 5.0+float((((px*73856093)^(py*19349663))>>3)&15)*0.75
+
+func _beside_land(x:int,y:int)->bool:
+	for oy in [-1,0,1]:
+		for ox in [-1,0,1]:
+			var nx:int=x+ox
+			var ny:int=y+oy
+			if nx>=0 and ny>=0 and nx<W and ny<H and tiles[ny*W+nx]>G.T_SHALLOW: return true
+	return false
+
+func _blend_ground(canvas:Node2D,c:Vector2i,meadow:Texture2D,land:Texture2D,cell:int)->void:
+	var own:=ground_rank(tiles[c.y*W+c.x])
+	var higher:=[]
+	for oy in [-1,0,1]:
+		for ox in [-1,0,1]:
+			var at:=c+Vector2i(ox,oy)
+			if (ox==0 and oy==0) or at.x<0 or at.y<0 or at.x>=W or at.y>=H: continue
+			var i:=at.y*W+at.x
+			if revealed[i] and ground_rank(tiles[i])>own: higher.append(at)
+	if higher.is_empty(): return
+	higher.sort_custom(func(a,b): return ground_rank(tiles[a.y*W+a.x])<ground_rank(tiles[b.y*W+b.x]))
+	for from in higher:
+		var i:int=from.y*W+from.x
+		var t:=int(tiles[i])
+		var v:=int(tvar[i])
+		var tex:Texture2D=meadow
+		var src:Rect2
+		if t==G.T_GRASS or t==G.T_DARK:
+			src=grass_src(from.x,from.y,v,t==G.T_DARK,cell)
+		else:
+			tex=land
+			var n:=land.get_width()>>2
+			var row:=0 if t==G.T_SAND else t-G.T_DIRT+1
+			src=Rect2(v*n,row*n,n,n)
+		var dir:Vector2i=from-c
+		if dir.x==0 or dir.y==0:
+			var along:=Vector2(absi(dir.y),absi(dir.x))
+			var start:=Vector2(c*T)+Vector2(maxi(dir.x,0),maxi(dir.y,0))*T
+			var grid:=Vector2i(c.x*4,c.y*4)+Vector2i(maxi(dir.x,0),maxi(dir.y,0))*4
+			for k in 4:
+				var p0:=start+along*(k*8.0)
+				var p1:=start+along*(k*8.0+8.0)
+				var g0:=grid+Vector2i(along)*k
+				var g1:=grid+Vector2i(along)*(k+1)
+				var q0:=p0-Vector2(dir)*_edge_depth(g0.x,g0.y)
+				var q1:=p1-Vector2(dir)*_edge_depth(g1.x,g1.y)
+				_blend_quad(canvas,tex,src,c,dir,PackedVector2Array([p0,p1,q1,q0]),PackedFloat32Array([1,1,0,0]))
+		else:
+			# только угол: если сбоку тот же слой, его полосы уже всё закрыли
+			var side:=ground_rank(tiles[c.y*W+from.x])
+			var other:=ground_rank(tiles[from.y*W+c.x])
+			if side>own or other>own: continue
+			var corner:=Vector2(c*T)+Vector2(maxi(dir.x,0),maxi(dir.y,0))*T
+			var grid:=Vector2i(c.x*4,c.y*4)+Vector2i(maxi(dir.x,0),maxi(dir.y,0))*4
+			var d:=_edge_depth(grid.x,grid.y)
+			var mid:=corner-Vector2(dir)*d*0.55
+			_blend_quad(canvas,tex,src,c,dir,PackedVector2Array([corner,corner-Vector2(dir.x*d,0),mid,corner-Vector2(0,dir.y*d)]),PackedFloat32Array([1,0,0,0]))
+
+# Картинка соседа отражается через общую грань, поэтому на стыке шва нет.
+func _blend_quad(canvas:Node2D,tex:Texture2D,src:Rect2,c:Vector2i,dir:Vector2i,pts:PackedVector2Array,alpha:PackedFloat32Array)->void:
+	var size:=tex.get_size()
+	var uvs:=PackedVector2Array()
+	var cols:=PackedColorArray()
+	for k in pts.size():
+		var local:=pts[k]-Vector2(c*T)
+		if dir.x!=0: local.x=T-local.x
+		if dir.y!=0: local.y=T-local.y
+		uvs.append((src.position+local.clamp(Vector2.ONE*0.5,Vector2.ONE*(T-0.5))/T*src.size)/size)
+		cols.append(Color(1,1,1,alpha[k]))
+	for tri in [[0,1,2],[0,2,3]]:
+		canvas.draw_primitive(PackedVector2Array([pts[tri[0]],pts[tri[1]],pts[tri[2]]]),
+			PackedColorArray([cols[tri[0]],cols[tri[1]],cols[tri[2]]]),
+			PackedVector2Array([uvs[tri[0]],uvs[tri[1]],uvs[tri[2]]]),tex)
 
 # Сугробы и тропы выступают за клетку, поэтому лежат отдельным слоем поверх всех кусков земли.
 func _paint_ground_over(at:Vector2i)->void:
 	if camera==null or tile_tex.is_empty() or not chunks.has(at): return
 	var canvas:Node2D=chunks[at].over
 	var cells:=_chunk_cells(at)
-	# Foam must be above the water canvas, including at maximum zoom-out.
-	var land:Texture2D=LAND[G.texture_slot()]
-	var n:=land.get_width()>>2
-	for y in range(cells.position.y,cells.end.y):
-		for x in range(cells.position.x,cells.end.x):
-			if tiles[y*W+x]>G.T_SHALLOW: continue
-			var mask:=coast_mask(x,y)
-			if mask:
-				canvas.draw_texture_rect_region(land,Rect2(x*T,y*T,T,T),Rect2((mask%4)*n,(3+(mask>>2))*n,n,n))
 	var drift_tex: Texture2D = G.tex("d_snowdrift") if snow_cover > 0.25 else null
 	var man_tex: Texture2D = G.tex("d_snowman") if snow_cover > 0.60 else null
 	if drift_tex != null:

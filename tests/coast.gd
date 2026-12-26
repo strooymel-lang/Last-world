@@ -4,27 +4,6 @@ func _ready()->void:
 	var w:=World.new()
 	add_child(w)
 	w.new_world(4242,true,true)
-	var c:=Vector2i(12,12)
-	var i:=c.y*World.W+c.x
-	w.tiles[i]=G.T_SHALLOW
-	w.revealed[i]=1
-	var sides:=[-1,1,-World.W,World.W]
-	for offset in sides: w.tiles[i+offset]=G.T_SAND
-	for profile in G.ART_LEVELS:
-		G.choose_profile(profile)
-		var img:Image=World.LAND[G.texture_slot()].get_image()
-		if img.is_compressed(): img.decompress()
-		var n:=img.get_width()>>2
-		for mask in 16:
-			for k in 4: w.revealed[i+sides[k]]=(mask>>k)&1
-			assert(w.coast_mask(c.x,c.y)==mask)
-			var x:=(mask%4)*n
-			var y:=(3+(mask>>2))*n
-			assert(img.get_pixel(x,y+(n>>1)).a>0.8 if mask&1 else img.get_pixel(x,y+(n>>1)).a<0.1)
-		w.revealed[i]=0
-		assert(w.coast_mask(c.x,c.y)==0)
-		w.revealed[i]=1
-		assert(w.tiles[i]==G.T_SHALLOW)
 	for voice in ["fish","shark","dolphin","hen","rooster","goat"]:
 		var stream=load("res://assets/s_%s.wav"%voice)
 		assert(stream!=null and stream.get_length()>0.5)
@@ -55,5 +34,5 @@ func _ready()->void:
 	a.alive=false
 	assert(w.nearest_raider(a.pos)!=a)
 	w.free()
-	print("PASS coast 48 masks, fog, 6 voices, invalidation, live targets, 10000 movement checks")
+	print("PASS coast 6 voices, invalidation, live targets, 10000 movement checks")
 	get_tree().quit()

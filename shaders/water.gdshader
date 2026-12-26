@@ -17,7 +17,7 @@ void fragment() {
 	vec4 m = texture(mask, at / 120.0);
 	float wet = m.r;
 	float own = texelFetch(mask, ivec2(cell), 0).r;
-	if (wet < 0.28 && own < 0.5) discard;
+	if (wet < 0.28) discard;
 
 	vec2 uv = cell / 4.0;
 	float time = t * motion;
@@ -25,8 +25,8 @@ void fragment() {
 	sand *= 0.94 + texture(art, cell / 2.0).b * 0.12;
 	if (wet <= 0.5) {
 		float damp = smoothstep(0.28, 0.5, wet);
-		vec3 ground = sand * (1.0 - damp * 0.28);
-		COLOR = vec4(ground, own < 0.5 ? smoothstep(0.28, 0.42, wet) * 0.92 : 1.0);
+		// суша у воды только темнеет: фактура и переходы земли остаются видны
+		COLOR = vec4(sand * 0.62, damp * 0.45);
 	} else {
 		float deep = smoothstep(0.08, 0.92, m.g);
 		vec3 col = open_water(p, deep);
