@@ -420,6 +420,10 @@ func _needs(dt: float) -> void:
 	hp = minf(hp, hp_limit())
 	var sl := state == "sleep"
 	hunger = maxf(0.0, hunger - dt * (0.075 if (sl or state in ["idle","rest","talk","deal"]) and swing<=0 else 0.15))
+	if goal in ["drink","warm"] and gdata.has("source_id"):
+		var source=w.get_building(int(gdata.source_id))
+		if source==null or not source.done or (goal=="warm" and not w.campfire_lit(source)) or (state=="work" and not w.access_cells(source).has(cell())):
+			_idle(0.1)
 	var drinking:=state=="work" and work_kind=="drink"
 	var drain:=0.2 if sl else 0.42
 	var dry_step:=maxf(0,dt-thirst/drain)
@@ -668,7 +672,7 @@ func think() -> void:
 			act="Возвращается в крепость"
 			_go(homeward,"return_guard",{})
 			return
-	if w.raid_on and not G.is_fighter(prof) and _raid_think(): return
+	if w.raid_on and not G.is_fighter(prof) and thirst>0 and warmth>0 and _raid_think(): return
 	if thirst < 18.0 and _seek_water():
 		return
 	if post!=0 and prof=="archer" and hp>60 and hunger>=18 and order.is_empty() and w.buildings.has(post) and warmth>35 and energy>20 and (w.raid_on or not w.is_night()):
@@ -677,7 +681,7 @@ func think() -> void:
 	post=0
 	if hunger < 18.0 and _seek_food():
 		return
-	if warmth<43 and not w.raid_on and order.is_empty() and _seek_warmth(): return
+	if warmth<43 and (not w.raid_on or warmth<=0) and order.is_empty() and _seek_warmth(): return
 	if needs_service() and order.is_empty() and _go_service():
 		return
 	if not w.raid_on and G.is_fighter(prof) and order.is_empty():
@@ -685,7 +689,7 @@ func think() -> void:
 		if thief!=null and _start_hunt(thief): return
 	if w.stronghold!=null and w.raid_on and G.is_fighter(prof) and hp>60 and order.is_empty() and (prof!="archer" or post==0):
 		if w.stronghold.intercept(self): return
-	if w.stronghold!=null and G.is_warrior(prof) and order.is_empty() and order_q.is_empty() and thirst>16 and energy>12 and (w.raid_on or (not w.is_night() and energy>20 and not _can_tame())):
+	if w.stronghold!=null and G.is_fighter(prof) and order.is_empty() and order_q.is_empty() and thirst>16 and energy>12 and (w.raid_on or (not w.is_night() and energy>20 and not _can_tame())):
 		var intruder=w.nearest_raider(pos)
 		if intruder==null or not w.stronghold.inside(w.cell_of(intruder.pos)):
 			if w.stronghold.station(self): return
@@ -739,7 +743,10 @@ func think() -> void:
 
 
 func _seek_water() -> bool:
-	var cands: Array = w.water_spots(pos)
+	# Prefer a working well. Test each separately so four blocked entrances
+	# cannot exhaust path_any's search budget for the entire village.
+	if _source_route("well","drink","Идёт к колодцу"): return true
+	var cands: Array = w.water_spots(pos,false)
 	if cands.is_empty():
 		if randf() < 0.1:
 			bubble("Нужна вода!")
@@ -754,7 +761,7 @@ func _seek_water() -> bool:
 # Each visitor prefers a free spot, including spots claimed by incoming villagers.
 func _visit(b):
 	var cells: Array = w.access_cells(b)
-	if w.stronghold!=null: cells=cells.filter(func(c):return w.stronghold.inside(c))
+	if w.stronghold!=null: cells=cells.filter(func(c):return w.stronghold.territory(c))
 	var free := cells.duplicate()
 	for other in w.villagers:
 		if other == self or other.inside or not other.alive:
@@ -803,18 +810,26 @@ func _seek_sleep() -> bool:
 	return true
 
 
+func _source_route(kind:String,task:String,label:String)->bool:
+	var choices:=[]
+	for b in w.buildings.values():
+		if not b.done or b.type!=kind: continue
+		if kind=="campfire" and not w.campfire_lit(b): continue
+		choices.append(b)
+	choices.sort_custom(func(a,b):return pos.distance_squared_to(w.center_of(Vector2i(a.x,a.y)))<pos.distance_squared_to(w.center_of(Vector2i(b.x,b.y))))
+	for b in choices:
+		var route=_visit(b)
+		if route!=null and _go(route,task,{"source_id":b.id}):
+			act=label
+			return true
+	return false
+
+
 func _seek_warmth() -> bool:
 	if w.heat_at(pos)>=0.58:
 		_begin_work("warm", 48.0, "Греется у огня")
 		return true
-	var fb = w.nearest_building_of(pos, ["campfire"], true)
-	if fb == null:
-		return false
-	var p = _visit(fb)
-	if p == null:
-		return false
-	act = "Идёт греться"
-	return _go(p, "warm", {})
+	return _source_route("campfire","warm","Идёт греться")
 
 
 func help_call(att, victim) -> void:

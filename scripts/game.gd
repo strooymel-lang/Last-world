@@ -20,6 +20,7 @@ var glove_t := 0.0
 var banner_panel: PanelContainer
 var banner_lbl: Label
 var banner_tw: Tween
+var banner_wave:=-1
 var btn_hints: Button
 var hint_ver_shown := -1
 var pscroll: ScrollContainer
@@ -319,12 +320,35 @@ func _defeat()->void:
 			var u:=fposmod(t*(1+i%3)+i*0.618,1)
 			var x:=0.5+0.093*sin(i*44.0)+0.017*sin(u*5+i)
 			var pos:=sparks.size*Vector2(x,0.704-u*0.15)
-			sparks.draw_circle(pos,1+i%2,Color(1,0.49+0.4*u,0.15,sin(PI*u)*0.9)))
-	var cycle:=sparks.create_tween().set_loops()
+			sparks.draw_circle(pos,1+i%2,Color(1,0.49+0.4*u,0.15,sin(PI*u)*0.9*(1.0-t))))
+	# The skull, swords and lettering are baked into the upper part of end800.
+	var sweep:=Shader.new()
+	sweep.code="""shader_type canvas_item;
+	uniform float progress = 0.0;
+	varying vec4 tint;
+	void vertex(){tint=COLOR;}
+	void fragment(){
+		vec2 uv=UV;
+		float crest=1.0-smoothstep(0.29,0.37,uv.y);
+		uv.y+=crest*0.024*(1.0-smoothstep(0.0,0.36,progress));
+		vec4 tex=texture(TEXTURE,uv);
+		float shine=1.0-smoothstep(0.0,0.105,abs(uv.x-mix(-0.12,1.12,progress)));
+		float ribbon=smoothstep(0.10,0.15,uv.y)*(1.0-smoothstep(0.24,0.29,uv.y));
+		tex.rgb+=vec3(0.44,0.07,0.035)*shine*ribbon;
+		COLOR=tex*tint;
+	}"""
+	var fx:=ShaderMaterial.new()
+	fx.shader=sweep
+	art.material=fx
+	var flash:=art.create_tween()
+	flash.tween_method(func(t:float):fx.set_shader_parameter("progress",t),0.0,1.0,1.35)
+	flash.tween_callback(func():art.material=null)
+	var cycle:=sparks.create_tween()
 	cycle.tween_method(func(t:float):
 		sparks.set_meta("time",t)
 		sparks.queue_redraw()
-		art.self_modulate=Color(1,0.95+0.05*cos(t*TAU*2),0.93+0.07*cos(t*TAU*2)),0.0,1.0,5.0)
+		art.self_modulate=Color(1,1-0.06*sin(t*PI),1-0.08*sin(t*PI)),0.0,1.0,2.4)
+	cycle.tween_callback(sparks.hide)
 	var leave:=_btn("В главное меню",func(): get_tree().change_scene_to_file("res://scenes/menu.tscn"))
 	art.add_child(leave)
 	leave.anchor_left=0.25
@@ -373,7 +397,7 @@ func _on_game_over() -> void:
 	void fragment(){
 		float x=FRAGCOORD.x*SCREEN_PIXEL_SIZE.x;
 		float shine=1.0-smoothstep(0.0,0.15,abs(x-progress));
-		COLOR.rgb=mix(COLOR.rgb,vec3(1.0,0.95,0.77),shine*0.85);
+		COLOR.rgb=mix(COLOR.rgb,vec3(1.0,0.91,0.53),shine*0.85);
 	}"""
 	var material_fx:=ShaderMaterial.new()
 	material_fx.shader=sweep
@@ -585,6 +609,7 @@ func _banner(text: String, kind: String) -> void:
 	banner_panel.offset_right=half
 	banner_panel.offset_bottom=banner_panel.offset_top
 	banner_lbl.add_theme_font_size_override("font_size",19 if compact else 31)
+	banner_wave=world.raid_wave if kind=="danger" and text.begins_with("Волна №") else -1
 	banner_lbl.text = text
 	banner_lbl.add_theme_color_override("font_color", col)
 	if banner_tw != null and banner_tw.is_valid():
@@ -1945,10 +1970,16 @@ func _update_hud() -> void:
 	if over: return
 	fx_ctl.queue_redraw()
 	G.game_music(G.playlist(world))
+	var active:=world.raiders_alive() if world.raid_on or golden!=null else 0
+	if banner_panel.visible and banner_wave>=0:
+		if world.raid_on and world.raid_wave==banner_wave:
+			banner_lbl.text=world.wave_title(active)
+		else:
+			banner_panel.hide()
 	if golden!=null:
 		var charge:=int(world.stronghold.data.get("charge",0))
 		golden.text="Залп!  " if not world.stronghold.rain.is_empty() else "Залп %d%%  "%charge
-		golden.disabled=charge<100 or world.raiders_alive()==0
+		golden.disabled=charge<100 or active==0
 		golden.queue_redraw()
 	for k in top_labels:
 		var n := 0
@@ -1976,9 +2007,9 @@ func _update_hud() -> void:
 	if world.stronghold!=null:
 		var seconds:=ceili(world.raid_cd)
 		lbl_pop.text+=" · Волна №%d · "%(world.raid_wave if world.raid_on else world.raid_wave+1)
-		lbl_pop.text+=("Врагов: %d"%world.raiders_alive() if world.raid_on else "%02d:%02d"%[seconds/60,seconds%60])
+		lbl_pop.text+=("Врагов: %d"%active if world.raid_on else "%02d:%02d"%[seconds/60,seconds%60])
 	elif world.raid_on:
-		lbl_pop.text += " · "+world.wave_title()
+		lbl_pop.text += " · "+world.wave_title(active)
 	btn_hints.text = "Советы (%d)" % mini(world.hint_unread, 99) if world.hint_unread > 0 else "Советы"
 	btn_chat.text = "Чат (%d)" % mini(world.chat_unread, 99) if world.chat_unread > 0 else "Чат"
 	_fit_status(lbl_time,"Д%d %02d:%02d %s %d° %d FPS"%[world.day_num(),int(h),int(fmod(h,1)*60),World.SEASON_NAME[world.season()],roundi(world.ambient_temp()),Engine.get_frames_per_second()])

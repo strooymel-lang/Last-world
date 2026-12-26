@@ -22,6 +22,8 @@ static func run(root)->void:
 	fire.done=true
 	a._process(0.01)
 	root.check("Костёр рядом слышен",a.fire_k>0.9)
+	fire.fuel=0
+	root.check("Потухший костёр молчит",a._fire_near()==0.0)
 	w.buildings={}
 	a._process(0.1)
 	root.check("Звук костра кэшируется",a.fire_k>0.9)

@@ -91,6 +91,24 @@ func run_case(endless:bool,level:int,profile:int)->void:
 			a.alive=false
 			break
 	verify(other.raiders_alive()==n-1,tag+" count")
+	verify(other.wave_title(n-1)==other.wave_title(),tag+" live banner")
+	other.speed=0
+	var paused:=rider.thirst
+	var old_clock:=other.time_s
+	other._process(0.25)
+	verify(other.time_s==old_clock and rider.thirst==paused,tag+" pause")
+	for multiplier in [1,2,3]:
+		other.speed=multiplier
+		rider.thirst=0
+		rider.dry_time=0
+		rider.hp=80
+		rider.hunger=80
+		rider.warmth=80
+		rider.energy=80
+		rider.pocket.medicine=0
+		for step in range(120/multiplier):
+			rider._needs(multiplier/60.0)
+		verify(is_equal_approx(rider.hp,77.0),tag+" dry x"+str(multiplier))
 	d.erase("difficulty")
 	verify(other.load_dict(d) and other.difficulty==1,tag+" legacy")
 	other.free()
@@ -99,6 +117,9 @@ func run_case(endless:bool,level:int,profile:int)->void:
 		w.buildings[-1].lvl=rank+1
 		verify(w.wave_size(999)==[18,32,80][rank],tag+" cap")
 	w.buildings.erase(-1)
+	verify(w.wave_size(8)==[6,8,10][level],tag+" difficulty")
+	var sun=preload("res://scripts/sun_layer.gd")
+	verify(sun.strength(12,"clear",G.texture_slot())==(0.0 if profile==0 else 1.0) and sun.strength(22,"clear",G.texture_slot())==0.0,tag+" daylight")
 	w.time_s=G.DAY_LEN*G.GOALS[level]-0.01
 	verify(not w.reached_goal(),tag+" premature")
 	w._sim(0.02)

@@ -52,7 +52,7 @@ func _fire_near() -> float:
 	var cp: Vector2 = world.camera.get_screen_center_position()
 	var nearest_sq := 520.0 * 520.0
 	for b in world.buildings.values():
-		if b.type == "campfire" and bool(b.done):
+		if b.type == "campfire" and bool(b.done) and world.campfire_lit(b):
 			var pos := Vector2((int(b.x) + 0.5) * 32.0, (int(b.y) + 0.5) * 32.0)
 			nearest_sq = minf(nearest_sq, cp.distance_squared_to(pos))
 	return clampf(1.0 - sqrt(nearest_sq) / 520.0, 0.0, 1.0)

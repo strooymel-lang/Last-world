@@ -12,8 +12,8 @@ func wave_size(base:int) -> int:
 	var cap:int=[18,32,80][clampi(hall_level(),1,3)-1]
 	return clampi(roundi(base * float([0.75,1.0,1.25][difficulty])),1,cap)
 
-func wave_title() -> String:
-	return "Волна №%d   ·   Врагов: %d" % [raid_wave,raiders_alive()]
+func wave_title(active:=-1) -> String:
+	return "Волна №%d   ·   Врагов: %d" % [raid_wave,active if active>=0 else raiders_alive()]
 
 func reached_goal() -> bool:
 	return stronghold==null and time_s>=G.GOALS[difficulty]*G.DAY_LEN and not villagers.is_empty()
@@ -2579,11 +2579,12 @@ func find_farm_job(pos: Vector2) -> Variant:
 	return best
 
 
-func water_spots(pos: Vector2) -> Array:
+func water_spots(pos: Vector2, include_wells:=true) -> Array:
 	var out: Array = []
-	var well = nearest_building_of(pos, ["well"])
-	if well != null:
-		out.append_array(access_cells(well))
+	if include_wells:
+		for well in buildings.values():
+			if well.type=="well" and well.done:
+				out.append_array(access_cells(well))
 	var pc := cell_of(pos)
 	var picks: Array = []
 	for c in bank_cells:
@@ -4452,6 +4453,19 @@ func _paint_mist()->void:
 			if y<H-1 and not revealed[idx+W]: n+=1
 			if n>0: mist.draw_rect(Rect2(x*T,y*T,T,T),Color(0.015,0.02,0.03,0.2*n))
 
+# One small group per visible meadow patch. No actors, timers or RNG.
+func _meadow_life(x0:int,y0:int,x1:int,y1:int)->void:
+	if far_view() or night_f>0.55 or season()>1 or weather in ["rain","storm","snow"]: return
+	var stride:=10 if G.texture_slot()==0 else 7
+	for y in range(y0+posmod(-y0,stride),y1+1,stride):
+		for x in range(x0+posmod(-x0,stride),x1+1,stride):
+			var i:=y*W+x
+			if revealed[i]==0 or tiles[i]!=G.T_GRASS or bgrid[i]!=0 or objs[i]!=null: continue
+			var t:=anim_t*1.7+i*0.71
+			var p:=Vector2(x*T+16+sin(t)*8,y*T+13+cos(t*1.7)*4)
+			disc(p,1.2,Color("73471f"))
+			disc(p+Vector2(0.8,-1.2),0.65+0.42*sin(t*11),Color("ffefb7"))
+
 func _draw() -> void:
 	if camera == null or tile_tex.is_empty():
 		return
@@ -4466,6 +4480,7 @@ func _draw() -> void:
 	var y1 := mini(H - 1, int(ceil((cp.y + vs.y * 0.5) / T)) + 4)
 	# Terrain commands persist on their own canvas between water frames.
 	# При переносе оставляем контур старого места. Карта меняется только после подтверждения.
+	_meadow_life(x0,y0,x1,y1)
 	var moving := int(ghost.get("move", -1))
 	if buildings.has(moving):
 		var original: Dictionary = buildings[moving]
@@ -4546,7 +4561,7 @@ func _draw() -> void:
 	for bird in flying: _combat_sprite(bird,false)
 	_draw_falls()
 	for wreck in wrecks:
-		if revealed[wreck.cell]==0: continue
+		if revealed[wreck.cell]==0 or absf(wreck.p.x-cp.x)>vs.x*0.5+64 or absf(wreck.p.y-cp.y)>vs.y*0.5+96: continue
 		var age:float=wreck.age
 		var p:Vector2=wreck.p
 		var fade:=1.0-smoothstep(4,6,age)
