@@ -50,6 +50,7 @@ func _owns(v,cost:Dictionary)->bool:
 	return true
 
 func _reason()->String:
+	if item=="medicine" and (buyer.pocket.get(item,0)>=5 or (price.is_empty() and seller.pocket.get(item,0)<2)): return "Пока не могу поделиться."
 	if seller.pocket.get(item,0)<1: return "Уже отдал последнее. Спроси у других."
 	if item=="bread" and seller.hunger<62 and seller.pocket.bread<2: return "Иди в жопу, у меня самого живот урчит!"
 	if item=="medicine" and seller.hp<135 and seller.pocket.medicine<2: return "Нет, мне ещё рану лечить."
@@ -59,6 +60,7 @@ func _reason()->String:
 	return ""
 
 func _request()->String:
+	if price.is_empty(): return "Поделишься лекарством?"
 	var coins:="изумруд" if price.has("emerald") else ("%d золотых"%price.gold)
 	if price.has("grain"): coins+=" и 2 зерна"
 	match item:
@@ -71,10 +73,11 @@ func ask(v)->bool:
 	var wanted:=need(v)
 	if wanted=="": return false
 	var payment:=offer(v,wanted)
-	if payment.is_empty(): return false
+	if payment.is_empty() and wanted!="medicine": return false
 	v.trade_after=w.time_s+5
 	var candidates:=[]
 	for other in w.villagers:
+		if payment.is_empty() and (other.pocket.get("medicine",0)<2 or other.hp<120): continue
 		if other==v or (G.is_fighter(other.prof) and other.state=="walk") or other.pocket.get(wanted,0)<1 or not _available(other): continue
 		if other.state not in ["idle","rest"] and not (other.state=="walk" and other.goal in ["gather","patrol","explore"]): continue
 		if v.pos.distance_to(other.pos)>360 or w.nearest_hostile(other.pos,150)!=null: continue
@@ -170,7 +173,17 @@ func tick(dt:float)->void:
 				return
 			for key in price: _transfer(buyer,seller,key,price[key])
 			_transfer(seller,buyer,item,1)
-			w.province.data.trades+=1
+			if not price.is_empty(): w.province.data.trades+=1
+			var gesture:=randf()
+			if gesture<0.08:
+				var middle:Vector2=buyer.pos.lerp(seller.pos,0.5)
+				for actor in [buyer,seller]:
+					actor.hug_offset=actor.pos.direction_to(middle)*maxf(0,actor.pos.distance_to(middle)-4.0)
+					actor.hug_t=1.2
+			elif gesture<0.24:
+				buyer.joy_t=0.7
+				seller.joy_t=0.7
+				if randf()<0.4: buyer.flip_t=0.7
 			if item=="iron" and w.add_stock("iron",1)==1:
 				buyer.pocket.iron-=1
 				w.province.equip(buyer)

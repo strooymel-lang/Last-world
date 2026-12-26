@@ -84,8 +84,8 @@ func sync()->void:
 	for i in 4:
 		keys[i].position=Vector2(16+CROSS[i].x*STEP,base-CROSS[i].y*STEP).round()
 		keys[i+4].position=Vector2(size.x-16-SIDE-ACTIONS[i].x*STEP,base-ACTIONS[i].y*STEP).round()
-	keys[4].visible=g.type!="wall"
-	keys[5].visible=footprint.x!=footprint.y
+	keys[4].visible=g.type!="wall" and not World.fixed_roof(g.type)
+	keys[5].visible=footprint.x!=footprint.y and not World.fixed_roof(g.type)
 	var permitted:bool=game.world.placement_ok()
 	g.ok=permitted
 	if keys[7].disabled==permitted: keys[7].disabled=not permitted

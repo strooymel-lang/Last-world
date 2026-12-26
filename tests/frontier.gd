@@ -65,6 +65,9 @@ static func run(root)->void:
 		w.raid_on=false
 		w.sync_gates()
 		root.check("Открытие после тревоги",w.walkable_px(origin) and not w.walkable_px(origin+Vector2.LEFT*32))
+		# В этой проверке должен оставаться один источник тревоги.
+		for beast in w.animals:
+			if beast.hostile(): beast.alive=false
 		var intruder=w.spawn_animal("wolf",origin+Vector2.DOWN*64)
 		w.gate_scan=0.0
 		w._watch_gates(0.1)

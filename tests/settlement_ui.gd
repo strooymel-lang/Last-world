@@ -108,6 +108,13 @@ static func hazards(root)->void:
 		w.weather="storm"
 		p.data.thunder=0
 		p.weather_tick(0.1)
+		root.check("Гроза даёт разряд",p.lightning>0)
+		# Удар по зданию снимает HP без пожара. Проверяем огонь отдельно на открытой земле.
+		if p.data.fires.is_empty():
+			for i in w.tiles.size():
+				if w.revealed[i] and w.tiles[i]>G.T_SHALLOW and w.bgrid[i]==0:
+					p.ignite(Vector2i(i%w.W,i/w.W))
+					break
 		root.check("Гроза зажигает огонь",p.lightning>0 and p.data.fires.size()==1)
 		v.pos=p.impact
 		var hp:float=v.hp

@@ -11,6 +11,22 @@ var art: Texture2D
 var cards: Array[Button] = []
 var title := LineEdit.new()
 var cancel := Button.new()
+var difficulty:=OptionButton.new()
+var play:=Button.new()
+var selected_mode:=0
+
+func _select(i:int)->void:
+	selected_mode=i
+	for j in 2: cards[j].modulate=Color.WHITE if j==i else Color(0.67,0.67,0.67)
+	_goal()
+
+func _goal(_index:=0)->void:
+	play.text="Играть · без срока" if selected_mode==1 else "Играть · %d дн."%G.GOALS[difficulty.selected]
+
+func _play()->void:
+	G.next_difficulty=difficulty.selected
+	_choose(selected_mode)
+
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -23,7 +39,7 @@ func _ready() -> void:
 		card.disabled = i == 2
 		card.draw.connect(_paint_card.bind(card,i))
 		if not card.disabled:
-			card.pressed.connect(_choose.bind(i))
+			card.pressed.connect(_select.bind(i))
 			card.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 		add_child(card)
 		cards.append(card)
@@ -36,6 +52,14 @@ func _ready() -> void:
 	cancel.text = "Назад"
 	cancel.pressed.connect(back.emit)
 	add_child(cancel)
+	for level in ["Лёгкая","Средняя","Очень трудная"]: difficulty.add_item(level)
+	difficulty.select(1)
+	difficulty.item_selected.connect(_goal)
+	add_child(difficulty)
+	play.add_theme_stylebox_override("normal",G._btn_style(Color("245637"),Color("74c982")))
+	play.pressed.connect(_play)
+	add_child(play)
+	_select(0)
 	resized.connect(_layout)
 	_layout()
 
@@ -48,8 +72,12 @@ func _layout() -> void:
 	for i in 3:
 		cards[i].size = extent
 		cards[i].position = (size-extent)*0.5 + Vector2((i-1)*extent.x*1.08,-4)
-	title.size = Vector2(minf(540,size.x*0.55),50)
-	title.position = Vector2((size.x-title.size.x)/2,size.y-64)
+	title.size = Vector2(size.x-648,50)
+	title.position = Vector2(195,size.y-64)
+	difficulty.position=Vector2(size.x-442,size.y-64)
+	difficulty.size=Vector2(214,50)
+	play.position=Vector2(size.x-216,size.y-64)
+	play.size=Vector2(200,50)
 	cancel.size = Vector2(158,50)
 	cancel.position = Vector2(26,size.y-64)
 	queue_redraw()

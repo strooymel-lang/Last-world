@@ -172,7 +172,18 @@ var _sfx_last := {}
 var volley_until:=0
 
 
+func _press_feedback(control:Node)->void:
+	if control is BaseButton and not control.pressed.is_connected(_pulse.bind(control)):
+		control.pressed.connect(_pulse.bind(control))
+
+func _pulse(control:BaseButton)->void:
+	if not control.is_visible_in_tree(): return
+	var tone:=control.self_modulate
+	control.self_modulate=Color(1.22,1.16,1.04,tone.a)
+	control.create_tween().tween_property(control,"self_modulate",tone,0.14)
+
 func _ready() -> void:
+	get_tree().node_added.connect(_press_feedback)
 	load_settings()
 	Input.set_use_accumulated_input(false)
 	for player in [_music, _music_old]:
@@ -464,6 +475,8 @@ func art_slot() -> int:
 
 func painted(kind:String) -> bool:
 	return texture_slot()==2 and kind in preload("res://scripts/facades.gd").TYPES
+var next_difficulty := 1
+const GOALS := [60,120,250]
 const FPS := [30, 45, 60, 80, 90, 120]
 var _knob: ImageTexture
 var _active_knob: ImageTexture
@@ -491,7 +504,7 @@ func choose_profile(index: int) -> void:
 	settings.quality = 1 if index==2 else index
 	for key in ["detail", "motion", "light"]:
 		settings[key] = settings.quality if key=="detail" else index
-	settings.frames = 2   # 30 кадров на «Низкой» выглядели как тормоза
+	settings.frames = FPS.size()-1 if index==3 else 2
 	apply_settings()
 
 
@@ -784,7 +797,7 @@ func build_settings_box(parent: Control) -> void:
 	var custom := false
 	for key in ["detail","motion","light"]:
 		custom = custom or settings[key] != settings.quality
-	custom = custom or settings.frames != 2
+	custom = custom or settings.frames != (FPS.size()-1 if settings.quality==3 else 2)
 	for i in PRESETS.size():
 		var button := Button.new()
 		button.text = PRESETS[i]

@@ -31,6 +31,7 @@ var site_pad=preload("res://scripts/site_pad.gd").new()
 var craft_rows:Dictionary={}
 var stock_lines:Dictionary={}
 var queue_line:Label
+var chat_page:=0
 var chat_ver_shown := -1
 var chat_rich: RichTextLabel
 var toast_box: VBoxContainer
@@ -128,7 +129,7 @@ func _ready() -> void:
 			get_tree().call_deferred("change_scene_to_file","res://scenes/menu.tscn")
 			return
 	if not ok:
-		world.new_world(randi(),G.endless)
+		world.new_world(randi(),G.endless,false,G.next_difficulty)
 		cam.position = world.center_of(world.spawn_cell)
 	cam.make_current()
 	_clamp_cam()
@@ -237,13 +238,38 @@ func _on_game_over() -> void:
 		if child!=holder and child is CanvasItem: child.hide()
 	G.flush_feats()
 	_join_save()
-	G.delete_save()
-	var box := _open_panel("Посёлок погиб")
+	if not world.won: G.delete_save()
+	G._fade_out=1.0
+	G.game_music(G.TRACKS.find("triumph" if world.won else "frost"))
+	var box := _open_panel("Посёлок процветает" if world.won else "Посёлок погиб")
+	var emblem:=Label.new()
+	emblem.text="♛   ПОБЕДА   ♛" if world.won else "⚔   ПРОИГРЫШ   ⚔"
+	emblem.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	emblem.add_theme_font_size_override("font_size",36)
+	box.add_child(emblem)
+	emblem.modulate=Color("ffe08c" if world.won else "ff8979")
+	var sweep:=Shader.new()
+	sweep.code="""shader_type canvas_item;
+	uniform float progress = -0.2;
+	void fragment(){
+		float x=FRAGCOORD.x*SCREEN_PIXEL_SIZE.x;
+		float shine=1.0-smoothstep(0.0,0.15,abs(x-progress));
+		COLOR.rgb=mix(COLOR.rgb,vec3(1.0,0.95,0.77),shine*0.85);
+	}"""
+	var material_fx:=ShaderMaterial.new()
+	material_fx.shader=sweep
+	emblem.material=material_fx
+	var tween:=emblem.create_tween()
+	tween.tween_property(material_fx,"shader_parameter/progress",1.2,1.2).from(-0.2)
+	tween.tween_callback(func():emblem.material=null)
 	var l := Label.new()
-	l.text = "Все жители погибли. Пережито дней: %d." % world.day_num()
+	l.text = "Вы выстояли %d дней."%G.GOALS[world.difficulty] if world.won else "Все жители погибли. Пережито дней: %d." % world.day_num()
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	box.add_child(l)
-	box.add_child(_btn("В главное меню", func(): get_tree().change_scene_to_file("res://scenes/menu.tscn")))
+	var leave:=_btn("В главное меню", func(): get_tree().change_scene_to_file("res://scenes/menu.tscn"))
+	leave.disabled=true
+	box.add_child(leave)
+	leave.create_tween().tween_callback(func():leave.disabled=false).set_delay(0.32)
 
 
 # =================================================================== ввод
@@ -680,7 +706,7 @@ func _cycle_speed() -> void:
 
 # =================================================================== панели
 func _close_panel() -> void:
-	if over and panel_kind=="Посёлок погиб": return
+	if over and panel_kind in ["Посёлок погиб","Посёлок процветает"]: return
 	holder.visible = false
 	gesture.reset()
 	craft_rows.clear()
@@ -755,15 +781,21 @@ func _bb(t: String) -> String:
 	return t.replace("[", "[lb]")
 
 
-func _build_chat() -> void:
+func _build_chat(page:=0) -> void:
+	chat_page=page
 	var box := _open_panel("Чат посёлка", "chat")
 	world.chat_unread = 0
 	var note := Label.new()
-	note.text = "Разговоры жителей и события. Сообщения стираются через 2 минуты. Подсказки лежат в «Советах»."
+	note.text = "До 80 записей. Беседы сгруппированы по участникам. События видны две минуты."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 13)
 	note.modulate = Color(0.7, 0.7, 0.72)
 	box.add_child(note)
+	var pages:=HBoxContainer.new()
+	pages.name="ChatPages"
+	pages.add_child(_btn("Раньше",func(): _build_chat(1)))
+	pages.add_child(_btn("Позже",func(): _build_chat(0)))
+	box.add_child(pages)
 	chat_rich = RichTextLabel.new()
 	chat_rich.bbcode_enabled = true
 	chat_rich.fit_content = true
@@ -772,22 +804,28 @@ func _build_chat() -> void:
 	chat_rich.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	chat_rich.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chat_rich.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chat_rich.add_theme_font_size_override("normal_font_size", 17)
-	chat_rich.add_theme_font_size_override("bold_font_size", 17)
+	chat_rich.add_theme_font_size_override("normal_font_size", 19)
+	chat_rich.add_theme_font_size_override("bold_font_size", 19)
 	box.add_child(chat_rich)
 	_refresh_chat()
 	world.chat_unread = 0
 
 
 func _refresh_chat() -> void:
-	if chat_rich == null or not is_instance_valid(chat_rich):
+	if chat_rich == null or not is_instance_valid(chat_rich) or not chat_rich.is_inside_tree():
 		return
+	var pages=chat_rich.get_parent().get_node("ChatPages")
+	pages.visible=world.chat_log.size()>40
+	if not pages.visible: chat_page=0
+	pages.get_child(0).disabled=chat_page==1
+	pages.get_child(1).disabled=chat_page==0
 	if world.chat_log.is_empty():
 		chat_rich.text = "Пока тихо. Жители разговаривают, когда отдыхают рядом."
 	else:
 		var lines := PackedStringArray()
 		# Один RichTextLabel вместо десятков отдельных элементов интерфейса.
-		for m in world.chat_log:
+		var end:=maxi(0,world.chat_log.size()-chat_page*40)
+		for m in world.chat_log.slice(maxi(0,end-40),end):
 			var h: float = float(m.h)
 			var stamp := "День %d, %02d:%02d" % [int(m.d), int(h), int((h - int(h)) * 60.0)]
 			var who: String = str(m.w)
@@ -828,7 +866,21 @@ func _build_hints() -> void:
 	for m in world.hint_log:
 		var h: float = float(m.h)
 		var stamp := "День %d, %02d:%02d" % [int(m.d), int(h), int((h - int(h)) * 60.0)]
-		box.add_child(_rich("[color=#8a8f9a]%s[/color]  [color=#ffd98a]%s[/color]" % [stamp, _bb(str(m.t))], 19))
+		var row:=HBoxContainer.new()
+		box.add_child(row)
+		var face:=TextureRect.new()
+		var portrait:=AtlasTexture.new()
+		portrait.atlas=G.tex("ch_builder_0")
+		portrait.region=Rect2(0,0,16,16)
+		face.texture=portrait
+		face.custom_minimum_size=Vector2(42,42)
+		face.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		row.add_child(face)
+		var speech:=PanelContainer.new()
+		speech.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		speech.add_theme_stylebox_override("panel",G._btn_style(Color("1a2532"),Color("475563")))
+		row.add_child(speech)
+		speech.add_child(_rich("[color=#a2afbd]%s[/color]  [color=#ffd98a]%s[/color]" % [stamp, _bb(str(m.t))], 19))
 		box.add_child(HSeparator.new())
 
 
@@ -992,7 +1044,7 @@ func _start_build(t: String) -> void:
 func _start_move(b: Dictionary) -> void:
 	_close_panel()
 	build_type = str(b.type)
-	build_rot = int(b.rot)
+	build_rot = 0 if World.fixed_roof(build_type) else int(b.rot)
 	world.ghost = {"type": build_type, "cell": Vector2i(int(b.x), int(b.y)), "ok": false, "rot": build_rot, "move": int(b.id)}
 	world.selected = {}
 	site_pad.sync()
@@ -1004,6 +1056,7 @@ func _rotate_build() -> void:
 	if world.ghost.is_empty():
 		return
 	var t: String = world.ghost.type
+	if World.fixed_roof(t): return
 	if t == "wall":
 		_toast("Забор сам соединяется с соседними заборами")
 		return
@@ -1011,7 +1064,7 @@ func _rotate_build() -> void:
 
 
 func _change_axis()->void:
-	if world.ghost.is_empty(): return
+	if world.ghost.is_empty() or World.fixed_roof(build_type): return
 	var footprint:=world.rot_size(build_type,build_rot)
 	if footprint.x!=footprint.y: _orient(build_rot ^ 1)
 
@@ -1113,6 +1166,7 @@ func _show_villagers() -> void:
 
 func _show_villager(v: Villager) -> void:
 	var box := _open_panel(v.vname, "villager")
+	if v.mounted: box.add_child(_rich("Конь · "+_bb(v.horse_name)))
 	detail_v = v
 	detail_refs = {}
 	var info := Label.new()
@@ -1693,6 +1747,8 @@ func _process(delta: float) -> void:
 
 
 func _update_hud() -> void:
+	if over: return
+	fx_ctl.queue_redraw()
 	G.game_music(G.playlist(world))
 	if golden!=null:
 		var charge:=int(world.stronghold.data.get("charge",0))
@@ -1716,14 +1772,18 @@ func _update_hud() -> void:
 		phase = "Вечер"
 	lbl_time.text = "День %d · %02d:%02d %s · %s · %d°C · %s" % [world.day_num(), int(h), int((h - int(h)) * 60.0), phase,
 		World.SEASON_NAME[world.season()], int(round(world.ambient_temp())), World.WEATHER_NAME[world.weather]]
-	lbl_time.text+=" · %d FPS"%Engine.get_frames_per_second()
+	var fps_text:=" · %d FPS"%Engine.get_frames_per_second()
+	var font:=lbl_time.get_theme_font("font")
+	if font.get_string_size(lbl_time.text+fps_text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x>lbl_time.size.x:
+		lbl_time.text="День %d · %02d:%02d · %s · %d°C"%[world.day_num(),int(h),int(fmod(h,1.0)*60),World.SEASON_NAME[world.season()],roundi(world.ambient_temp())]
+	lbl_time.text+=fps_text
 	lbl_pop.text = "Жителей: %d" % world.villagers.size()
 	if world.stronghold!=null:
 		var seconds:=ceili(world.raid_cd)
-		lbl_pop.text+="   ·   Волна %d   ·   "%(world.raid_wave if world.raid_on else world.raid_wave+1)
-		lbl_pop.text+=("Врагов %d"%world.raiders_alive() if world.raid_on else "%02d:%02d"%[seconds/60,seconds%60])
+		lbl_pop.text+=" · Волна №%d · "%(world.raid_wave if world.raid_on else world.raid_wave+1)
+		lbl_pop.text+=("Врагов: %d"%world.raiders_alive() if world.raid_on else "%02d:%02d"%[seconds/60,seconds%60])
 	elif world.raid_on:
-		lbl_pop.text += "   ·   ВОЛНА ЗВЕРЕЙ: %d" % world.raiders_alive()
+		lbl_pop.text += " · "+world.wave_title()
 	btn_hints.text = "Советы (%d)" % mini(world.hint_unread, 99) if world.hint_unread > 0 else "Советы"
 	btn_chat.text = "Чат (%d)" % mini(world.chat_unread, 99) if world.chat_unread > 0 else "Чат"
 	if build_type != "" and not world.ghost.is_empty():
@@ -1749,6 +1809,15 @@ func _advance_weather(delta:float,weather:String) -> void:
 
 func _draw_weather() -> void:
 	var s := fx_ctl.size
+	if G.texture_slot()>0 and world.weather not in ["rain","storm","snow"]:
+		var sun:=smoothstep(5.5,8.0,world.hour())*(1.0-smoothstep(17,20,world.hour()))
+		if sun>0:
+			for i in 3:
+				var x:=s.x*(0.15+0.29*i)
+				var shift:=s.y*0.42
+				var corners:=PackedVector2Array([Vector2(x,0),Vector2(x+42,0),Vector2(x+shift+160,s.y),Vector2(x+shift,s.y)])
+				var tint:=Color(1,0.89,0.58,sun*0.052)
+				draw_beam(corners,tint)
 	if world.weather == "rain" or world.weather == "storm":
 		var count:=drop_count(world.weather)
 		if count>0:
@@ -1772,8 +1841,21 @@ func chronicle()->void:
 	var f=world.stronghold
 	var d:Dictionary=f.data
 	var page:=_open_panel("Летопись крепости","chronicle")
+	var reward:=HBoxContainer.new()
+	var badge:=TextureRect.new()
+	badge.texture=world.diamond()
+	badge.custom_minimum_size=Vector2(38,38)
+	badge.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	reward.add_child(badge)
+	reward.add_child(_rich("Каждые два отражённых штурма дают ещё один алмаз.",18))
+	page.add_child(reward)
 	page.add_child(_rich("Волна %d    Отбито %d    Врагов побеждено %d    Гномов %d\nЖителей %d    Погибло %d    Ворота удержаны %d раз"%[world.raid_wave,d.get("wins",0),d.get("kills",0),d.get("giants",0),world.villagers.size(),world.dead_count,d.get("held",0)]))
 	page.add_child(_rich("[color=#89daed]Алмазы  %d[/color]    Улучшения действуют на весь гарнизон и жителей"%d.get("gems",0)))
+	var hire:=_btn("Спартанец · 10 алмазов",func():
+		if f.recruit(): chronicle()
+		else: world.msg("Нужны готовая казарма, свободная кровать и 10 алмазов."))
+	hire.disabled=d.get("gems",0)<10
+	page.add_child(hire)
 	var labels:={"health":"+10 к здоровью","armor":"−5% урона от ударов","potion":"Зелье всем  +65 HP","quiver":"Залп на 10 с быстрее"}
 	for key in labels:
 		var price:int=f.PRICES[key]
@@ -1787,3 +1869,7 @@ func chronicle()->void:
 
 func buy_upgrade(key:String)->void:
 	if world.stronghold.buy(key): chronicle()
+
+func draw_beam(corners:PackedVector2Array,tint:Color)->void:
+	var clear:=Color(tint,0)
+	fx_ctl.draw_polygon(corners,PackedColorArray([tint,tint,clear,clear]))

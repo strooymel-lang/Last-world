@@ -60,7 +60,7 @@ func _spray(p: Vector2,r: float,base: Color,needle: bool) -> void:
 		else:
 			spot(leaf.x,leaf.y,radius,radius*0.78,tint)
 
-func _forest(index: int, snowy: bool) -> void:
+func _forest(index: int, snowy: bool, bare := false) -> void:
 	var bark := Color("624637") if index!=4 else Color("b0a289")
 	var crown: Color = [Color("30605b"),Color("435d54"),Color("516843"),Color("707341"),Color("758554"),Color("984731")][index]
 	var bend := rng.randf_range(-3,3)
@@ -101,6 +101,7 @@ func _forest(index: int, snowy: bool) -> void:
 				branch(elbow,twig,0.46,bark.darkened(0.4))
 				clusters.append(twig)
 			clusters.append(elbow)
+		if bare: clusters.clear()
 		for p in clusters:
 			var r := rng.randf_range(4.3,7.3)
 			spot(p.x,p.y,r*0.77,r*0.59,crown.darkened(0.68))
@@ -112,14 +113,14 @@ func _forest(index: int, snowy: bool) -> void:
 					spot(x,y,1.25,1,Color("98afc5"))
 					spot(x,y-1,1,0.65,Color("e4eef3"))
 
-func plant(index: int, snowy: bool) -> Texture2D:
-	var key := index + (100 if snowy else 0)
+func plant(index: int, snowy: bool, bare := false) -> Texture2D:
+	var key := index + (100 if snowy else 0) + (200 if bare else 0)
 	if textures.has(key):
 		return textures[key]
 	rng.seed = 78223+index*139
 	img = Image.create(64,80,false,Image.FORMAT_RGBA8)
 	if index < 6:
-		_forest(index,snowy)
+		_forest(index,snowy,bare)
 	elif index<8:
 		for j in 5:
 			if index==6:
@@ -225,9 +226,9 @@ func walker(c: CanvasItem,v,tex: Texture2D,src: Rect2,flip: bool,tint: Color,hd:
 	c.draw_texture_rect_region(tex,dest,src,tint)
 	# в HD-кадре руки уже нарисованы, лишние палки поверх тела выглядели грязью
 	if lateral and not hd:
-		var elbow := Vector2(-4-2*cos(a),-12-lift)
+		var elbow := Vector2(-3-2*cos(a),-10-lift)
 		var wrist := elbow+Vector2(1-3*cos(a),3-absf(cos(a)))
-		c.draw_line(Vector2(-4,-15-lift),elbow,Color("644536"),3.6)
+		c.draw_line(Vector2(-3,-13-lift),elbow,Color("644536"),3.6)
 		c.draw_line(elbow,wrist,Color("b47547"),2.7)
 		c.draw_circle(wrist,1.6,Color("e7af77"))
 	c.draw_set_transform(Vector2.ZERO)

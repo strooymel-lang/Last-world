@@ -34,7 +34,7 @@ static func run(root) -> void:
 	root.add_child(saved)
 	root.check("Армия после загрузки",saved.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and saved.animals.any(func(a):return a.enemy=="rider"))
 	var scout=saved.villagers[9]
-	root.check("Ограниченная вылазка к вражеским лучникам",saved.defense_zone(saved.center_of(saved.stronghold.gate()+Vector2i.DOWN*5)) and not saved.defense_zone(saved.center_of(saved.stronghold.gate()+Vector2i.DOWN*8)))
+	root.check("Ограниченная вылазка к вражеским лучникам",saved.defense_zone(saved.center_of(saved.stronghold.gate()+Vector2i.DOWN*2)) and not saved.defense_zone(saved.center_of(saved.stronghold.gate()+Vector2i.DOWN*3)))
 	var fort=saved.stronghold
 	var invader=saved.animals.filter(func(a):return a.raider)[0]
 	invader.pos=saved.center_of(fort.gate()+Vector2i.DOWN*2)
@@ -70,7 +70,10 @@ static func run(root) -> void:
 	root.check("Лучник на вышке",guard.post!=0 and f.staffed(w.buildings[guard.post]))
 	f.strike(w.buildings[guard.post],800)
 	root.check("Лучник покинул разрушенную вышку",guard.post==0)
-	f.recruit()
+	f.data.gems=9
+	root.check("При нехватке алмазов нет списания",not f.recruit() and f.data.gems==9)
+	f.data.gems=10
+	root.check("Найм за 10 алмазов",f.recruit() and f.data.gems==0 and not f.recruit())
 	root.check("Спартанец",w.villagers.any(func(v):return v.spartan and v.hp==250 and v.hp_limit()==250))
 	w.raid_wave=9
 	f.launch()

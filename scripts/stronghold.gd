@@ -29,6 +29,21 @@ func inside(c: Vector2i, margin:=0) -> bool:
 	var d: Vector2i = c-w.spawn_cell
 	return maxi(absi(d.x),absi(d.y))<R+margin
 
+func territory(c:Vector2i,margin:=0)->bool:
+	var d:Vector2i=c-w.spawn_cell
+	return maxi(absi(d.x),absi(d.y))<int(data.get("radius",R))+margin
+
+func expand_if_ready()->void:
+	if w.raid_on or w.hall_level()<2 or w.free_beds()<1 or w.food_total()<3*w.villagers.size(): return
+	if w.get_stock("wood")<30 or w.get_stock("stone")<10: return
+	var radius:=int(data.get("radius",R))
+	if radius>=maxi(w.W,w.H): return
+	for side in SIDES:
+		var next:Vector2i=w.spawn_cell+side*(radius+1)
+		if w.in_map(next) and w.walkable_px(w.center_of(next)) and w.path_any(w.center_of(w.spawn_cell),[next])!=null:
+			data.radius=radius+1
+			return
+
 func gate() -> Vector2i:
 	return w.spawn_cell+Vector2i(0,R)
 
@@ -181,11 +196,14 @@ func _perimeter_site() -> bool:
 	for c in ring():
 		if open>=4: break
 		if w.bgrid[c.y*w.W+c.x]!=0 or data.get("gaps",[]).any(func(g):return Vector2i(g[1],g[2])==c): continue
-		var kind: String="gate" if c==gate() else "wall"
+		var offset:Vector2i=c-w.spawn_cell
+		var crossing:=offset.x==0 or offset.y==0
+		if crossing and w.wall_mask(c)==0: continue
+		var kind: String="gate" if crossing else "wall"
 		if not w.can_afford(kind): break
 		var site=w.place_building(kind,c)
 		if site==null: continue
-		if kind=="gate": data.gate=site.id
+		if kind=="gate" and c==gate(): data.gate=site.id
 		open+=1
 		return true
 	return open>0
@@ -292,6 +310,9 @@ func economy(seconds:float) -> void:
 	if data.audit<=0:
 		data.audit=1
 		medals()
+		if data.age>=float(data.get("expansion_at",60)):
+			data.expansion_at=data.age+60
+			expand_if_ready()
 	for k in ["plan","birth","trade"]: data[k]=float(data.get(k,{"plan":12,"birth":125,"trade":80}[k]))-seconds
 	if w.raid_on: return
 	if data.birth<=0 and w.free_beds()>0 and w.villagers.size()>=2 and w.villagers.size()<40 and w.food_total()>3*w.villagers.size():
@@ -380,12 +401,11 @@ func launch() -> void:
 		return
 	w.raid_wave+=1
 	data.defended=w.buildings.has(int(data.gate)) and w.buildings[int(data.gate)].done
-	if w.rng.randf()<0.18: recruit()
 	w.raid_on=true
 	w.sync_gates()
 	w.raid_t=0.0
 	var wave:int=w.raid_wave
-	var n:=3*mini(36,5+int(wave*0.8))
+	var n:int=w.wave_size(3*mini(36,5+int(wave*0.8)))
 	# пока стены не замкнуты, на растущее поселение идёт отряд по силам его стражи
 	if data.get("growth",false) and perimeter_left()>0:
 		var fighters: int=w.villagers.filter(func(v):return v.alive and G.is_fighter(v.prof)).size()
@@ -398,12 +418,12 @@ func launch() -> void:
 		a.enemy=["pike","bow","rider","pike","bow"][j%5]
 		if wave%10==0 and j%54==0: a.enemy="giant"
 		a.rhome=p
-		a.march_delay=14.0*floori(3.0*j/n)
+		a.march_delay=0.0
 		a.maxhp=HEALTH[a.enemy]*(1.0+0.065*minf(25,wave-1))
 		a.hp=a.maxhp
 		if candidates.is_empty(): groups.erase(candidates)
 		if groups.is_empty(): break
-	w.banner.emit("ВРАГИ НАСТУПАЮТ!   ·   %d"%wave,"danger")
+	w.banner.emit(w.wave_title(),"danger")
 	w.msg("Начался штурм №%d"%wave)
 
 func waves(dt:float) -> void:
@@ -421,6 +441,10 @@ func waves(dt:float) -> void:
 	if w.raiders_alive()==0:
 		if data.get("defended",false) and w.buildings.has(int(data.gate)): data.held=int(data.get("held",0))+1
 		data.wins=int(data.get("wins",0))+1
+		if int(data.wins)%2==0:
+			data.gems=int(data.get("gems",0))+1
+			w.gem_until=w.anim_t+2.4
+			w.msg("Два отражённых штурма · +1 алмаз")
 		w.victory_show()
 		w.raid_on=false
 		w.raid_cd=maxf(90,165-w.raid_wave*3)
@@ -529,6 +553,18 @@ func station(v)->bool:
 	v.post=0
 	var c:=gate()+Vector2i(-1 if v.prof=="spearman" else 1,-1)
 	var id:=0
+	var gates:=[]
+	for b in w.buildings.values():
+		if b.done and b.type=="gate": gates.append(Vector2i(b.x,b.y))
+	if not gates.is_empty():
+		var rank:=0
+		for other in w.villagers:
+			if other==v: break
+			if other.alive and G.is_fighter(other.prof) and other.prof!="archer": rank+=1
+		var site:Vector2i=gates[rank%gates.size()]
+		var normal:=flank(w.center_of(site))
+		c=site-normal+Vector2i(-normal.y,normal.x)*(-1 if (rank/gates.size())%2==0 else 1)
+		if not w.walkable_px(w.center_of(c)): c=site-normal
 	if v.prof=="archer":
 		for b in w.buildings.values():
 			if b.type!="tower" or not b.done: continue
@@ -561,12 +597,13 @@ func draw_post(b,p:Vector2)->void:
 			break
 
 func recruit()->bool:
-	if w.villagers.any(func(v):return v.spartan) or w.free_beds()<1: return false
+	if data.get("gems",0)<10 or w.free_beds()<1: return false
 	var barracks=w.nearest_building_of(w.center_of(gate()),["barracks"])
 	if barracks==null: return false
 	var cells:Array=w.access_cells(barracks)
 	if cells.is_empty(): return false
 	var v=w.add_villager(cells[0],"swordsman")
+	data.gems-=10
 	v.spartan=true
 	v.job_locked=true
 	v.vname="Спартанец"

@@ -374,7 +374,7 @@ func check_dialogues() -> void:
 				spoken.append(a.say if last % 2 == 0 else b.say)
 				last += 1
 		check("связный диалог по очереди на x3", alternating and spoken == expected and last >= 3)
-		check("разговор завершён без спама", scene.chat_log.size() == log_size and a.state == "rest" and b.state == "rest")
+		check("разговор завершён без спама", scene.chat_log.size() == log_size+1 and scene.chat_log.back().t.count(" — ")>=last and a.state == "rest" and b.state == "rest")
 		check("пауза перед повторным разговором", not scene.start_chat(a, b))
 		check("без кружения", a.pos == scene.center_of(scene.spawn_cell) and a.dir == 3 and b.dir == 2)
 		while a.rest_left > 0.11 and a.on_break():
@@ -436,7 +436,17 @@ func check_rotation_ui(gs) -> void:
 	var rotate_button:Button=gs.site_pad.keys[4]
 	var axis:Button=gs.site_pad.keys[5]
 	var confirm:Button=gs.site_pad.keys[7]
-	for kind in ["farm","storage","workshop","barracks","sawmill"]:
+	for kind in ["storage","workshop","barracks","sawmill","glasshouse"]:
+		var old = w.place_building(kind,c,true)
+		var cells := w.footprint_cells(old)
+		gs._start_move(old)
+		gs._rotate_build()
+		gs._change_axis()
+		check(kind+" защита крыши",not rotate_button.visible and not axis.visible and gs.build_rot==0 and w.footprint_cells(old)==cells)
+		confirm.pressed.emit()
+		check(kind+" перенос не сдвигает клетки",w.ghost.is_empty() and w.footprint_cells(old)==cells)
+		w.demolish(old)
+	for kind in ["farm"]:
 		var b = w.place_building(kind,c,true)
 		b.lvl = 2
 		b.stage = 2
@@ -459,7 +469,7 @@ func check_rotation_ui(gs) -> void:
 		for cell in before+after:
 			var index: int = cell.y*World.W+cell.x
 			var occupied := after.has(cell)
-			valid = valid and w.bgrid[index]==(b.id if occupied else 0) and w.solid[index]==int(occupied and kind!="farm")
+			valid = valid and w.bgrid[index]==(b.id if occupied else 0) and w.solid[index]==int(occupied and G.BUILD[kind].solid)
 		check(kind+" новые клетки и проходимость совпадают с рамкой",valid and b.lvl==2 and b.stage==2 and b.grow==17.0 and b.prog==0.45)
 		if kind=="farm":
 			var restored := World.new()
@@ -1065,7 +1075,7 @@ func _ready() -> void:
 	check("загрузка сохранения", loaded)
 	if loaded:
 		check("после загрузки совпадают жители, здания, звери",
-			w2.villagers.size() == w.villagers.size() and w2.buildings.size() == w.buildings.size() and w2.animals.size() == w.animals.size())
+			w2.villagers.size() == w.villagers.size() and w2.buildings.size() == w.buildings.size() and w2.animals.size() == w.animals.filter(func(beast):return beast.alive).size() and w2.animals.all(func(beast):return beast.alive))
 		check("после загрузки волна продолжается", w2.raiders_alive() == raiders_now and (raiders_now == 0 or w2.raid_on))
 		# так же, как в игре: через JSON (там возможна потеря после ~14-го знака, допуск 1e-6 с)
 		check("JSON: номер волны восстановлен точно", w2.raid_wave == wave_saved, "%d != %d" % [w2.raid_wave, wave_saved])
@@ -1305,7 +1315,7 @@ func _ready() -> void:
 	check("снег тает в тёплую погоду", wa.snow_cover < 0.5)
 	wa.snow_cover = 0.0
 	check("зимние ассеты и новые звуки", ResourceLoader.exists("res://assets/t_snow.png") and ResourceLoader.exists("res://assets/d_snowman.png") and ResourceLoader.exists("res://assets/d_snowdrift.png") and ResourceLoader.exists("res://assets/s_memorial.wav") and ResourceLoader.exists("res://assets/s_hurt_f2.wav"))
-	var aw: Animal = wa.animals[0]
+	var aw: Animal = wa.animals.filter(func(a):return a.kind=="deer")[0]
 	check("ходьба: девять кадров (стойка + восемь шагов)", g.tex(str(Animal.STATS[aw.kind].tex)).get_width() == int(Animal.STATS[aw.kind].fw) * 9)
 	aw.gait_velocity = Vector2.ZERO
 	var ap := aw.pos
@@ -1612,7 +1622,7 @@ func _ready() -> void:
 		g.choose_profile(quality)
 		check("подробные персонажи на профиле %d" % quality,g.ultra!=null)
 	g.choose_profile(3)
-	check("ультра включает шейдер, тайлы и освещение", gs.world.material != null and gs.world.hd_tiles.size() == 8 and not gs.world.lights.is_empty() and Engine.max_fps == 60)
+	check("ультра включает шейдер, тайлы и освещение", gs.world.material != null and gs.world.hd_tiles.size() == 8 and not gs.world.lights.is_empty() and Engine.max_fps == 120)
 	check("атласы Ультра",g.ultra!=null and g.ultra.people.get_size()==Vector2(320,2240) and g.ultra.village.get_size()==Vector2(576,544))
 	var sprite_img: Image = g.ultra.people.get_image()
 	var occupied := 0

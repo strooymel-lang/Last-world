@@ -449,7 +449,7 @@ func open_water(pos:Vector2)->bool:
 
 func restock()->void:
 	if w==null: return
-	var targets:={"bird":16,"fish":22,"dolphin":4,"shark":5}
+	var targets:={"bird":20,"fish":22,"dolphin":4,"shark":5}
 	for a in w.animals:
 		if a.alive and targets.has(a.kind): targets[a.kind]-=1
 	for kind in targets:
@@ -483,6 +483,10 @@ func behave(a,dt:float)->void:
 		a.target=a.home+Vector2.from_angle(w.rng.randf()*TAU)*w.rng.randf_range(48,180)
 		a.timer=w.rng.randf_range(1.6,4.5)
 	if a.kind=="bird":
+		if a.perch>0:
+			a.perch=maxf(0,a.perch-dt)
+			a.timer=0
+			return
 		var direction:Vector2=a.pos.direction_to(a.target)
 		if not sky_clear(a.pos):
 			for cell in w.land_cells_near(a.pos,5,50):
@@ -491,6 +495,14 @@ func behave(a,dt:float)->void:
 					a.timer=0
 					return
 			return
+		var lookup:Vector2i=w.cell_of(a.pos+direction*24)
+		var tree=w.objs[lookup.y*w.W+lookup.x] if w.in_map(lookup) else null
+		if tree!=null and tree.t=="tree" and w.rng.randf()<dt*0.25 and sky_clear(w.center_of(lookup)):
+			a.target=w.center_of(lookup)
+			if a.pos.distance_to(a.target)<28:
+				a.pos=a.target
+				a.perch=2.5
+				return
 		if not sky_clear(a.pos+direction*20):
 			for angle in [0.78,-0.78,1.57,-1.57,2.36,-2.36,PI]:
 				var turn:=direction.rotated(angle)
@@ -773,8 +785,8 @@ func draw_creature(a)->void:
 		# взмахи сменяются планированием, тень живёт своей высотой
 		var t:float=w.anim_t+a.home.x*0.01
 		var glide:=fmod(t,5.0)>3.4
-		var frame:=1 if glide else int(t*11)%8
-		var lift:=sin(t*2.2)*4.0
+		var frame:=1 if glide or a.perch>0 else int(t*11)%8
+		var lift:=-7.0 if a.perch>0 else sin(t*2.2)*4.0
 		w._shadow(p+Vector2(4,12),9.0-lift*0.5)
 		var rect:=Rect2(p+Vector2(-24,-36+lift),Vector2(48,40))
 		if a.face<0: rect.size.x*=-1

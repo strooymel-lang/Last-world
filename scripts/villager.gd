@@ -49,6 +49,24 @@ var prof := "none"
 var job_locked := false
 var job_wait := 0.0
 var mounted := false
+const HORSES:=["Ветер","Янтарь","Север","Иней","Туман","Гром","Рассвет","Бриз"]
+var horse_name:=""
+var dry_time:=0.0
+var medicine_cd:=0.0
+var stone_cd:=0.0
+var rest_pose:=0
+var flip_t:=0.0
+var hug_t:=0.0
+var hug_offset:=Vector2.ZERO
+
+func use_medicine()->bool:
+	if hp<=0 or hp>=hp_limit() or medicine_cd>0 or pocket.get("medicine",0)<1: return false
+	pocket.medicine-=1
+	medicine_cd=3.0
+	heal(60.0)
+	bubble("Принял лекарство")
+	return true
+
 var saddle_distance:=0.0
 var saddle_rest:=0.0
 
@@ -273,6 +291,9 @@ func _start_rest() -> void:
 	_idle(0.0)
 	state = "rest"
 	act = "Отдыхает"
+	if prof=="spearman" and not mounted:
+		rest_pose=(rest_pose+1+randi_range(0,2))%4
+		act=["Отдыхает","Отжимается","Сидит","Дремлет"][rest_pose]
 	rest_left = 10.0
 
 
@@ -376,20 +397,29 @@ func heal(amount:float)->void:
 		if gained>=1: w.fx_text(pos-Vector2(0,30),"+%d"%roundi(gained),Color("77ffaf"))
 
 func _needs(dt: float) -> void:
+	medicine_cd=maxf(0,medicine_cd-dt)
+	stone_cd=maxf(0,stone_cd-dt)
+	flip_t=maxf(0,flip_t-dt)
+	hug_t=maxf(0,hug_t-dt) if state=="deal" else 0.0
 	heal_time=maxf(0,heal_time-w.real_dt(dt))
 	heal_wait=maxf(0,heal_wait-w.real_dt(dt))
 	hp = minf(hp, hp_limit())
 	var sl := state == "sleep"
 	hunger = maxf(0.0, hunger - dt * (0.075 if (sl or state in ["idle","rest","talk","deal"]) and swing<=0 else 0.15))
-	thirst = maxf(0.0, thirst - dt * (0.2 if sl else 0.42))
-	if not sl:
+	var drinking:=state=="work" and work_kind=="drink"
+	var drain:=0.2 if sl else 0.42
+	var dry_step:=maxf(0,dt-thirst/drain)
+	thirst = minf(100,thirst+dt*40) if drinking else maxf(0.0, thirst - dt * drain)
+	if state in ["talk","rest","deal"]:
+		energy=minf(100,energy+dt*0.65)
+	elif not sl:
 		energy = maxf(0.0, energy - dt * (0.2 if (state == "work" or state == "hunt") else 0.12))
 	var amb:float=w.winter_temp if w.scanning_residents else w.ambient_temp()
 	var heat:float=w.heat_at(pos)
 	if inside: warmth=minf(100,warmth+dt*1.1)
 	elif heat>0.1: warmth=minf(100,warmth+dt*heat*3.8)
-	elif amb<8:
-		var chill:=clampf((8-amb)*0.017,0.0,0.85)
+	elif amb<8 or w.weather in ["rain","storm"]:
+		var chill:=clampf((8-amb)*0.017,0.0,0.85)+(0.32 if w.weather in ["rain","storm"] else 0.0)
 		warmth=maxf(0,warmth-dt*chill*(1.6 if w.in_water_px(pos) else 1.0))
 	else: warmth=minf(100,warmth+dt*0.5)
 	var dmg := 0.0
@@ -397,8 +427,17 @@ func _needs(dt: float) -> void:
 		dmg += 0.4
 		death_cause = "голода"
 	if thirst <= 0.0:
-		dmg += 0.6
+		if w.season()==1:
+			dry_time+=dry_step
+			while dry_time>=1.999999:
+				hp-=3
+				dry_time=maxf(0,dry_time-2)
+		else:
+			dry_time=0
+			dmg += 0.6
 		death_cause = "жажды"
+	else:
+		dry_time=0
 	if warmth <= 0.0:
 		dmg += 0.5
 		death_cause = "холода"
@@ -412,11 +451,7 @@ func _needs(dt: float) -> void:
 	if hunger<60 and pocket.get("bread",0)>0:
 		pocket.bread-=1
 		hunger=minf(100,hunger+38)
-	if hp > 0.0 and hp<hp_limit() and ((hp<120 and pocket.get("medicine",0)>0) or (hp<80 and w.get_stock("medicine")>0)):
-		if pocket.get("medicine",0)>0: pocket.medicine-=1
-		else: w.take_stock("medicine", 1)
-		heal(60.0)
-		bubble("Принял лекарство")
+	if hp<120: use_medicine()
 
 
 # ------------------------------------------------------------------ движение
@@ -437,7 +472,7 @@ func _move(dt: float) -> bool:
 	var tgt: Vector2 = path[path_i]
 	var d := tgt - pos
 	var dist := d.length()
-	var sp := SPEED * (0.85 if warmth < 25.0 else 1.0)
+	var sp := SPEED * (0.85 if warmth < 25.0 else 1.0) * (0.7 if thirst<=0 or warmth<=0 else 1.0)
 	if w.is_shallow_px(pos):
 		sp *= 0.8 if state == "hunt" else 0.6
 	if state == "hunt":
@@ -502,7 +537,7 @@ func _go(p, g: String, data: Dictionary) -> bool:
 		return false
 	if w.stronghold!=null and g!="return_guard":
 		for point in p:
-			if not w.stronghold.inside(w.cell_of(point)):
+			if not w.stronghold.territory(w.cell_of(point)):
 				w.release_claim(self)
 				return false
 	if g!="post": post=0
@@ -581,6 +616,10 @@ func _raid_think() -> bool:
 			bubble(["За дом!", "Не отдадим!", "Держимся вместе!", "Бей их!"][randi() % 4], 2.0, false)
 		return true
 	var hb = w.get_building(home) if home != 0 else null
+	if hb!=null and hb.done and not G.is_fighter(prof) and thr!=null and stone_cd<=0 and pos.distance_to(thr.pos)<92 and cell() in w.access_cells(hb):
+		stone_cd=8.0
+		w.stones.append([pos-Vector2(0,10),thr.pos,0.0])
+		w.hit_animal(thr,5.0,self)
 	var tb = hb
 	if tb == null:
 		tb = w.nearest_building_of(pos, ["house", "townhall", "barracks", "tower", "storage", "campfire"])
@@ -1382,6 +1421,7 @@ func _finish_work() -> void:
 		"tame":
 			if _can_tame() and pos.distance_to(w.horse_pos) < 24:
 				mounted = true
+				horse_name=HORSES.pick_random()
 				saddle_distance=w.horse_walk
 				w.horse_walk=0
 				w.horse_rest=0
@@ -1764,7 +1804,7 @@ func to_dict() -> Dictionary:
 	var shift:Dictionary={}
 	if inside and state=="work" and work_kind=="mine":
 		shift={"bid":claim_b,"res":str(gdata.res),"left":timer,"tot":work_tot}
-	return {"mine":shift,"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
+	return {"horse_name":horse_name,"dry_time":dry_time,"medicine_cd":medicine_cd,"stone_cd":stone_cd,"mine":shift,"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
 		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted,"saddle_distance":saddle_distance,"saddle_rest":saddle_rest, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools,"pocket":pocket.duplicate(), "armor": armor, "arrows": arrows, "home": home, "fem": female, "vo": voice, "vp": vpitch}
 
 
@@ -1794,7 +1834,14 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	for k in d.carry:
 		v.carry[k] = int(d.carry[k])
 	v.tools = d.tools
+	v.horse_name=str(d.get("horse_name",HORSES[v.id%HORSES.size()] if v.mounted else ""))
+	v.dry_time=clampf(float(d.get("dry_time",0)),0,2)
+	v.medicine_cd=clampf(float(d.get("medicine_cd",0)),0,3)
+	v.stone_cd=clampf(float(d.get("stone_cd",0)),0,8)
 	v.pocket=d.get("pocket",{}).duplicate()
+	if int(v.pocket.get("medicine",0))>5:
+		v.carry.medicine=int(v.carry.get("medicine",0))+int(v.pocket.medicine)-5
+		v.pocket.medicine=5
 	for item in v.pocket: v.pocket[item]=int(v.pocket[item])
 	v.home = int(d.home)
 	v.armor = clampf(float(d.get("armor", ARMOR_MAX)), 0.0, ARMOR_MAX)

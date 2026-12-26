@@ -5,6 +5,19 @@ extends Node2D
 signal message(text: String)
 signal milestone(key:String)
 signal game_over
+var won := false
+var difficulty := 1
+
+func wave_size(base:int) -> int:
+	var cap:int=[18,32,80][clampi(hall_level(),1,3)-1]
+	return clampi(roundi(base * float([0.75,1.0,1.25][difficulty])),1,cap)
+
+func wave_title() -> String:
+	return "Волна №%d   ·   Врагов: %d" % [raid_wave,raiders_alive()]
+
+func reached_goal() -> bool:
+	return stronghold==null and time_s>=G.GOALS[difficulty]*G.DAY_LEN and not villagers.is_empty()
+
 signal hint_posted(text: String)
 signal banner(text: String, kind: String)
 
@@ -361,6 +374,57 @@ func msg(t: String) -> void:
 	add_chat("", t)
 
 
+var wrecks:=[]
+var gem_until:=0.0
+var gems:={}
+var leaf_cache:={}
+
+func diamond()->Texture2D:
+	var tier:=G.texture_slot()
+	if not gems.has(tier):
+		var n:int=[12,24,36][tier]
+		var art_img:=Image.create(n,n,false,Image.FORMAT_RGBA8)
+		for y in n:
+			for x in n:
+				var u:=(x+0.5)/n-0.5
+				var v:=(y+0.5)/n
+				var half_width:=0.46-(0.32-v)*0.95 if v<0.32 else (0.94-v)*0.74
+				if v<0.11 or absf(u)>half_width: continue
+				var tone:=Color("8ffaff") if v<0.32 else (Color("29bfe6") if absf(u)<half_width*0.43 else Color("1477be"))
+				if tier>0: tone=tone.lightened(clampf(-u*0.67+0.14,0,0.45))
+				if tier==2 and (absf(v-0.32)<0.022 or absf(u+0.15)+absf(v-0.24)<0.09): tone=Color.WHITE
+				art_img.set_pixel(x,y,tone)
+		gems[tier]=ImageTexture.create_from_image(art_img)
+	return gems[tier]
+
+func seasonal_tree(v:int)->Texture2D:
+	var epoch:=season()
+	var tier:=G.texture_slot()
+	var key:=epoch*100+tier*10+v%6
+	if leaf_cache.has(key): return leaf_cache[key]
+	var original:Texture2D=art.plant(v%6,false) if tier>0 else G.tex("o_oak")
+	var img:=original.get_image()
+	if img.is_compressed(): img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	for y in img.get_height():
+		for x in img.get_width():
+			var c:=img.get_pixel(x,y)
+			if c.a<0.1 or c.g<=c.r*0.93 or c.g<=c.b: continue
+			var shade:=clampf(c.g*1.45,0.2,1.0)
+			if epoch==3:
+				c.a=0.0
+			elif epoch==2:
+				var hue:Color=[Color("f6bc43"),Color("db6027"),Color("c64729")][(v+x/13+y/14)%3]
+				c=Color(hue*shade,c.a)
+			elif epoch==0:
+				c=c.lerp(Color("a6d25b")*shade,0.42)
+			elif tier==2: c=c.lightened(0.055)
+			img.set_pixel(x,y,c)
+	leaf_cache[key]=ImageTexture.create_from_image(img)
+	return leaf_cache[key]
+
+var stones:=[]
+var dialogue_id:=0
 var chat_log: Array = []
 var chat_unread := 0
 var chat_ver := 0
@@ -471,7 +535,7 @@ func add_chat(who: String, text: String) -> void:
 	chat_log.append({"d": day_num(), "h": hour(), "w": who, "t": text, "ms": Time.get_ticks_msec()})
 	if chat_log.size() > 80:
 		chat_log.pop_front()
-	chat_unread += 1
+	chat_unread = mini(chat_log.size(),chat_unread+1)
 
 
 func _voice(v, angry: bool, line: String = "") -> void:
@@ -490,7 +554,7 @@ func _voice(v, angry: bool, line: String = "") -> void:
 			v.set_emote("happy", 2.5)
 		elif r < 0.15:
 			nm = g + "_hm"
-		elif r < 0.21:
+		elif r < 0.073:
 			nm = g + "_sigh"
 		else:
 			nm = "%s%d" % [g, 1 + (int(v.voice) + rng.randi_range(0, 3)) % 8]
@@ -555,7 +619,8 @@ func start_chat(v, o) -> bool:
 		if not _free_to_chat(actor):
 			return false
 	var lines := _choose_scene(v)
-	conversation = {"pair": [v, o], "lines": lines, "index": 0, "wait": 0.25}
+	dialogue_id+=1
+	conversation = {"id":dialogue_id,"pair": [v, o], "lines": lines, "index": 0, "wait": 0.25}
 	for actor in [v, o]:
 		actor.goal = ""
 		actor.state = "talk"
@@ -626,6 +691,13 @@ func _update_chat(dt: float) -> void:
 	var duration := clampf(1.35 + line.length() * 0.046, 2.0, 4.0)
 	duration = minf(duration, maxf(0.5, (minf(a.rest_left, b.rest_left) - 0.18) / (conversation.lines.size() - i) - 0.32))
 	speaker.bubble(line, duration, false)
+	if i==0:
+		add_chat("Беседа №%d · %s и %s"%[conversation.id,a.vname,b.vname],"")
+		conversation.entry=chat_log.back()
+		conversation.entry.dialogue=conversation.id
+	if conversation.has("entry"):
+		conversation.entry.t+=("\n" if i>0 else "")+str(speaker.vname)+" — "+line
+		chat_ver+=1
 	speaker.set_emote("talk", duration)
 	listener.emote_t = 0.0
 	_voice(speaker, i < 2 and Dialogues.DISPUTES.has(conversation.lines), line)
@@ -918,7 +990,9 @@ func _notification(what: int) -> void:
 		drop_links()
 
 
-func new_world(sd: int, endless := false, garrisoned := false) -> void:
+func new_world(sd: int, endless := false, garrisoned := false, level := 1) -> void:
+	difficulty=clampi(level,0,2)
+	won=false
 	drop_links()
 	auto_build = false
 	restore_order = false
@@ -946,6 +1020,9 @@ func new_world(sd: int, endless := false, garrisoned := false) -> void:
 
 
 func _alloc() -> void:
+	stones.clear()
+	wrecks.clear()
+	frozen=false
 	_clear_chunks()
 	thaw.clear()
 	leaf_litter = 0.0
@@ -1125,7 +1202,7 @@ func _gen_objects() -> void:
 						_put(x, y, "bush")
 					elif r < 0.068:
 						_put(x, y, "mush")
-					elif r < 0.076:
+					elif r < 0.071:
 						_put(x, y, "rock")
 				TL_DARK:
 					if r < 0.42:
@@ -1137,23 +1214,23 @@ func _gen_objects() -> void:
 						_put(x, y, "mush")
 					elif r < 0.445:
 						_put(x, y, "bush")
-					elif r < 0.452:
+					elif r < 0.448:
 						_put(x, y, "rock")
 				TL_DIRT:
-					if r < 0.05:
+					if r < 0.018:
 						_put(x, y, "rock")
-					elif r < 0.08:
+					elif r >=0.05 and r < 0.08:
 						_put(x, y, "dead")
-					elif r < 0.09:
+					elif r >=0.08 and r < 0.084:
 						_put(x, y, "iron")
 				TL_STONE:
-					if r < 0.16:
+					if r < 0.055:
 						_put(x, y, "rock")
 					elif r < 0.21:
 						_put(x, y, "iron")
-					elif r < 0.255:
+					elif r < 0.089:
 						_put(x, y, "coal")
-					elif r < 0.261:
+					elif r >=0.255 and r < 0.261:
 						_put(x, y, "crystal")
 				TL_SAND:
 					if r < 0.004:
@@ -1291,7 +1368,7 @@ func _biome_ok(kind: String, t: int, d: float) -> bool:
 
 
 # Наземные звери: в 4 раза больше прежнего. Морские и птицы - в province.restock(), без изменений.
-const ANIMAL_TARGET := {"deer": 96, "rabbit": 88, "fox": 36, "sheep": 56, "ram": 24, "boar": 36, "wolf": 44, "bear": 20}
+const ANIMAL_TARGET := {"deer": 96, "rabbit": 88, "fox": 36, "sheep": 56, "ram": 24, "boar": 36, "wolf": 44, "bear": 20,"hen":5,"rooster":2,"goat":4}
 
 # Пространственный индекс зверей: поиск добычи и угрозы смотрит только соседние участки.
 const BUCKET := 192.0
@@ -1701,6 +1778,9 @@ func wall_mask(c: Vector2i) -> int:
 	return m
 
 
+static func fixed_roof(kind:String)->bool:
+	return kind in ["glasshouse","storage","workshop","sawmill","barracks","clinic","depot"]
+
 func rot_size(t: String, rot: int) -> Vector2i:
 	var info: Dictionary = G.BUILD[t]
 	if rot % 2 == 1:
@@ -1710,7 +1790,7 @@ func rot_size(t: String, rot: int) -> Vector2i:
 
 func can_place(t: String, c: Vector2i, rot: int = 0) -> bool:
 	var rs := rot_size(t, rot)
-	if stronghold!=null and (not stronghold.inside(c,1) or not stronghold.inside(c+rs-Vector2i.ONE,1)): return false
+	if stronghold!=null and (not stronghold.territory(c,1) or not stronghold.territory(c+rs-Vector2i.ONE,1)): return false
 	var sx: int = rs.x
 	var sy: int = rs.y
 	var stone := 0
@@ -1909,6 +1989,12 @@ func _update_fireworks(dt: float) -> void:
 
 
 func _draw_fireworks() -> void:
+	if gem_until>anim_t:
+		var left:=gem_until-anim_t
+		draw_texture_rect(diamond(),Rect2(center_of(spawn_cell)-Vector2(13,82-left*14),Vector2(26,26)),false,Color(1,1,1,minf(1,left*2)))
+	for rock in stones:
+		var u:float=rock[2]/0.32
+		draw_circle(rock[0].lerp(rock[1],u)-Vector2(0,16*sin(PI*u)),2.5,Color("b4a591"))
 	for f in fireworks:
 		var t := float(f.age)
 		if t < 0.0:
@@ -2087,6 +2173,9 @@ func refund_fraction(b: Dictionary) -> float:
 
 func demolish(b: Dictionary,destroyed:=false) -> void:
 	terrain_key.clear()
+	if destroyed and b.done:
+		if wrecks.size()>=14: wrecks.pop_front()
+		wrecks.append({"p":Vector2((b.x+b.sx*0.5)*T,(b.y+b.sy)*T-2),"age":0.0,"size":minf(48,b.sx*14.0),"cell":b.y*W+b.x})
 	if b.type=="gate": alarm_gates.erase(b)
 	var frac := 0.0 if destroyed else refund_fraction(b)
 	# возврат от той цены, что была заплачена: старые постройки стоили полную
@@ -2118,6 +2207,7 @@ func demolish(b: Dictionary,destroyed:=false) -> void:
 
 const SettlementArt = preload("res://scripts/settlement_art.gd")
 var facades := SettlementArt.new()
+var ground_tier:=-1
 var hd_tiles: Array = []
 const TUFTS:=preload("res://assets/tufts.png")
 # Трава своя для каждого набора: 8 вариантов клетки; строки - луг, чаща, луг зимой, чаща зимой.
@@ -2148,6 +2238,9 @@ func _refresh_graphics() -> void:
 		material = null
 	# Новые травы - только на «Ультра». Ниже - тайлы из первых версий: они проще и мельче.
 	var rich := G.ultra != null
+	if ground_tier!=G.texture_slot():
+		ground_tier=G.texture_slot()
+		hd_tiles.clear()
 	tile_tex[G.T_GRASS] = GRASS[G.texture_slot()]
 	tile_tex[G.T_DARK] = GRASS[G.texture_slot()]
 	if not G.classic_rich():
@@ -2165,7 +2258,7 @@ func _refresh_graphics() -> void:
 			if img.is_compressed():
 				img.decompress()
 			img.resize(256,64,Image.INTERPOLATE_NEAREST)
-			for j in 570:
+			for j in (570 if G.texture_slot()==2 else 290):
 				var x := noise.randi_range(0,254)
 				var y := noise.randi_range(1,63)
 				var base := img.get_pixel(x,y)
@@ -2410,7 +2503,7 @@ func water_spots(pos: Vector2) -> Array:
 	var pc := cell_of(pos)
 	var picks: Array = []
 	for c in bank_cells:
-		if stronghold!=null and not stronghold.inside(c): continue
+		if stronghold!=null and not stronghold.territory(c): continue
 		if revealed[c.y * W + c.x] == 0:
 			continue
 		var d: int = (c.x - pc.x) * (c.x - pc.x) + (c.y - pc.y) * (c.y - pc.y)
@@ -2463,14 +2556,14 @@ func base_center() -> Vector2:
 
 func defense_zone(point:Vector2)->bool:
 	var c:=cell_of(point)
-	if stronghold!=null: return stronghold.inside(c,7)
+	if stronghold!=null: return stronghold.inside(c,3)
 	if c.distance_squared_to(spawn_cell)<=100: return true
 	for b in buildings.values():
 		if b.done and b.type in ["house","townhall","barracks","tower","gate","storage"] and c.distance_squared_to(Vector2i(b.x,b.y))<=49: return true
 	return false
 
 func settlement_area_contains(c: Vector2i) -> bool:
-	if stronghold!=null: return stronghold.inside(c)
+	if stronghold!=null: return stronghold.territory(c)
 	# Стартовая зона всегда остаётся доступной; каждое здание расширяет
 	# поселение вокруг себя. Зоны объединяются, поэтому поселение растёт
 	# вслед за новыми домами и постройками.
@@ -2590,7 +2683,7 @@ func spread_foe(guard, inside_only: bool) -> Variant:
 	var rank := INF
 	for a in animals:
 		if not a.alive or not a.raider: continue
-		if inside_only and not stronghold.inside(cell_of(a.pos), 7): continue
+		if inside_only and not stronghold.inside(cell_of(a.pos), 3): continue
 		var score: float = guard.pos.distance_to(a.pos) + 120.0 * int(taken.get(a, 0))
 		if score < rank:
 			rank = score
@@ -2938,7 +3031,7 @@ func _purge_chat(delta: float) -> void:
 	if chat_log.is_empty():
 		return
 	var before := chat_log.size()
-	chat_log = chat_log.filter(func(m): return now - int(m.ms) < CHAT_LIFE_MS)
+	chat_log = chat_log.filter(func(m): return m.has("dialogue") or now - int(m.ms) < CHAT_LIFE_MS)
 	if chat_log.size() != before:
 		chat_ver += 1
 		chat_unread = mini(chat_unread, chat_log.size())
@@ -2996,7 +3089,7 @@ func _process(delta: float) -> void:
 		sim_acc+=minf(delta,0.1)
 		# При большой нагрузке шаг логики 1/30 с, отрисовка остаётся независимой.
 		var step:=1.0/24 if villagers.size()>=40 or animals.size()>=140 else 1.0/30
-		while sim_acc>=step:
+		while sim_acc>=step and not frozen:
 			sim_acc-=step
 			for v in villagers: v.render_prev=v.pos
 			for a in animals: a.render_prev=a.pos
@@ -3055,9 +3148,20 @@ func _separate_villagers() -> void:
 
 
 func _sim(dt: float) -> void:
+	for i in range(wrecks.size()-1,-1,-1):
+		wrecks[i].age+=dt
+		if wrecks[i].age>=6 or bgrid[wrecks[i].cell]!=0: wrecks.remove_at(i)
+	for i in range(stones.size()-1,-1,-1):
+		stones[i][2]+=dt
+		if stones[i][2]>=0.32: stones.remove_at(i)
 	var in_flight := shots.size()
 	var old_season:=season()
 	time_s += dt
+	if not won and reached_goal():
+		won=true
+		frozen=true
+		game_over.emit()
+		return
 	if old_season != season():
 		_season_apples()
 	if old_season!=3 and season()==3:
@@ -3477,7 +3581,16 @@ func _start_raid() -> void:
 	else:
 		n = randi_range(41, 50)
 	n = mini(n, clampi(ceili(villagers.size() * 0.33) + raid_wave - 1, 2, 50))
-	n *= 3
+	var limit:=wave_size(n*3 + (mini(1+raid_wave/2,5)+mini(1+raid_wave/3,4) if villagers.size()>=8 else 0))
+	n=limit-mini(limit/3,mini(1+raid_wave/2,5)+mini(1+raid_wave/3,4)) if villagers.size()>=8 else limit
+	var fronts:=[pick]
+	for side_index in range(1,4):
+		var angle:float=Vector2(pick-cc).angle()+side_index*PI*0.5
+		for attempt in 10:
+			var point:=cc+Vector2i(Vector2.RIGHT.rotated(angle+rng.randf_range(-0.42,0.42))*rng.randf_range(22,34))
+			if _raid_cell_ok(point) and not _astar_path(point,tgt).is_empty():
+				fronts.append(point)
+				break
 	var kinds: Array = []
 	var bears := 0
 	for i in n:
@@ -3489,7 +3602,9 @@ func _start_raid() -> void:
 			kd = "bear"
 			bears += 1
 		kinds.append(kd)
-	for kd in kinds:
+	for idx in kinds.size():
+		var kd:String=kinds[idx]
+		pick=fronts[idx%fronts.size()]
 		var sc := pick
 		for k in 8:
 			var c2 := pick + Vector2i(randi_range(-2, 2), randi_range(-2, 2))
@@ -3507,7 +3622,10 @@ func _start_raid() -> void:
 			men.append("dwarf")
 		for i in mini(1 + raid_wave / 3, 4):
 			men.append("elf")
-	for kd in men:
+	men.resize(limit-n)
+	for idx in men.size():
+		var kd:String=men[idx]
+		pick=fronts[(idx+n)%fronts.size()]
 		var at := pick
 		for k in 8:
 			var c3 := pick + Vector2i(randi_range(-3, 3), randi_range(-3, 3))
@@ -3527,12 +3645,13 @@ func _start_raid() -> void:
 		side = "с востока" if dv.x > 0.0 else "с запада"
 	elif dv.y < 0.0:
 		side = "с севера"
+	if fronts.size()>1: side="с разных сторон"
 	if men.is_empty():
 		msg("ТРЕВОГА! Волна зверей %s: %d хищников. Жители бегут к домам!" % [side, n])
-		banner.emit("ВОЛНА ЗВЕРЕЙ! Идут %d хищника %s" % [n, side], "danger")
+		banner.emit(wave_title(), "danger")
 	else:
 		msg("ТРЕВОГА! Нападение %s: зверей %d, гномов и эльфов %d!" % [side, n, men.size()])
-		banner.emit("НАПАДЕНИЕ %s! Врагов: %d" % [side.to_upper(), n + men.size()], "danger")
+		banner.emit(wave_title(), "danger")
 	G.sfx("alarm")
 	for v in villagers:
 		v.raid_chk = 0.0
@@ -3965,7 +4084,7 @@ func _paint_ground(at:Vector2i)->void:
 	var cells:=_chunk_cells(at)
 	var detail := int(G.settings.detail)
 	var hd := G.ultra != null and camera.zoom.x >= 1.4 and hd_tiles.size() == tile_tex.size()
-	var flowers := 13 if detail == 1 else 23
+	var flowers := 6 if detail==0 else (13 if detail == 1 else 23)
 	var snow_tex: Texture2D = G.tex("t_snow") if snow_cover > 0.001 else null
 	# --- земля: сначала все клетки, потом пучки, потом снег. Одинаковые картинки подряд
 	# склеиваются в один вызов отрисовки - зимой на отдалении это главный расход кадра.
@@ -3988,13 +4107,19 @@ func _paint_ground(at:Vector2i)->void:
 				canvas.draw_texture_rect_region(hd_tiles[t], Rect2(x*T,y*T,T,T),Rect2(v*64,0,64,64))
 			else:
 				canvas.draw_texture_rect_region(tile_tex[t], Rect2(x*T,y*T,T,T),Rect2(v*32,0,32,32))
-			if G.ultra != null and season() != 3 and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
+			if season() != 3 and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < flowers + 9:
 					var variant := (14 if hh%100 < flowers-8 else 10) + hh%4
 					# 0-3 пучки травы, 4-7 цветы; лист нарисован вдвое крупнее, чтобы не было пикселей
-					var kind:int=(4 if variant>=14 else 0)+variant%4
-					tufts.append([Rect2(x*T+(hh>>3)%14,y*T+8+(hh>>6)%16,18,14),Rect2(kind*36,(G.texture_slot()-1)*28,36,28)])
+					var kind:int=(4 if (variant>=14 or (detail==0 and hh%7==0)) else 0)+variant%4
+					tufts.append([Rect2(x*T+(hh>>3)%14,y*T+8+(hh>>6)%16,18,14),Rect2(kind*36,maxi(0,G.texture_slot()-1)*28,36,28)])
+			if t==G.T_SAND and x>0 and x<W-1 and y>0 and y<H-1:
+				for dir in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
+					var other:int=i+dir.x+dir.y*W
+					if tiles[other]<=G.T_SHALLOW and revealed[other]:
+						var coast:=Vector2(x*T+16,y*T+16)+Vector2(dir)*14
+						canvas.draw_circle(coast,6.0+(v%3),Color("c3a76d88"))
 			if snow_tex != null and t > G.T_SHALLOW:
 				snowed.append(Vector2i(x,y))
 	for tuft in tufts:
@@ -4100,6 +4225,7 @@ func _draw() -> void:
 		if b.id != moving and b.type in ["farm","pen"] and b.x <= x1 and b.x + b.sx >= x0 and b.y <= y1 and b.y + b.sy >= y0:
 			if b.type=="farm": _draw_farm(b)
 			else: _draw_pen(b)
+			_structure_fx(b)
 	# --- сортировка по строкам
 	var rows_n := y1 - y0 + 1
 	var buckets: Array = []
@@ -4116,10 +4242,12 @@ func _draw() -> void:
 		var hc := cell_of(horse_pos)
 		if hc.y>=y0 and hc.y<=y1 and hc.x>=x0 and hc.x<=x1 and revealed[hc.y*W+hc.x]:
 			buckets[hc.y-y0].append([horse_pos.y,4,null])
+	var flying:=[]
 	for a in animals:
 		var c := cell_of(a.pos)
 		if c.x >= x0 and c.x <= x1 and c.y >= y0 and c.y <= y1 and (revealed[c.y * W + c.x] == 1 or (a.enemy!="" and stronghold.inside(c,8))):
-			buckets[c.y - y0].append([a.pos.y, 1, a])
+			if a.kind=="bird": flying.append(a)
+			else: buckets[c.y - y0].append([a.pos.y, 1, a])
 	for b in buildings.values():
 		if b.id == moving or b.type in ["farm","pen"]:
 			continue
@@ -4127,6 +4255,11 @@ func _draw() -> void:
 		if br >= y0 and br <= y1 and int(b.x) <= x1 + 2 and int(b.x) + int(b.sx) >= x0 - 2:
 			buckets[br - y0].append([float(int(b.y) + int(b.sy)) * T - 1.0, 2, b])
 	_draw_stumps(x0, x1, y0, y1)
+	for worker in villagers:
+		if worker.state=="work" and worker.work_kind=="lane" and worker.gdata.has("start"):
+			var start:=center_of(worker.gdata.start)
+			var color:Color=[Color("aa855a"),Color("cdaa7a"),Color("cdb98d")][G.texture_slot()]
+			draw_line(start,worker.pos,Color(color,smoothstep(0,8,worker.pos.distance_to(start))),9)
 	var cached:=_trees_cached()
 	if cached:
 		for i in _near_cells(buckets,x0,x1,y0,y1):
@@ -4152,6 +4285,7 @@ func _draw() -> void:
 						_combat_sprite(it[2],false)
 					2:
 						_draw_building(it[2])
+						_structure_fx(it[2])
 						if it[2].type=="depot" and it[2].done: _yard(it[2])
 					3:
 						_draw_obj(it[2])
@@ -4160,7 +4294,20 @@ func _draw() -> void:
 						if selected.get("kind","")=="horse": draw_arc(horse_pos,17,0,TAU,22,Color("ffcb70"),1.4)
 						if horse_rest>0: sleeping_horse(horse_pos,horse_side)
 						else: art.horse(self,horse_pos,horse_side,horse_phase if horse_moving else 0.0,false,0.0,0.0 if horse_moving else horse_wait)
+	for bird in flying: _combat_sprite(bird,false)
 	_draw_falls()
+	for wreck in wrecks:
+		if revealed[wreck.cell]==0: continue
+		var age:float=wreck.age
+		var p:Vector2=wreck.p
+		var fade:=1.0-smoothstep(4,6,age)
+		for j in 8:
+			var at:=p+Vector2((j-3.5)*wreck.size/4,-(j%3)*3-(1-smoothstep(0,0.6,age))*(18+j*3))
+			draw_rect(Rect2(at,Vector2(8,5)),Color(Color("61544a") if j%2 else Color("372d29"),fade))
+			if j%2==0:
+				var u:=fmod(age*0.65+j*0.17,1.0)
+				draw_circle(at-Vector2(0,4+u*26),3+5*u,Color(0.08,0.07,0.08,0.48*fade*(1-u)))
+				draw_circle(at-Vector2(0,2),2+sin(anim_t*8+j),Color(1,0.42,0.08,fade*(1-age/6)))
 	province.draw_events()
 	# A quiet, purely symbolic memorial; no extra PointLight2D slots.
 	for m in memorials:
@@ -4189,6 +4336,11 @@ func _draw() -> void:
 func _tree_tex(v: int, dead := false) -> Array:
 	if dead:
 		return [G.tex("o_dead"),40,56,v%2]
+	if deciduous(v):
+		if season()==3:
+			if G.ultra!=null: return [art.plant(v%6,false,true),64,80,0]
+			return [G.tex("o_dead"),40,56,v%2]
+		return [seasonal_tree(v),64,80,0] if G.ultra!=null else [seasonal_tree(v),48,64,v%6-3]
 	if G.ultra != null:
 		return [art.plant(v%6,false),64,80,0]
 	# ниже Ультра - деревья из первых версий
@@ -4205,7 +4357,8 @@ func _snow_alpha() -> float:
 
 # Снежный слой для дерева: та же раскладка кадров, что и у самой текстуры.
 func _tree_snow(v: int, dead := false) -> Texture2D:
-	if dead:
+	if not dead and season()==3 and deciduous(v) and G.ultra!=null: return art.plant(v%6,true,true)
+	if dead or (season()==3 and deciduous(v)):
 		return G.tex("o_dead_snow")
 	if G.ultra != null:
 		return art.plant(v%6, true)
@@ -4230,17 +4383,24 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 			draw_rect(Rect2(bc + Vector2(-5, -6), Vector2(10, 2)), Color(0.55, 0.4, 0.25))
 		if selected.get("kind","")=="remains" and is_same(selected.ref,st):
 			draw_arc(bc-Vector2(0,3),10,0,TAU,20,Color("f0c669"),1.5)
-		if tt > 15.0:
-			var sc := clampf(0.18 + (tt - 15.0) / 45.0 * 0.82, 0.18, 0.95)
-			var ti := _tree_tex(int(st.v))
-			var fw: int = int(ti[1])
-			var fh: int = int(ti[2])
-			var dest := Rect2(bc + Vector2(-fw * sc * 0.5, -fh * sc), Vector2(fw * sc, fh * sc))
-			var src := Rect2(int(ti[3]) * fw, 0, fw, fh)
-			draw_texture_rect_region(ti[0], dest, src)
-			if _snow_alpha() > 0.0:
-				draw_texture_rect_region(_tree_snow(int(st.v)), dest, src, Color(1, 1, 1, _snow_alpha()))
+		if tt > 15.0: _sapling(bc,mini(2,int((tt-15)/15)),int(st.v)<3)
 
+func _sapling(p:Vector2,stage:int,evergreen:bool)->void:
+	var top:=p-Vector2(0,10+stage*9)
+	var bark:=Color("62432e")
+	draw_line(p,top,bark,2+stage)
+	var hue:Color=[Color("91ba59"),Color("508634"),Color("ce7530"),Color("947b5a")][season()]
+	if evergreen: hue=Color("356b52")
+	var tier:=G.texture_slot()
+	for j in 2+stage*2:
+		var side:=1 if j%2 else -1
+		var root:=top+Vector2(0,3+j*3)
+		var tip:=root+Vector2(side*(3+stage+j),-3 if not evergreen else 3)
+		draw_line(root,tip,bark,1.4)
+		if season()!=3 or evergreen:
+			draw_circle(tip,2+stage,hue)
+			if tier>0: draw_circle(tip-Vector2(1,2),1+tier,hue.lightened(0.18))
+			if tier==2: draw_circle(tip+Vector2(1,2),1.6,hue.darkened(0.23))
 
 # Прощание: тот же человек в той же одежде и в том же наборе графики плавно тает, поднимаясь.
 # Картинка берётся в момент рисования, поэтому смена качества видна сразу.
@@ -4325,7 +4485,11 @@ func _put_obj_art(canvas: CanvasItem, t: String, look: Dictionary, bc: Vector2, 
 	var dest:=Rect2(bc.round()+Vector2(-size.x*0.5,-size.y+float(look.get("drop",0.0))),size)
 	var white:=_snow_alpha() if look.snow!=null else 0.0
 	# у новых деревьев снежный вариант - целая картинка: под полным снегом вторую не рисуем
-	if white>=0.99 and G.ultra!=null and t=="tree":
+	if t=="bush":
+		if season()==0: mod*=Color(1.12,1.14,0.9)
+		elif season()==2: mod*=Color(1.52,0.74,0.48)
+		elif season()==3: mod*=Color(0.83,0.76,0.69)
+	if white>=0.99 and G.ultra!=null and t=="tree" and frame.x==64:
 		canvas.draw_texture_rect_region(look.snow,dest,src,mod)
 		return
 	canvas.draw_texture_rect_region(look.tex,dest,src,mod)
@@ -4340,9 +4504,16 @@ func _draw_obj(o: Dictionary) -> void:
 	var sway:bool=t in ["tree","bush","apple"] and G.settings.motion>0 and (camera==null or camera.zoom.x>=1.0)
 	if sway:
 		var wind:=sin(anim_t*1.56+bc.x*0.012)+0.42*sin(anim_t*2.7+bc.y*0.025)
-		draw_set_transform(bc,wind*(0.059 if weather=="storm" else 0.026),Vector2.ONE)
+		draw_set_transform(bc,wind*(0.059 if weather=="storm" else (0.042 if weather=="rain" else 0.026)),Vector2.ONE)
 		bc=Vector2.ZERO
 	var mod := Color.WHITE
+	if t=="bush" and G.texture_slot()>0 and season()!=3 and not far_view() and (int(o.x)+int(o.y)*3)%11==0:
+		var u:float=anim_t*3+o.x
+		draw_circle(bc+Vector2(sin(u)*9,-24+cos(u*1.5)*3),0.85,Color("f3cc68"))
+	if t=="bush" and int(o.amt)==0 and float(o.rg)>8:
+		_sapling(bc,mini(2,int(o.rg/13.0)),false)
+		if sway: draw_set_transform(Vector2.ZERO)
+		return
 	if (t == "ruin" or t == "cave") and int(o.amt) <= 0:
 		mod = Color(0.75, 0.75, 0.8)
 	_put_obj_art(self,t,_obj_art(o),bc,mod)
@@ -4422,11 +4593,38 @@ func _rider_art(v: Villager) -> Array:
 
 
 func _draw_villager(v: Villager) -> void:
+	if v.hug_t>0 and v.state=="deal":
+		var home_pos:=v.pos
+		var blend_t:=smoothstep(0,0.36,minf(1.2-v.hug_t,v.hug_t))
+		v.pos+=v.hug_offset*blend_t
+		_draw_villager_art(v)
+		var palm:=v.pos-Vector2(0,11)
+		draw_line(palm,palm+v.hug_offset.normalized()*8*blend_t,Color("dba673"),2.5)
+		v.pos=home_pos
+		return
+	if v.state=="rest" and v.prof=="spearman" and not v.mounted and v.rest_pose>0:
+		var amt:=smoothstep(0,0.5,minf(v.rest_left,10-v.rest_left))
+		var tilt:=0.0 if v.rest_pose==2 else (1.25+0.18*sin(anim_t*5) if v.rest_pose==1 else 1.54)
+		var anchor:=v.pos
+		draw_set_transform(anchor,amt*tilt,Vector2(1,1-amt*0.32 if v.rest_pose==2 else 1))
+		v.pos=Vector2.ZERO
+		_draw_villager_art(v)
+		v.pos=anchor
+		draw_set_transform(Vector2.ZERO)
+		return
 	if v.joy_t <= 0.0 or v.mounted or v.state in ["sleep", "work", "hunt"]:
 		_draw_villager_art(v)
 		return
 	var feet: Vector2 = v.pos
 	_shadow(feet + Vector2(0, 2), 5.0)
+	if v.flip_t>0:
+		var phase:=1-v.flip_t/0.7
+		draw_set_transform(feet-Vector2(0,11+16*sin(PI*phase)),TAU*phase)
+		v.pos=Vector2(0,11)
+		_draw_villager_art(v)
+		draw_set_transform(Vector2.ZERO)
+		v.pos=feet
+		return
 	v.pos = feet + Vector2(0, -absf(sin(anim_t * 9.0 + v.id)) * 9.0)
 	_draw_villager_art(v)
 	v.pos = feet
@@ -4516,6 +4714,12 @@ func _draw_villager_art(v: Villager) -> void:
 		for i in 3: draw_line(crate+Vector2(1,i*3),crate+Vector2(11,i*3),Color("d89b55"),1.5)
 	_draw_emote(v)
 	if v.say_t>0 and not v.say.is_empty(): speech_queue.append(v)
+	if v.warmth<45 or (season()==1 and v.thirst<45):
+		var cold:=v.warmth<45 and (season()!=1 or v.warmth<=v.thirst)
+		var deficit:=1.0-(v.warmth if cold else v.thirst)/45.0
+		var badge:=v.pos+Vector2(19,-40 if v.mounted else -27)
+		draw_circle(badge,5.5,Color("192938cc"))
+		draw_arc(badge,4,-PI/2,-PI/2+TAU*deficit,12,Color("bbf1ff" if cold else "46acff"),2)
 	health_strip(v.pos+Vector2(0,-43 if v.mounted or v.spartan else -32),v.hp,v.hp_limit(),raid_on or (selected.get("kind")=="villager" and selected.get("ref")==v),false,v)
 	if v.heal_time>0: healing_glow(v.pos-Vector2(0,38),v.heal_time)
 	if G.is_fighter(v.prof) and v.armor < Villager.ARMOR_MAX - 0.5:
@@ -4697,6 +4901,25 @@ func far_view() -> bool:
 
 
 func _draw_animal(a: Animal) -> void:
+	if a.kind in ["hen","rooster","goat"]:
+		var side:=float(a.face)
+		var bob:=sin(a.frame*2) if a.moving else 0.0
+		var feet:Vector2=a.pos
+		_shadow(feet,6)
+		if a.kind=="goat":
+			_blit(Skins.atlas("fauna"),Skins.src("sheep",1+int(a.frame)%8 if a.moving else 0),Skins.size("sheep"),feet+Vector2(0,4),a.face==-1,Color("b8a387"))
+			for x in [5,9]: draw_line(feet+Vector2(side*x,-14),feet+Vector2(side*(x-4),-21+bob),Color("584336"),2)
+		else:
+			for x in [-2,2]: draw_line(feet+Vector2(x,-5),feet+Vector2(x+bob,0),Color("d8a14e"),1)
+			var body:=feet+Vector2(0,-6+bob)
+			var head:=body+Vector2(side*4,-4)
+			draw_circle(body,4.5,Color("a9502a" if a.kind=="rooster" else "ebd2a1"))
+			draw_circle(head,2.8,Color("e5b070"))
+			draw_circle(head+Vector2(0,-3),1.8,Color("b82921"))
+			draw_circle(head+Vector2(side,0),0.7,Color.BLACK)
+			draw_line(head+Vector2(side*2,1),head+Vector2(side*4,1),Color("f6bf44"),1.4)
+			if a.kind=="rooster": draw_line(body-Vector2(side*3,0),body-Vector2(side*7,5),Color("24433f"),3)
+		return
 	if a.kind in province.EXTRA:
 		province.draw_creature(a)
 		return
@@ -4983,6 +5206,26 @@ func _draw_campfire(b: Dictionary) -> void:
 	if stronghold != null and b.done:
 		stronghold.draw_post(b, at)
 
+
+func _structure_fx(b:Dictionary)->void:
+	if not b.done: return
+	var base:=Vector2((b.x+b.sx*0.5)*T,(b.y+b.sy)*T-2)
+	var age:=anim_t-float(b.get("lit_at",-5))
+	if age>=0 and age<1.2:
+		draw_texture_rect(G.tex("glow"),Rect2(base-Vector2(34,53),Vector2(68,68)),false,Color(1,0.8,0.4,0.16*sin(PI*age/1.2)))
+	if b.type=="house" and night_f>0.4 and is_night():
+		var travel:=fmod(anim_t+int(b.id)*7,24.0)
+		if travel<1.5:
+			draw_rect(Rect2(base+Vector2(-14+travel*4,-21),Vector2(3,7)),Color(0.1,0.06,0.04,0.66*night_f*sin(travel*PI/1.5)))
+	var wounds:=float(b.get("wounds",0))
+	if wounds<=0: return
+	var stage:=mini(3,int(wounds*4/maxf(1,max_hp(b))))
+	for j in stage:
+		var from:=base-Vector2(10-9*j,21-j*2)
+		draw_polyline(PackedVector2Array([from,from+Vector2(4,6),from+Vector2(1,9),from+Vector2(4,16)]),Color("302529"),1.6)
+		var u:=fmod(anim_t*0.72+j*0.36,1.0)
+		draw_circle(from+Vector2(2,u*20),1.5,Color(0.53,0.45,0.37,1-u))
+		if stage>=2: draw_circle(from-Vector2(-u*8,u*34),2+4*u,Color(0.12,0.1,0.09,0.4*(1-u)))
 
 func _draw_building(b: Dictionary) -> void:
 	if b.done and b.type=="sawmill" and G.settings.motion>1:
@@ -5316,7 +5559,7 @@ func to_dict() -> Dictionary:
 	var al: Array = []
 	for a in animals:
 		if a.alive: al.append(a.to_dict())
-	return {"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
+	return {"difficulty":difficulty,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
@@ -5324,7 +5567,10 @@ func to_dict() -> Dictionary:
 
 
 func load_dict(d: Dictionary) -> bool:
+	drop_links()
 	crews.clear()
+	difficulty=clampi(int(d.get("difficulty",1)),0,2)
+	won=false
 	seed_val = int(d.seed)
 	rng.seed = seed_val + int(d.time)
 	_alloc()

@@ -7,7 +7,9 @@ static func run(root) -> void:
 	var choices := []
 	picker.chosen.connect(func(mode,title): choices.append([mode,title]))
 	picker.title.text = "  Зима "
-	for i in 2: picker.cards[i].pressed.emit()
+	for i in 2:
+		picker.cards[i].pressed.emit()
+		picker.play.pressed.emit()
 	root.check("Карточки передают название отдельно от режима",choices==[[false,"Зима"],[true,"Зима"]])
 	for dims in [Vector2(1280,576),Vector2(1024,576),Vector2(1440,810)]:
 		picker.size=dims

@@ -4,6 +4,9 @@ extends RefCounted
 # (но устают), опасные звери нападают редко, с отдыхом и с учётом численности стаи.
 
 const STATS := {
+	"hen":{"name":"Курица","hp":6.0,"speed":25.0,"dmg":0.0,"aggr":"Мирная","meat":1,"hostile":false,"fw":14,"fh":14,"snd":"bird4","prey":[]},
+	"rooster":{"name":"Петух","hp":9.0,"speed":28.0,"dmg":0.0,"aggr":"Мирный","meat":1,"hostile":false,"fw":16,"fh":16,"snd":"bird4","prey":[]},
+	"goat":{"name":"Козёл","hp":25.0,"speed":32.0,"dmg":0.0,"aggr":"Мирный","meat":4,"hostile":false,"fw":24,"fh":24,"snd":"yelp","prey":[]},
 	"bird":{"name":"Ястреб","hp":8.0,"speed":44.0,"dmg":0.0,"aggr":"Добыча лучника","meat":2,"hostile":false,"fw":28,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
 	"fish":{"name":"Форель","hp":6.0,"speed":28.0,"dmg":0.0,"aggr":"Речная рыба","meat":0,"hostile":false,"fw":21,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
 	"dolphin":{"name":"Дельфин","hp":65.0,"speed":52.0,"dmg":0.0,"aggr":"Мирный","meat":0,"hostile":false,"fw":43,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
@@ -47,6 +50,7 @@ var gait_velocity := Vector2.ZERO
 var velocity := Vector2.ZERO
 var hp := 30.0
 var maxhp := 30.0
+var perch:=0.0
 var face := 1
 var frame := 0.0
 var home := Vector2.ZERO
@@ -101,7 +105,7 @@ func setup(k: String, p: Vector2, world) -> void:
 
 
 func livestock() -> bool:
-	return kind in ["sheep","ram"] and not hostile() and enemy==""
+	return kind in ["sheep","ram","goat","hen","rooster"] and not hostile() and enemy==""
 
 func hostile() -> bool:
 	return raider or bool(STATS[kind].hostile)

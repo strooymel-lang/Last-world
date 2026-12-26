@@ -43,7 +43,7 @@ static func wildlife(root) -> void:
 	for a in w.animals: have[a.kind] = int(have.get(a.kind, 0)) + 1
 	print("GROWTH звери: %s" % str(have))
 	root.check("Наземных зверей примерно вчетверо больше", int(have.get("deer", 0)) >= 80 and int(have.get("wolf", 0)) >= 36 and int(have.get("sheep", 0)) >= 44)
-	root.check("Рыбы и птиц столько же", int(have.get("fish", 0)) <= 22 and int(have.get("bird", 0)) <= 16)
+	root.check("Птиц до 20, рыбы столько же", int(have.get("fish", 0)) <= 22 and int(have.get("bird", 0)) <= 20)
 	# восполнение после гибели: постепенно и не выше лимита
 	for a in w.animals:
 		if a.kind == "deer": a.alive = false
