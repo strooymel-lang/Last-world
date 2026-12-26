@@ -250,7 +250,7 @@ func grow() -> void:
 	var ready:=0
 	var sites:=0
 	for b in w.buildings.values():
-		if b.done: ready+=1
+		if b.done and not b.get("starter",false): ready+=1
 		elif not b.type in ["wall","gate"] and not w.is_stalled(b): sites+=1
 	data.road=mini(R-1,maxi(int(data.get("road",1)),1+ready))
 	if has_done("barracks") and not data.get("armed",false):

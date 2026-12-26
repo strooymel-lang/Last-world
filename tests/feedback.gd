@@ -10,6 +10,8 @@ func _ready():
 	G.endless=true
 	var scene=load("res://scenes/game.tscn").instantiate()
 	add_child(scene)
+	scene.root.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	scene.root.size=Vector2(1280,576)
 	var w=scene.world
 	w.frozen=true
 	var f=w.stronghold
@@ -17,11 +19,13 @@ func _ready():
 	check(not f.paved(w.spawn_cell),"unpaved fire")
 	for i in 30: f.economy(1.0)
 	check(f.total("gate")==4 and f.total("wall")==116,"real fence")
+	check(not f.paved(w.spawn_cell+Vector2i(7,7)),"fence does not rush roads")
 	f.data.gems=2
 	f.data.wins=4
 	scene.chronicle()
 	for i in 5: await get_tree().process_frame
 	var offers=scene.holder.find_children("*","Button",true,false).filter(func(b):return b.text=="Купить")
+	check(scene.holder.find_children("*","Button",true,false).any(func(item):return item.disabled and "Купить" in item.text and "Не хватает" in item.text),"disabled price")
 	check(offers.size()==3,"three affordable upgrades")
 	check(scene.holder.find_children("*","RichTextLabel",true,false).any(func(l):return "4 / 5" in l.text),"medal progress")
 	if offers.size(): offers[0].pressed.emit()
@@ -49,6 +53,7 @@ func _ready():
 	for i in 5: await get_tree().process_frame
 	print(scene.card.get_global_rect()," ",scene.card_box.get_child(1).text)
 	check(v.rates.x<0 and "99/100" in scene._person(v) and scene.card.size.y>90,"live needs and card")
+	check(scene.card.position.y>=70 and scene.card.get_global_rect().end.y<=510,"visible card")
 	var other=World.new()
 	add_child(other)
 	check(other.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and other.villagers[0].remaining("axe")==99 and other.stronghold.data.palisade==120 and other.buildings[b.id].fix,"save roundtrip")
@@ -71,6 +76,13 @@ func _ready():
 		await get_tree().process_frame
 	for label in [scene.lbl_time,scene.lbl_pop]:
 		check(label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x<=label.size.x,label.text)
+	scene.world.won=false
+	G.want_continue=false
+	scene.over=true
+	scene._defeat()
+	for i in 8: await get_tree().process_frame
+	var art=scene.holder.get_child(1)
+	check(art.size.y>=500 and art.size.y<=576 and art.position.x>=0,"defeat artwork")
 	scene.free()
 	G.silence()
 	await get_tree().create_timer(0.2).timeout

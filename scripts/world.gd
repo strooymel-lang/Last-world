@@ -3293,6 +3293,7 @@ func _sim(dt: float) -> void:
 	target_count=-1
 	scanning_residents=true
 	var inspected=selected.get("ref")
+	var checking_animal:=inspected is Animal
 	for v in villagers.duplicate():
 		if is_same(v,inspected) and dt>0:
 			var old:=Vector4(v.hunger,v.thirst,v.energy,v.warmth)
@@ -3335,9 +3336,11 @@ func _sim(dt: float) -> void:
 					continue
 		a.lod_dt=0
 		var previous: Vector2 = a.pos
-		var stamina:=a.stam
-		a.tick(elapsed)
-		if is_same(a,inspected): a.stam_rate=(a.stam-stamina)/maxf(elapsed,0.0001)
+		if checking_animal and is_same(a,inspected):
+			var stamina:=a.stam
+			a.tick(elapsed)
+			a.stam_rate=(a.stam-stamina)/maxf(elapsed,0.0001)
+		else: a.tick(elapsed)
 		a.velocity = (a.pos-previous)/maxf(elapsed,0.0001)
 		if not a.alive:
 			a.unlink()
@@ -5759,7 +5762,7 @@ func _draw_overlay() -> void:
 func horse_info()->String:
 	var activity:="Гуляет" if horse_moving else "Пасётся"
 	if horse_rest>0: activity="Лежит · отдых %d с"%ceili(horse_rest)
-	return "%s\nСкорость · 29 пикс./с    В седле · +38%%\nДо привала · %d клеток\n%s"%[activity,ceili(maxf(0,225-horse_walk)/T),"Доступен копейщику" if cavalry_unlocked() else "Нужна казарма 3-го уровня"]
+	return "%s\nСкорость · 29 пикс./с    В седле · +38%%\nДо привала · %d клеток\nЕда, вода и тепло не расходуются.\n%s"%[activity,ceili(maxf(0,225-horse_walk)/T),"Доступен копейщику" if cavalry_unlocked() else "Нужна казарма 3-го уровня"]
 
 
 func sleeping_horse(p:Vector2,side:float)->void:

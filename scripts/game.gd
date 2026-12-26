@@ -813,7 +813,7 @@ func _build_ui() -> void:
 	card_box.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroller.add_child(card_box)
 	card_box.minimum_size_changed.connect(func():
-		scroller.custom_minimum_size.y=minf(card_box.get_combined_minimum_size().y,card.get_viewport_rect().size.y-180))
+		scroller.custom_minimum_size.y=minf(card_box.get_combined_minimum_size().y,root.size.y-180))
 
 	holder = MarginContainer.new()
 	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1534,14 +1534,23 @@ func _show_map() -> void:
 
 # =================================================================== карточка выбранного
 var card_damage:=0
+var repair_status:=""
+func _repair_state(site:Dictionary)->String:
+	if not site.get("fix",false) or site.get("wounds",0)<=0: return ""
+	if world.raid_on: return "Ремонт после боя"
+	if world.get_stock("wood")==0: return "Нужна древесина"
+	if not world.villagers.any(func(v):return v.alive and v.prof=="builder"): return "Нужен строитель"
+	return "В очереди на ремонт"
+
 func _person(v:Villager)->String:
 	var gear:=PackedStringArray()
 	for item in v.tools:
 		gear.append("%s %d/%d"%[G.RES_NAME.get(item,item),v.remaining(item),v.TOOL_LIFE])
-	if gear.is_empty(): gear.append("Базовый инструмент без износа" if v.work_kind in ["gather","build","mend","upgrade","mine"] else "Нет инструментов")
+	if gear.is_empty(): gear.append("Молот без износа" if v.prof=="builder" else ("Базовый инструмент без износа" if v.work_kind in ["gather","build","mend","upgrade","mine"] else "Нет инструментов"))
 	if G.is_fighter(v.prof): gear.append("Броня %d/100"%v.armor)
 	if v.prof=="archer": gear.append("Стрелы %d"%v.arrows)
 	var info:="%d л. · Здоровье %d/%d · Навык %.1f\nЗа секунду игры\nЕда %d (%+.3f) · Вода %d (%+.2f)\nЭнергия %d (%+.2f) · Тепло %d (%+.2f)\n%s\n%s"%[v.age,ceili(v.hp),v.hp_limit(),v.sk(v.prof),v.hunger,v.rates.x,v.thirst,v.rates.y,v.energy,v.rates.z,v.warmth,v.rates.w,", ".join(gear),v.status_text()]
+	if v.prof=="builder" and not v.tools.is_empty(): info+="\nМолот без износа"
 	if v.mounted: info+="\nБелый конь · скорость +38%% · %s"%("привал %d с"%ceili(v.saddle_rest) if v.saddle_rest>0 else "в седле")
 	return info
 
@@ -1628,10 +1637,11 @@ func _show_card() -> void:
 					title.text=("Тяжёлая" if b.x<world.spawn_cell.x else "Скорострельная")+" вышка · Ур. %d"%card_level
 					txt+=" · "+("Лучник на посту" if fort.staffed(b) else "Нет лучника")
 			card_damage=ceili(b.get("wounds",0))
+			repair_status=_repair_state(b)
 			if b.done and card_damage>0:
 				var cost:=ceili(card_damage/(80.0 if fort!=null else 40.0))
 				if b.get("fix",false):
-					txt+="\n"+("Ремонт после боя" if world.raid_on else ("Нужен строитель" if not world.villagers.any(func(v):return v.alive and v.prof=="builder") else ("Нужна древесина" if world.get_stock("wood")==0 else "В очереди на ремонт")))
+					txt+="\n"+repair_status
 				else:
 					card_box.add_child(_btn("Восстановить · %d дер."%cost,_repair.bind(b),0,"BtnBuild"))
 			if b.done and b.type == "farm":
@@ -1865,7 +1875,7 @@ func _process(delta: float) -> void:
 			if not world.buildings.has(site.id):
 				world.selected={}
 				card.visible=false
-			elif card_damage!=ceili(site.get("wounds",0)) or (not site.done or float(site.upg)>0) != (crew_label != null):
+			elif card_damage!=ceili(site.get("wounds",0)) or repair_status!=_repair_state(site) or (not site.done or float(site.upg)>0) != (crew_label != null):
 				_show_card()
 			elif crew_label != null:
 				crew_label.text = world.site_caption(site)
@@ -2063,7 +2073,8 @@ func _offer(page:VBoxContainer,caption:String,price:int,reason:String,action:Cal
 	var info:=_rich("%s   ·   [color=#89daed]%d алм.[/color]"%[caption,price],18)
 	info.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	row.add_child(info)
-	var buy:=_btn("Купить" if reason=="" else reason,action,256,"BtnGo")
+	var buy:=_btn("Купить" if reason=="" else "Купить · "+reason,action,330,"BtnGo")
+	buy.add_theme_font_size_override("font_size",17)
 	buy.disabled=reason!=""
 	buy.add_theme_color_override("font_disabled_color",Color("eddab6"))
 	row.add_child(buy)
