@@ -16,7 +16,6 @@ void fragment() {
 	vec2 at = cell + warp * (tier == 0 ? 0.35 : 0.75);
 	vec4 m = texture(mask, at / 120.0);
 	float wet = m.r;
-	float own = texelFetch(mask, ivec2(cell), 0).r;
 	if (wet < 0.28) discard;
 
 	vec2 uv = cell / 4.0;
