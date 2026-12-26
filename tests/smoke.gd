@@ -1592,11 +1592,11 @@ func _ready() -> void:
 	if sc == null or vbar == null or vbar.max_value <= vbar.page + 1.0:
 		print("INFO  не удалось получить прокручиваемое содержимое в режиме без экрана: прокрутка не проверена")
 	else:
+		var named = gs.world.villagers[0]
+		check("Портрет в подсказке - того жителя, о котором совет", gs._hint_face("%s замерзает!" % named.vname).atlas == gs.world.province.skin(named) and gs._hint_face("Постройте колодец").atlas == G.tex("ch_builder_0"))
 		var ctr: Vector2 = sc.get_global_rect().get_center()
 		var before_v: int = sc.scroll_vertical
-		var named = gs.world.villagers[0]
-	check("Портрет в подсказке - того жителя, о котором совет", gs._hint_face("%s замерзает!" % named.vname).atlas == gs.world.province.skin(named) and gs._hint_face("Постройте колодец").atlas == G.tex("ch_builder_0"))
-	check("Чат открыт с первой строки",before_v==0 and gs.chat_rich.text.find("строка 0 ")<gs.chat_rich.text.find("строка 39 "))
+		check("Чат открыт с первой строки",before_v==0 and gs.chat_rich.text.find("строка 0 ")<gs.chat_rich.text.find("строка 39 "))
 		var dn := InputEventMouseButton.new()
 		dn.button_index = MOUSE_BUTTON_LEFT
 		dn.pressed = true
