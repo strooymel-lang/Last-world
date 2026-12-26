@@ -102,12 +102,19 @@ func _process(delta: float) -> void:
 		animal_t=randf_range(6.0,12.0)
 		var center:=world.camera.get_screen_center_position()
 		var local:=world.animals_near(center,460)
-		if not local.is_empty():
-			var creature=local.pick_random()
-			var volume:=clampf(1.0-center.distance_to(creature.pos)/500.0,0.0,0.55)
-			if creature.kind in ["fish","shark","dolphin"]: water_k=maxf(water_k,volume)
-			elif creature.kind in ["bird","hen","rooster"]: G.sfx("bird4",volume,0.8 if creature.kind=="hen" else 1.12,true)
-			elif creature.kind in ["goat","sheep","ram"]: G.sfx("sheep",volume,0.84 if creature.kind=="goat" else 1.0,true)
+		var closest:=460.0*460.0
+		var voice:=""
+		for creature in local:
+			if not creature.alive or creature.kind not in ["fish","shark","dolphin","hen","rooster","goat","bird","sheep","ram"]: continue
+			var distance:=center.distance_squared_to(creature.pos)
+			if distance<closest:
+				closest=distance
+				voice=creature.kind
+		if voice!="":
+			var volume:=0.55*(1.0-sqrt(closest)/460.0)
+			if voice=="bird": voice="bird4"
+			if voice=="ram": voice="sheep"
+			G.sfx(voice,volume,1.0,true)
 	bird_t -= delta
 	if bird_t <= 0.0:
 		bird_t = randf_range(5.0, 14.0)

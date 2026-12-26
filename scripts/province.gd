@@ -235,8 +235,13 @@ func _trail_tile(mask:int,variant:int)->Texture2D:
 	var lines:=[]
 	if ends.size()==2:
 		var prev:=ends[0]
-		for j in range(1,7):
-			var point:=ends[0].bezier_interpolate(center,center,ends[1],j/6.0)
+		# Tangents at cell edges must match the adjacent tile.
+		var steps:=6+3*tier
+		var bend:=center*0.28
+		for j in range(1,steps+1):
+			var t:=float(j)/steps
+			var point:=ends[0].bezier_interpolate(Vector2.ZERO,Vector2.ZERO,ends[1],t)
+			point+=bend*16.0*t*t*(1.0-t)*(1.0-t)
 			lines.append([prev,point])
 			prev=point
 	else:

@@ -73,6 +73,10 @@ var villagers: Array = []
 var animals: Array = []
 var stock := {}
 var astar := AStarGrid2D.new()
+# Successful and failed paths share a bounded cache. Guard queries use
+# a separate key because they temporarily open the alarm gates.
+var paths_cache:={}
+var guard_query:=false
 var astar_ready := false
 var time_s := 0.0
 var weather := "clear"
@@ -822,6 +826,7 @@ func _set_blocked(c: Vector2i, on: bool) -> void:
 	var i := c.y * W + c.x
 	solid[i] = 1 if on else 0
 	if astar_ready:
+		paths_cache.clear()
 		astar.set_point_solid(c, on)
 
 
@@ -896,6 +901,14 @@ func _free_neighbor(c: Vector2i) -> Variant:
 const MAX_FORD := 3
 
 func _astar_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
+	var key:=Vector3i(from.y*W+from.x,to.y*W+to.x,int(guard_query))
+	if paths_cache.has(key): return paths_cache[key].duplicate()
+	var result:=_compute_route(from,to)
+	if paths_cache.size()>=512: paths_cache.clear()
+	paths_cache[key]=result.duplicate()
+	return result
+
+func _compute_route(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var f := from
 	if solid[f.y * W + f.x] == 1:
@@ -936,7 +949,9 @@ func guard_path(pos: Vector2, cell: Vector2i):
 	for gate in alarm_gates:
 		astar.set_point_solid(Vector2i(gate.x,gate.y),false)
 		solid[gate.y*W+gate.x]=0
+	guard_query=true
 	var route=path_any(pos,[cell])
+	guard_query=false
 	for gate in alarm_gates:
 		astar.set_point_solid(Vector2i(gate.x,gate.y),raid_on)
 		solid[gate.y*W+gate.x]=1
@@ -1377,6 +1392,7 @@ var _bucket_t := 0.0
 
 # погибший зверь не должен оставаться в индексе
 func _forget_buckets() -> void:
+	target_count=-1
 	_buckets.clear()
 	_bucket_count = -1
 
@@ -1448,6 +1464,7 @@ func _finish_setup() -> void:
 	for o in objs:
 		if o != null and (o.t == "ruin" or o.t == "cave"):
 			poi.append(o)
+	paths_cache.clear()
 	astar = AStarGrid2D.new()
 	astar.region = Rect2i(0, 0, W, H)
 	astar.cell_size = Vector2(1, 1)
@@ -1488,6 +1505,7 @@ func _ensure_path(a: Vector2i, b: Vector2i) -> void:
 		_trees_changed(i)
 		_set_blocked(c, false)
 		if tiles[i] == G.T_SHALLOW:
+			paths_cache.clear()
 			astar.set_point_weight_scale(c, 2.0)
 
 
@@ -1550,6 +1568,10 @@ func reveal(c: Vector2i, r: int) -> void:
 						terrain_revision+=1
 						var at:=Vector2i(x,y)/CHUNK
 						if chunks.has(at): chunks[at].dirty=true
+						if tiles[y*W+x]==G.T_SAND:
+							for side in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+								var adjacent:Vector2i=(Vector2i(x,y)+side)/CHUNK
+								if chunks.has(adjacent): chunks[adjacent].dirty=true
 					revealed[y * W + x] = 1
 
 
@@ -1614,6 +1636,7 @@ func remove_obj(c: Vector2i) -> void:
 	if bgrid[i] == 0:
 		_set_blocked(c, false)
 		if astar_ready:
+			paths_cache.clear()
 			astar.set_point_weight_scale(c, _cell_weight(i))
 	claimed.erase(i)
 
@@ -2208,7 +2231,25 @@ const SettlementArt = preload("res://scripts/settlement_art.gd")
 var facades := SettlementArt.new()
 var ground_tier:=-1
 var hd_tiles: Array = []
-const TUFTS:=preload("res://assets/tufts.png")
+const LAND:=[preload("res://assets/land0.png"),preload("res://assets/land1.png"),preload("res://assets/land2.png")]
+const HERBS:=[preload("res://assets/herbs0.png"),preload("res://assets/herbs1.png"),preload("res://assets/herbs2.png")]
+var wind_material:ShaderMaterial
+
+func _herb_layer(at:Vector2i)->void:
+	if not chunks.has(at): return
+	var part:Dictionary=chunks[at]
+	for tuft in part.plants:
+		part.herbs.draw_texture_rect_region(tuft[0],tuft[1],tuft[2])
+
+func coast_mask(x:int,y:int)->int:
+	var i:=y*W+x
+	if not revealed[i] or tiles[i]>G.T_SHALLOW: return 0
+	var m:=0
+	if x>0 and revealed[i-1] and tiles[i-1]==G.T_SAND: m|=1
+	if x<W-1 and revealed[i+1] and tiles[i+1]==G.T_SAND: m|=2
+	if y>0 and revealed[i-W] and tiles[i-W]==G.T_SAND: m|=4
+	if y<H-1 and revealed[i+W] and tiles[i+W]==G.T_SAND: m|=8
+	return m
 # Трава своя для каждого набора: 8 вариантов клетки; строки - луг, чаща, луг зимой, чаща зимой.
 const GRASS:=[preload("res://assets/grass_0.png"),preload("res://assets/grass_1.png"),preload("res://assets/grass_2.png")]
 const GRASS_FAR:=[preload("res://assets/grass_far_0.png"),preload("res://assets/grass_far_1.png"),preload("res://assets/grass_far_2.png")]
@@ -2354,6 +2395,8 @@ func fire_needing(v) -> Variant:
 
 var heat_sources:Array[Vector3]=[]
 var scanning_residents:=false
+var combatants:Array[Animal]=[]
+var attackers:Array[Animal]=[]
 var thaw:Dictionary={}
 var warmth_tick:=0.0
 var heat_revision:=0
@@ -2651,10 +2694,27 @@ func find_explore(pos: Vector2, vid: int) -> Variant:
 	return null
 
 
+# During one synchronous simulation step positions and life are read
+# from live objects. Preserve insertion order for ties. Outside the step
+# tools and loading code can change raid flags, so use the original array.
+var tracking_targets:=false
+var target_count:=-1
+func _targets(raid_only:bool)->Array:
+	if not tracking_targets: return animals
+	if target_count!=animals.size():
+		target_count=animals.size()
+		combatants.clear()
+		attackers.clear()
+		for unit:Animal in animals:
+			if unit.alive and unit.hostile():
+				combatants.append(unit)
+				if unit.raider: attackers.append(unit)
+	return attackers if raid_only else combatants
+
 func nearest_hostile(pos: Vector2, r: float) -> Variant:
 	var best = null
 	var bd := r
-	for a:Animal in animals:
+	for a:Animal in _targets(false):
 		if a.alive and a.hostile():
 			var d: float = a.pos.distance_to(pos)
 			if d < bd:
@@ -2685,7 +2745,7 @@ func victim(a, r: float, reach: float = 33.0, skip_post: bool = false) -> Varian
 					return v
 				break
 	var taken := {}
-	for o:Animal in animals:
+	for o:Animal in _targets(true):
 		if o != a and o.alive and o.raider and o.focus != 0:
 			taken[o.focus] = int(taken.get(o.focus, 0)) + 1
 	var best = null
@@ -2715,7 +2775,7 @@ func spread_foe(guard, inside_only: bool) -> Variant:
 			taken[v.hunt_target] = int(taken.get(v.hunt_target, 0)) + 1
 	var best = null
 	var rank := INF
-	for a:Animal in animals:
+	for a:Animal in _targets(true):
 		if not a.alive or not a.raider: continue
 		if inside_only and not stronghold.inside(cell_of(a.pos), 3): continue
 		var score: float = guard.pos.distance_to(a.pos) + 120.0 * int(taken.get(a, 0))
@@ -2728,7 +2788,7 @@ func spread_foe(guard, inside_only: bool) -> Variant:
 # Налётчики не слипаются в одну колонну.
 func _separate_raiders() -> void:
 	var bins := {}
-	for a:Animal in animals:
+	for a:Animal in _targets(true):
 		if not a.alive or not a.raider: continue
 		var cell := cell_of(a.pos)
 		var index := cell.x + cell.y * W
@@ -3222,6 +3282,8 @@ func _sim(dt: float) -> void:
 	collect_heat()
 	update_thaw(dt)
 	winter_temp=ambient_temp()
+	tracking_targets=true
+	target_count=-1
 	scanning_residents=true
 	for v in villagers.duplicate():
 		v.tick(dt)
@@ -3272,6 +3334,9 @@ func _sim(dt: float) -> void:
 	watch_sites(dt)
 	_separate_villagers()
 	_separate_raiders()
+	tracking_targets=false
+	combatants.clear()
+	attackers.clear()
 	# ратуша развивается автоматически, когда поселение доросло и накопило ресурсы.
 	# Это открывает следующие уровни для домов и остальных построек.
 	for hall in buildings.values():
@@ -3534,7 +3599,7 @@ func raiders_alive() -> int:
 func nearest_raider(p: Vector2) -> Variant:
 	var best = null
 	var bd := 1e9
-	for a:Animal in animals:
+	for a:Animal in _targets(true):
 		if a.alive and a.raider:
 			var d: float = a.pos.distance_to(p)
 			if d < bd:
@@ -3976,7 +4041,7 @@ func _refresh_ground()->void:
 
 func _clear_chunks()->void:
 	for chunk in chunks.values():
-		for node in [chunk.base,chunk.over,chunk.trees]:
+		for node in [chunk.base,chunk.herbs,chunk.over,chunk.trees]:
 			node.get_parent().remove_child(node)
 			node.queue_free()
 	chunks.clear()
@@ -3987,6 +4052,14 @@ func _chunk(at:Vector2i)->Dictionary:
 	if chunks.has(at): return chunks[at]
 	var chunk:={"base":Node2D.new(),"over":Node2D.new(),"trees":Node2D.new(),"tree_key":[],"key":[],"painted":false,"dirty":false}
 	chunk_base.add_child(chunk.base)
+	if wind_material==null:
+		wind_material=ShaderMaterial.new()
+		wind_material.shader=preload("res://scripts/herbs.gdshader")
+	chunk.herbs=Node2D.new()
+	chunk.plants=[]
+	chunk.herbs.material=wind_material
+	chunk_base.add_child(chunk.herbs)
+	chunk.herbs.draw.connect(_herb_layer.bind(at))
 	chunk_over.add_child(chunk.over)
 	chunk.base.draw.connect(_paint_ground.bind(at))
 	chunk.over.draw.connect(_paint_ground_over.bind(at))
@@ -4143,8 +4216,13 @@ func _paint_ground(at:Vector2i)->void:
 	var far:=camera.zoom.x<0.85
 	var cell:=16 if far else 64
 	var meadow:Texture2D=(GRASS_FAR if far else GRASS)[tier]
-	var tufts:=[]
-	var shore:=[]
+	var land:Texture2D=LAND[tier]
+	var n:=land.get_width()>>2
+	var herbs:Texture2D=HERBS[tier]
+	var tw:=herbs.get_width()>>3
+	var th:=herbs.get_height()
+	var tufts:Array=chunks[at].plants
+	tufts.clear()
 	var snowed:=[]
 	for y in range(cells.position.y, cells.end.y):
 		for x in range(cells.position.x, cells.end.x):
@@ -4161,6 +4239,10 @@ func _paint_ground(at:Vector2i)->void:
 			if t==G.T_GRASS or t==G.T_DARK:
 				surface=meadow
 				src=grass_src(x,y,v,t==G.T_DARK,cell)
+			elif t==G.T_SAND or t==G.T_DIRT or t==G.T_STONE:
+				surface=land
+				var row:=0 if t==G.T_SAND else t-G.T_DIRT+1
+				src=Rect2(v*n,row*n,n,n)
 			elif hd and hd_tiles[t]!=null:
 				surface=hd_tiles[t]
 				src=Rect2(v*64,0,64,64)
@@ -4175,22 +4257,13 @@ func _paint_ground(at:Vector2i)->void:
 					var variant := (14 if hh%100 < flowers-8 else 10) + hh%4
 					# 0-3 пучки травы, 4-7 цветы; лист нарисован вдвое крупнее, чтобы не было пикселей
 					var kind:int=(4 if (variant>=14 or (detail==0 and hh%7==0)) else 0)+variant%4
-					tufts.append([Rect2(x*T+(hh>>3)%14,y*T+8+(hh>>6)%16,18,14),Rect2(kind*36,maxi(0,G.texture_slot()-1)*28,36,28)])
-			if t==G.T_SAND and camera.zoom.x>=0.85 and x>0 and x<W-1 and y>0 and y<H-1:
-				for dir in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
-					var other:int=i+dir.x+dir.y*W
-					if tiles[other]<=G.T_SHALLOW and revealed[other]:
-						var coast:=Vector2(x*T+16,y*T+16)+Vector2(dir)*14
-						shore.append([coast,6.0+(v%3)])
+					tufts.append([herbs,Rect2(x*T+(hh>>3)%14,y*T+8+(hh>>6)%16,18,14),Rect2(kind*tw,0,tw,th)])
 			if snow_tex != null and t > G.T_SHALLOW:
 				snowed.append(Vector2i(x,y))
 	for tex_group in surfaces:
 		for pair in surfaces[tex_group]:
 			canvas.draw_texture_rect_region(tex_group,pair[0],pair[1])
-	for blot in shore:
-		disc(blot[0],blot[1],Color("c3a76d88"),canvas)
-	for tuft in tufts:
-		canvas.draw_texture_rect_region(TUFTS,tuft[0],tuft[1])
+	chunks[at].herbs.queue_redraw()
 	for c in snowed:
 		_snow_tile(canvas, c.x, c.y, (((c.x * 73856093) ^ (c.y * 19349663)) & 0xFFFF) % 4, snow_tex)
 	_clock("ground",started)
@@ -4200,6 +4273,15 @@ func _paint_ground_over(at:Vector2i)->void:
 	if camera==null or tile_tex.is_empty() or not chunks.has(at): return
 	var canvas:Node2D=chunks[at].over
 	var cells:=_chunk_cells(at)
+	# Foam must be above the water canvas, including at maximum zoom-out.
+	var land:Texture2D=LAND[G.texture_slot()]
+	var n:=land.get_width()>>2
+	for y in range(cells.position.y,cells.end.y):
+		for x in range(cells.position.x,cells.end.x):
+			if tiles[y*W+x]>G.T_SHALLOW: continue
+			var mask:=coast_mask(x,y)
+			if mask:
+				canvas.draw_texture_rect_region(land,Rect2(x*T,y*T,T,T),Rect2((mask%4)*n,(3+(mask>>2))*n,n,n))
 	var drift_tex: Texture2D = G.tex("d_snowdrift") if snow_cover > 0.25 else null
 	var man_tex: Texture2D = G.tex("d_snowman") if snow_cover > 0.60 else null
 	if drift_tex != null:
