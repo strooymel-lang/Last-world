@@ -940,26 +940,32 @@ func _job_upgrade(hall_only := false) -> bool:
 
 
 func _job_build(restoration_only:=false) -> bool:
-	var b = w.find_site(pos,restoration_only)
-	if b == null:
-		return false
-	if b.has("supply"):
-		var source=w.nearest_building_of(pos,["depot"])
-		if source==null: source=w.nearest_building_of(pos,["campfire"])
-		var route=_visit(source) if source!=null else w.path_any(pos,w.target_cells(w.spawn_cell))
-		if route==null:
-			act="Нет пути к выдаче"
-			timer=3.0
-			return true
-		if not _go(route,"pickup",{"bid":b.id,"source":source.id if source!=null else 0}): return false
-		b.carrier=id
-		act="За материалами · "+str(G.BUILD[b.type].name)
-		return true
-	var p = _visit(b)
-	if p == null:
-		return false
-	act = "Идёт строить"
-	return _go(p, "build", {"bid": b.id})
+	# недоступная стройка не должна останавливать остальные: пробуем следующие по очереди
+	var tries := 0
+	for b in w.site_queue(pos,restoration_only):
+		if b.has("supply"):
+			var source=w.nearest_building_of(pos,["depot"])
+			if source==null: source=w.nearest_building_of(pos,["campfire"])
+			var route=_visit(source) if source!=null else w.path_any(pos,w.target_cells(w.spawn_cell))
+			if route==null:
+				act="Нет пути к выдаче"
+				timer=3.0
+				return true
+			# материалы не берём, если до самой стройки всё равно не дойти
+			if _visit(b)!=null and _go(route,"pickup",{"bid":b.id,"source":source.id if source!=null else 0}):
+				b.carrier=id
+				act="За материалами · "+str(G.BUILD[b.type].name)
+				return true
+		else:
+			var p = _visit(b)
+			if p != null and _go(p, "build", {"bid": b.id}):
+				act = "Идёт строить"
+				return true
+		w.skip_site(b)
+		tries += 1
+		if tries >= 3:
+			break
+	return false
 
 
 # Ремонт: строитель идёт к повреждённой постройке и тратит дерево, пока она не станет целой.
@@ -1201,6 +1207,7 @@ func _arrive() -> void:
 			var route=_visit(site)
 			if route==null:
 				bubble("Нет пути к стройке")
+				w.skip_site(site)
 				_idle(2)
 				return
 			bubble("Можно взять %s на %s №%d?"%[w.materials(site.supply),G.BUILD[site.type].name,site.id],2.2,false)

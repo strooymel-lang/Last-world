@@ -2450,18 +2450,53 @@ func restore_all() -> void:
 		if b.done and float(b.get("wounds",0))>0: b.fix=true
 
 
-func find_site(pos: Vector2,restoration_only:=false) -> Variant:
-	var best = null
-	var bd := INF
+# Стройка, на которой долго ничего не происходит, не должна держать остальные.
+# Наблюдение живёт только в памяти: после загрузки отсчёт начинается заново.
+const STALL_AFTER:=150.0
+var site_watch := {}
+var site_watch_cd := 0.0
+
+func watch_sites(dt: float) -> void:
+	site_watch_cd-=dt
+	if site_watch_cd>0.0: return
+	var step:=5.0-site_watch_cd
+	site_watch_cd=5.0
+	var seen:={}
 	for b in buildings.values():
-		if b.get("carrier",0)!=0: continue
-		if b.done or (restoration_only and not b.get("restoring",false)): continue
+		if b.done: continue
+		var entry: Dictionary=site_watch.get(b.id,{"prog":float(b.prog),"idle":0.0,"skip":0.0})
+		if float(b.prog)>float(entry.prog)+0.001:
+			entry.idle=0.0
+		elif not raid_on:
+			entry.idle=float(entry.idle)+step
+		entry.prog=float(b.prog)
+		seen[b.id]=entry
+	site_watch=seen
+
+func is_stalled(b: Dictionary) -> bool:
+	return not b.done and float(site_watch.get(b.id,{}).get("idle",0.0))>=STALL_AFTER
+
+# До стройки нет прохода: не проверяем её снова полминуты.
+func skip_site(b: Dictionary) -> void:
+	var entry: Dictionary=site_watch.get(b.id,{"prog":float(b.prog),"idle":0.0,"skip":0.0})
+	entry.skip=time_s+30.0
+	site_watch[b.id]=entry
+
+# Незавершённые стройки в порядке очереди: зависшие - после всех остальных.
+func site_queue(pos: Vector2,restoration_only:=false) -> Array:
+	var queue:=[]
+	for b in buildings.values():
+		if b.done or b.get("carrier",0)!=0 or (restoration_only and not b.get("restoring",false)): continue
+		if time_s<float(site_watch.get(b.id,{}).get("skip",0.0)): continue
 		var priority:=0 if b.get("restoring",false) and b.type in ["gate","wall"] else (1 if b.get("restoring",false) else 2)
-		var d:=pos.distance_to(Vector2(b.x*T,b.y*T))+priority*100000.0
-		if d<bd:
-			bd=d
-			best=b
-	return best
+		if is_stalled(b): priority+=10
+		queue.append([pos.distance_to(Vector2(b.x*T,b.y*T))+priority*100000.0,b.id,b])
+	queue.sort_custom(func(p,q): return p[0]<q[0] if p[0]!=q[0] else p[1]<q[1])
+	return queue.map(func(entry): return entry[2])
+
+func find_site(pos: Vector2,restoration_only:=false) -> Variant:
+	var queue:=site_queue(pos,restoration_only)
+	return null if queue.is_empty() else queue[0]
 
 
 func find_mine(pos: Vector2) -> Variant:
@@ -3234,6 +3269,7 @@ func _sim(dt: float) -> void:
 			_forget_buckets()
 	_advance_arrows(dt,in_flight)
 	province.tick(dt)
+	watch_sites(dt)
 	_separate_villagers()
 	_separate_raiders()
 	# ратуша развивается автоматически, когда поселение доросло и накопило ресурсы.

@@ -84,6 +84,16 @@ jobs:
           { echo '### Smoke test'; echo '```'; grep -E "^(PASS|FAIL|INFO|ИТОГО)" build/smoke.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
 
+      - name: Major update regressions
+        timeout-minutes: 6
+        run: |
+          set +e
+          timeout 300 godot --headless --path . res://tests/major.tscn 2>&1 | tee build/major.log
+          rc=${PIPESTATUS[0]}
+          if grep -E "SCRIPT ERROR|Parse Error|^FAIL" build/major.log; then rc=1; fi
+          if ! grep -qE "^MAJOR checks=[0-9]+ failures=0$" build/major.log; then rc=1; fi
+          exit $rc
+
       - uses: actions/upload-artifact@v4
         with:
           name: LastWorld-APK

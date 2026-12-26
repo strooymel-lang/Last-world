@@ -231,12 +231,12 @@ func grow() -> void:
 	var sites:=0
 	for b in w.buildings.values():
 		if b.done: ready+=1
-		elif not b.type in ["wall","gate"]: sites+=1
+		elif not b.type in ["wall","gate"] and not w.is_stalled(b): sites+=1
 	data.road=mini(R-1,maxi(int(data.get("road",1)),1+ready))
 	if has_done("barracks") and not data.get("armed",false):
 		data.armed=true
 		w.raid_cd=480.0
-	if sites>0: return
+	if sites>0 or stalled_sites()>=STALL_LIMIT: return
 	var stuck: bool=data.age-float(data.get("moved",0.0))>150.0
 	# разрушенный дом или склад важнее новых построек: копим на его восстановление
 	if not stuck and data.get("gaps",[]).any(func(g):return not g[0] in ["wall","gate"]): return
@@ -256,6 +256,11 @@ func grow() -> void:
 			data.moved=data.age
 			return
 		if not stuck: return
+
+const STALL_LIMIT:=3
+
+func stalled_sites() -> int:
+	return w.buildings.values().filter(func(b):return w.is_stalled(b)).size()
 
 func has_done(kind: String) -> bool:
 	return w.buildings.values().any(func(b):return b.type==kind and b.done)
@@ -371,7 +376,7 @@ func economy(seconds:float) -> void:
 		data.plan=4
 		if w.auto_build: grow()
 		return
-	if not w.auto_build or w.buildings.values().any(func(b):return not b.done): return
+	if not w.auto_build or stalled_sites()>=STALL_LIMIT or w.buildings.values().any(func(b):return not b.done and not w.is_stalled(b)): return
 	for k in ["well","campfire","storage","barracks","sawmill","workshop","farm","house","pen","tower"]:
 		var needed:=1
 		if k=="house": needed=ceili((w.villagers.size()+2)/2.0)

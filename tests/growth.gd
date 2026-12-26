@@ -3,6 +3,7 @@ extends RefCounted
 
 static func run(root) -> void:
 	wildlife(root)
+	stalled(root)
 	enemy_art(root)
 	for endless in [false, true]:
 		pens(root, endless)
@@ -34,6 +35,37 @@ static func run(root) -> void:
 		root.check("Поселение выросло своими силами" + tag, have.call("house") >= 4 and have.call("farm") >= 2 and have.call("storage") >= 1)
 		root.check("Жители живы и их стало больше" + tag, w.villagers.size() > 6)
 		w.free()
+
+static func stalled(root) -> void:
+	var w := World.new()
+	root.add_child(w)
+	w.new_world(341, true)
+	w.raid_cd = 100000.0
+	var f = w.stronghold
+	var sites := []
+	for y in range(-10, 11):
+		for x in range(-10, 11):
+			var c: Vector2i = w.spawn_cell + Vector2i(x, y)
+			if sites.size() < 2 and w.can_place("house", c) and sites.all(func(s): return Vector2i(s.x, s.y).distance_to(c) > 5):
+				sites.append(w.place_building("house", c, true))
+	root.check("Две стройки для проверки", sites.size() == 2)
+	var closed = sites[0]
+	for c in w.access_cells(closed): w._set_blocked(c, true)
+	var v = w.villagers[0]
+	v.prof = "builder"
+	v.pos = w.center_of(Vector2i(closed.x, closed.y + closed.sy + 1))
+	root.check("Недоступная стройка не держит строителя", v._job_build() and int(v.gdata.bid) == sites[1].id)
+	for i in 40: w.watch_sites(5.0)
+	root.check("Зависшая стройка распознана", w.is_stalled(closed))
+	w.finish_building(sites[1])
+	w.stock = {"wood": 400, "stone": 300, "iron": 60, "plank": 60}
+	var before := w.buildings.size()
+	f.grow()
+	root.check("Зависшая стройка не останавливает развитие", w.buildings.size() > before)
+	closed.prog = 0.5
+	w.watch_sites(5.0)
+	root.check("Ожившая стройка снова в обычной очереди", not w.is_stalled(closed))
+	w.free()
 
 static func wildlife(root) -> void:
 	var w := World.new()
