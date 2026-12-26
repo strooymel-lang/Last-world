@@ -114,7 +114,15 @@ func _process(delta: float) -> void:
 			var volume:=0.55*(1.0-sqrt(closest)/460.0)
 			if voice=="bird": voice="bird4"
 			if voice=="ram": voice="sheep"
-			G.sfx(voice,volume,1.0,true)
+			var pitch:=1.0
+			# у козы и петуха своих слышимых записей нет: берём овцу пониже и птицу повыше
+			if voice=="goat":
+				voice="sheep"
+				pitch=0.84
+			elif voice=="rooster":
+				voice="bird4"
+				pitch=1.12
+			G.sfx(voice,volume,pitch,true)
 	bird_t -= delta
 	if bird_t <= 0.0:
 		bird_t = randf_range(5.0, 14.0)

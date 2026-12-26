@@ -4,7 +4,7 @@ func _ready()->void:
 	var w:=World.new()
 	add_child(w)
 	w.new_world(4242,true,true)
-	for voice in ["fish","shark","dolphin","hen","rooster","goat"]:
+	for voice in ["fish","shark","dolphin","hen"]:
 		var stream=load("res://assets/s_%s.wav"%voice)
 		assert(stream!=null and stream.get_length()>0.5)
 	var from:=w.spawn_cell
@@ -34,5 +34,5 @@ func _ready()->void:
 	a.alive=false
 	assert(w.nearest_raider(a.pos)!=a)
 	w.free()
-	print("PASS coast 6 voices, invalidation, live targets, 10000 movement checks")
+	print("PASS coast 4 voices, invalidation, live targets, 10000 movement checks")
 	get_tree().quit()
