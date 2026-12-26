@@ -66,7 +66,7 @@ const BEAST_MULT := 2.0
 const ACCEL := 95.0
 const BRAKE := 150.0
 const WALK_FRAMES := 8
-var w
+var w:World
 var stam := 100.0
 var rest_t := 0.0
 var angry_t := 0.0
@@ -564,16 +564,24 @@ func _find_threat(r: float) -> Variant:
 
 func _step(dirv: Vector2, speed: float, dt: float) -> bool:
 	step_requested = true
-	if w.in_deep_px(pos):
+	var current:=w.cell_of(pos)
+	var tile:=w.tiles[current.y*World.W+current.x]
+	if tile==G.T_DEEP:
 		speed *= 0.55
-	elif w.is_shallow_px(pos):
+	elif tile==G.T_SHALLOW:
 		speed *= 0.8
 	speed *= lerpf(1.0, 0.8, float(w.snow_cover))
 	return _move_towards(dirv.normalized() * speed, dt)
 
 
 func _can_step(p: Vector2) -> bool:
-	return w.walkable_px(p) and (w.in_deep_px(pos) or not w.in_deep_px(p))
+	# Test the destination once per movement substep. Only a deep
+	# destination needs the source tile (animals may swim out).
+	var x:=floori(p.x/World.T)
+	var y:=floori(p.y/World.T)
+	if x<0 or y<0 or x>=World.W or y>=World.H: return false
+	var index:=y*World.W+x
+	return w.solid[index]==0 and (w.tiles[index]!=G.T_DEEP or w.in_deep_px(pos))
 
 
 func _move_towards(desired: Vector2, dt: float) -> bool:
@@ -583,6 +591,12 @@ func _move_towards(desired: Vector2, dt: float) -> bool:
 		var h := minf(remaining, 0.04)
 		remaining -= h
 		gait_velocity = gait_velocity.move_toward(desired, (BRAKE if desired.length_squared() < gait_velocity.length_squared() else ACCEL) * h)
+		if gait_velocity==Vector2.ZERO and desired==Vector2.ZERO:
+			# Still validate a stationary animal when a building covers it.
+			if not _can_step(pos):
+				target=home
+				timer=0.0
+			break
 		var np := pos + gait_velocity * h
 		if _can_step(np):
 			pos = np

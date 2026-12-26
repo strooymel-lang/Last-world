@@ -44,10 +44,16 @@ func _ready()->void:
 	w.tracking_targets=true
 	assert(w._targets(true).size()==w.raiders_alive())
 	var a=w.spawn_animal("wolf",w.center_of(from))
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=709
+	for k in 10000:
+		a.pos=Vector2(rng.randf_range(0,World.W*World.T),rng.randf_range(0,World.H*World.T))
+		var dest:Vector2=a.pos+Vector2(rng.randf_range(-48,48),rng.randf_range(-48,48))
+		assert(a._can_step(dest)==(w.walkable_px(dest) and (w.in_deep_px(a.pos) or not w.in_deep_px(dest))))
 	a.raider=true
 	assert(w._targets(true).has(a))
 	a.alive=false
 	assert(w.nearest_raider(a.pos)!=a)
 	w.free()
-	print("PASS coast 48 masks, fog, 6 voices, invalidation, live targets")
+	print("PASS coast 48 masks, fog, 6 voices, invalidation, live targets, 10000 movement checks")
 	get_tree().quit()
