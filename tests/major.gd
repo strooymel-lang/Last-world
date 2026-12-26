@@ -58,6 +58,15 @@ func _ready()->void:
 	for turn in 2:
 		fort.stronghold.launch()
 		verify(fort.raiders_alive()==80,"80 raiders")
+		fort.tracking_targets=true
+		fort.target_count=-1
+		var intruders:=fort.animals.filter(func(unit):return unit.raider and unit.alive)
+		var closest:Animal=intruders[0]
+		var origin:=closest.pos
+		verify(fort.nearest_hostile(origin,1.0)==closest,"tower nearest target")
+		closest.alive=false
+		verify(fort.nearest_hostile(origin,1.0)!=closest,"tower ignores fallen")
+		fort.tracking_targets=false
 		for a in fort.animals:
 			if a.raider: a.alive=false
 		fort.stronghold.waves(0.1)

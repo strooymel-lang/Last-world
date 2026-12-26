@@ -2753,13 +2753,13 @@ func _targets(raid_only:bool)->Array:
 
 func nearest_hostile(pos: Vector2, r: float) -> Variant:
 	var best = null
-	var bd := r
+	var bd := r*r
+	if r<=0: return null
 	for a:Animal in _targets(false):
-		if a.alive and a.hostile():
-			var d: float = a.pos.distance_to(pos)
-			if d < bd:
-				bd = d
-				best = a
+		var d:=a.pos.distance_squared_to(pos)
+		if d<bd and a.alive and a.hostile():
+			bd=d
+			best=a
 	return best
 
 
@@ -2833,9 +2833,12 @@ func _separate_raiders() -> void:
 		var cell := cell_of(a.pos)
 		var index := cell.x + cell.y * W
 		var nearby: Array = []
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				var key := index + dy * W + dx
+		# Only consider bins intersecting the 14 px separation circle.
+		var low:=cell_of(a.pos-Vector2(14,14))
+		var high:=cell_of(a.pos+Vector2(14,14))
+		for y in range(low.y,high.y+1):
+			for x in range(low.x,high.x+1):
+				var key:=y*W+x
 				if bins.has(key): nearby.append_array(bins[key])
 		if not bins.has(index): bins[index] = []
 		bins[index].append(a)
@@ -3384,19 +3387,18 @@ func _sim(dt: float) -> void:
 	watch_sites(dt)
 	_separate_villagers()
 	_separate_raiders()
-	tracking_targets=false
-	combatants.clear()
-	attackers.clear()
 	# ратуша развивается автоматически, когда поселение доросло и накопило ресурсы.
 	# Это открывает следующие уровни для домов и остальных построек.
-	for hall in buildings.values():
-		if auto_build and hall.type == "townhall" and hall.done and float(hall.upg) <= 0.0:
-			if int(hall.get("lvl", 1)) < 3:
-				start_hall_upgrade(hall)
-			break
+	var sites:=buildings.values()
+	if auto_build:
+		for hall in sites:
+			if hall.type == "townhall" and hall.done and float(hall.upg) <= 0.0:
+				if int(hall.get("lvl", 1)) < 3:
+					start_hall_upgrade(hall)
+				break
 	# костры прогорают; жители сами подбрасывают дрова и разжигают
-	for cb in buildings.values():
-		if cb.done and cb.type == "campfire":
+	for cb in sites:
+		if cb.type == "campfire" and cb.done:
 			var fr := 100.0 / G.DAY_LEN
 			if weather == "rain" or weather == "storm":
 				fr *= 2.6
@@ -3408,10 +3410,12 @@ func _sim(dt: float) -> void:
 				msg("Костёр погас. Нужны дрова: жители разожгут его сами.")
 				hint("fire_out", "Костёр погас! Без огня холодно и темно. Жители разожгут его сами, если на складе есть дрова (2 шт.).", 200.0)
 	# башни
-	for b in buildings.values():
-		if b.done and b.type in ["clinic","glasshouse"]:
+	for b in sites:
+		if not b.done: continue
+		var kind:String=b.type
+		if kind=="clinic" or kind=="glasshouse":
 			service_tick(b,dt)
-		elif b.done and b.type == "tower":
+		elif kind=="tower":
 			b.cd = maxf(0.0, float(b.cd) - dt)
 			if float(b.cd) <= 0.0:
 				var tp := tower_center(b)
@@ -3422,7 +3426,7 @@ func _sim(dt: float) -> void:
 					var heavy:bool=stronghold!=null and b.x<spawn_cell.x
 					b.cd = (1.45 if heavy else 0.88) if manned else (1.05 if stronghold!=null else 1.5)
 					_launch_arrow(tp,tg,tower_damage(int(b.lvl))*(2.1 if heavy and manned else 1.0))
-		elif b.done and b.type == "farm" and int(b.stage) == 1:
+		elif kind=="farm" and int(b.stage) == 1:
 			var gm := 1.0
 			if weather == "rain":
 				gm = 1.4
@@ -3433,6 +3437,9 @@ func _sim(dt: float) -> void:
 			b.grow = float(b.grow) + dt * gm
 			if float(b.grow) >= 60.0:
 				b.stage = 2
+	tracking_targets=false
+	combatants.clear()
+	attackers.clear()
 	# отрастание ягод и грибов
 	if int(time_s * 2.0) != int((time_s - dt) * 2.0):
 		_regrow(0.5)

@@ -148,11 +148,11 @@ func tick(dt: float) -> void:
 	var motion_dt := dt / maxf(1.0, w.speed / 1.5)
 	step_requested = false
 	attack_pose = maxf(0.0, attack_pose - motion_dt)
-	if kind in w.province.EXTRA:
-		w.province.behave(self,motion_dt)
-		return
 	if enemy!="" and w.stronghold!=null:
 		w.stronghold.enemy_tick(self,motion_dt)
+	elif kind in w.province.EXTRA:
+		w.province.behave(self,motion_dt)
+		return
 	else:
 		_tick_ai(motion_dt)
 	if not step_requested and alive:
@@ -468,15 +468,19 @@ func _raid_walk(dest: Vector2, speed: float, dt: float) -> void:
 		else:
 			rpath = PackedVector2Array()
 			rpath_i = 0
+	_follow_raid_path(dest,speed,dt)
+
+
+func _follow_raid_path(dest:Vector2,speed:float,dt:float)->void:
 	if rpath_i < rpath.size():
 		var tg: Vector2 = rpath[rpath_i]
 		var dd: Vector2 = tg - pos
-		if dd.length() < 6.0:
+		if dd.length_squared() < 36.0:
 			rpath_i += 1
 		else:
-			_step(dd.normalized(), speed, dt)
+			_step(dd, speed, dt)
 	else:
-		_step((dest - pos).normalized(), speed, dt)
+		_step(dest - pos, speed, dt)
 
 
 func _raid_ai(st: Dictionary, spd: float, dt: float) -> void:

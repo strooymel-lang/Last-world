@@ -516,12 +516,19 @@ func waves(dt:float) -> void:
 		w._raid_cleanup(false)
 		w.msg("Противник отступил")
 
-func enemy_tick(a,dt:float) -> void:
+func enemy_tick(a:Animal,dt:float) -> void:
 	if a.march_delay>0:
 		a.march_delay=maxf(0,a.march_delay-dt)
 		return
 	a.atk_cd=maxf(0,a.atk_cd-dt)
 	a.state="chase"
+	var distant:=not inside(w.cell_of(a.pos),14)
+	# During the approach the destination is fixed. Preserve the same path
+	# timer and all movement substeps without rebuilding the formation.
+	if distant and a.rpath_t>dt and a.rpath_i<a.rpath.size():
+		a.rpath_t-=dt
+		a._follow_raid_path(Vector2.ZERO,SPEED[a.enemy],dt)
+		return
 	var normal:=flank(a.rhome)
 	var tangent:=Vector2i(-normal.y,normal.x)
 	var lane:=0 if normal==Vector2i.DOWN else (7 if Vector2(tangent).dot(a.rhome-w.center_of(w.spawn_cell))>0 else -7)
@@ -532,7 +539,7 @@ func enemy_tick(a,dt:float) -> void:
 	var reach:=160.0 if ranged else 33.0
 	# у каждого врага своё место в строю перед стеной
 	var spread:=Vector2(tangent)*float(int(a.get_instance_id()%5)-2)*13.0
-	if not inside(w.cell_of(a.pos),14):
+	if distant:
 		a._raid_walk(w.center_of(breach)+Vector2(normal)*32+spread,SPEED[a.enemy],dt)
 		return
 	var b=w.buildings.get(w.bgrid[breach.y*w.W+breach.x])
