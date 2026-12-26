@@ -1,0 +1,110 @@
+Godot Engine v4.3.stable.official.77dcf97d8 - https://godotengine.org
+TextServer: Added interface "Dummy"
+TextServer: Added interface "ICU / HarfBuzz / Graphite (Built-in)"
+JoypadLinux: udev enabled and loaded successfully.
+Xshape 1.1 detected.
+Xinerama 1.1 detected.
+Xrandr 1.6 detected.
+Xrender 0.11 detected.
+Xinput 2.2 detected.
+XInput: Refreshing devices.
+XInput: No touch devices found.
+Detecting GPUs, set DRI_PRIME in the environment to override GPU detection logic.
+Only one GPU found, using default.
+WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver.
+     at: set_use_vsync (platform/linuxbsd/x11/gl_manager_x11.cpp:360)
+XcursorGetTheme could not get cursor theme
+Failed loading custom cursor: left_ptr
+Failed loading custom cursor: xterm
+Failed loading custom cursor: hand2
+Failed loading custom cursor: cross
+Failed loading custom cursor: watch
+Failed loading custom cursor: left_ptr_watch
+Failed loading custom cursor: fleur
+Failed loading custom cursor: dnd-move
+Failed loading custom cursor: crossed_circle
+Failed loading custom cursor: v_double_arrow
+Failed loading custom cursor: h_double_arrow
+Failed loading custom cursor: size_bdiag
+Failed loading custom cursor: size_fdiag
+Failed loading custom cursor: move
+Failed loading custom cursor: row_resize
+Failed loading custom cursor: col_resize
+Failed loading custom cursor: question_arrow
+ScreenSaver: DBus 1.12.20 detected.
+PortalDesktop: DBus 1.12.20 detected.
+Using "default" pen tablet driver...
+Shader 'CanvasSdfShaderGLES3' SHA256: 284b0e276a67b51feaea42360c473a3fc22d4a8702d8d7780345244d0a8d4008
+Shader 'SkeletonShaderGLES3' SHA256: a009cc3eaf41794e9e8829f3732964e078ec59273b789741a2c0ff3b72391642
+Shader 'ParticlesShaderGLES3' SHA256: 0e6b2640ece265fb8cecd61e76fa573b89b3095784f6c333c416e82a6266a07c
+Shader 'ParticlesCopyShaderGLES3' SHA256: 7443ca311827fd534b151955a1d413eabf5fae765d241530d7240c35143fd039
+Shader 'CopyShaderGLES3' SHA256: 8fa4f87d084d48f4145c1815bd5c63e6b91b5f390d2b46f5fde982c1d13844be
+Shader 'CubemapFilterShaderGLES3' SHA256: 1629134adeee1f1ea6059926f1075559bf4106029915570450586a679f32d72f
+Shader 'GlowShaderGLES3' SHA256: 4745a708fc59623d998e2d2eb15a29a36198017c9607b528cb44095c1519d61f
+Shader 'PostShaderGLES3' SHA256: 2888a838328e310230237ac6cc19b0a0506d04c4a8d8376c85778f20db4ff4b2
+Shader 'CanvasShaderGLES3' SHA256: 075b99033052275c3516be8ff46d87d1d742076ded11dc1c5ce7f3bec6d27dc7
+Shader 'CanvasOcclusionShaderGLES3' SHA256: cae0dffcf786862a828c7f36e5f4222909984c553461efa3af336cdef6cdb313
+Shader 'SceneShaderGLES3' SHA256: c79dc8b35f151a0968bfefcf7d734053854693320244b16ebf605bb96929a058
+Shader 'SkyShaderGLES3' SHA256: fb0c507cfdc9b549dba8d2092df6b5cf2eb266716f3bacb6b0be5cae05ef2e36
+OpenGL API 4.5 (Core Profile) Mesa 23.2.1-1ubuntu3.1~22.04.4 - Compatibility - Using Device: Mesa - llvmpipe (LLVM 15.0.7, 256 bits)
+
+TextServer: Primary interface set to: "ICU / HarfBuzz / Graphite (Built-in)".
+CORE API HASH: 966092234
+EDITOR API HASH: 444927587
+Loaded system CA certificates
+SHOT low_summer
+SHOT low_autumn
+SHOT low_winter
+SHOT low_night
+SHOT low_far
+SHOT medium_summer
+SHOT medium_autumn
+SHOT medium_winter
+SHOT medium_night
+SHOT medium_far
+RAYS hour 11.88 weather clear
+SHOT medium_rays
+SHOT ultra_summer
+SHOT ultra_autumn
+SHOT ultra_winter
+SHOT ultra_night
+SHOT ultra_far
+RAYS hour 11.88 weather clear
+SHOT ultra_rays
+SHOT low_zoo
+SHOT low_fog
+SHOT medium_zoo
+SHOT medium_fog
+SHOT ultra_zoo
+SHOT ultra_fog
+SHOT low_sea
+SHOT low_sea_rain
+SHOT low_sea_winter
+SHOT low_sea_night
+SHOT low_sea_far
+SHOT medium_sea
+SHOT medium_sea_rain
+SHOT medium_sea_winter
+SHOT medium_sea_night
+SHOT medium_sea_far
+SHOT ultra_sea
+SHOT ultra_sea_rain
+SHOT ultra_sea_winter
+SHOT ultra_sea_night
+SHOT ultra_sea_far
+SHOT low_work
+SHOT medium_work
+SHOT ultra_work
+SHOT low_fields
+SHOT low_fields_winter
+SHOT medium_fields
+SHOT medium_fields_winter
+SHOT ultra_fields
+SHOT ultra_fields_winter
+SHOT low_enemies
+SHOT medium_enemies
+SHOT ultra_enemies
+SHOT hud_warning
+XR: Clearing primary interface
+XR: Removed interface "Native mobile"
+XR: Removed interface "OpenXR"
