@@ -312,8 +312,7 @@ func ground(canvas:Node2D,view:Rect2i)->void:
 		for cell in w.stronghold.streets:
 			if not view.has_point(cell) or w.bgrid[cell.y*w.W+cell.x]!=0 or not w.stronghold.paved(cell): continue
 			var mask:int=w.stronghold.streets[cell]
-			if cell.distance_squared_to(w.spawn_cell)<=5: mask=255
-			var size:=Vector2(70,48) if cell.x==w.spawn_cell.x else Vector2(48,48)
+			var size:=Vector2(48,48)
 			canvas.draw_texture_rect(_trail_tile(mask,absi(cell.x+cell.y)%3),Rect2(w.center_of(cell)-size/2,size),false,tone)
 	for cell in junctions:
 		if not view.has_point(cell): continue

@@ -2201,6 +2201,7 @@ func finish_building(b: Dictionary) -> void:
 
 
 func refund_fraction(b: Dictionary) -> float:
+	if b.get("starter",false): return 0.0
 	# готовое здание возвращает половину; стройка, которую отменили, — от 100% (ещё не начата) до 50% (больше половины готово)
 	if b.done:
 		return 0.5
@@ -2476,6 +2477,7 @@ func find_damaged(pos: Vector2, who) -> Variant:
 		if not b.done or float(b.get("wounds",0))<=0 or not (auto_build or b.get("fix",false)): continue
 		if villagers.any(func(v):return v!=who and v.alive and v.goal=="mend" and int(v.gdata.get("bid",0))==b.id): continue
 		var d:=pos.distance_to(Vector2(b.x*T,b.y*T))+(0.0 if b.type in ["gate","wall"] else 100000.0)
+		if b.get("fix",false): d-=200000.0
 		if d<bd:
 			bd=d
 			best=b
@@ -3290,8 +3292,13 @@ func _sim(dt: float) -> void:
 	tracking_targets=true
 	target_count=-1
 	scanning_residents=true
+	var inspected=selected.get("ref")
 	for v in villagers.duplicate():
-		v.tick(dt)
+		if is_same(v,inspected) and dt>0:
+			var old:=Vector4(v.hunger,v.thirst,v.energy,v.warmth)
+			v.tick(dt)
+			v.rates=(Vector4(v.hunger,v.thirst,v.energy,v.warmth)-old)/dt
+		else: v.tick(dt)
 		v.reveal_cd -= dt
 		if v.reveal_cd <= 0.0 and stronghold==null:
 			v.reveal_cd = 0.5
@@ -3328,7 +3335,9 @@ func _sim(dt: float) -> void:
 					continue
 		a.lod_dt=0
 		var previous: Vector2 = a.pos
+		var stamina:=a.stam
 		a.tick(elapsed)
+		if is_same(a,inspected): a.stam_rate=(a.stam-stamina)/maxf(elapsed,0.0001)
 		a.velocity = (a.pos-previous)/maxf(elapsed,0.0001)
 		if not a.alive:
 			a.unlink()
@@ -4524,7 +4533,6 @@ func _draw() -> void:
 					2:
 						_draw_building(it[2])
 						_structure_fx(it[2])
-						if it[2].type=="depot" and it[2].done: _yard(it[2])
 					3:
 						_draw_obj(it[2])
 					4:
@@ -4632,6 +4640,16 @@ func disc(at:Vector2,r:float,color:Color,canvas:CanvasItem=null)->void:
 		img.generate_mipmaps()
 		disc_tex=ImageTexture.create_from_image(img)
 	(canvas if canvas!=null else self).draw_texture_rect(disc_tex,Rect2(at-Vector2(r,r),Vector2(r*2,r*2)),false,color)
+
+func _shrub(base:Vector2,stage:int)->void:
+	var tone:Color=[Color("a3c650"),Color("648d34"),Color("d78638"),Color("958375")][season()]
+	for j in range(-1-stage,2+stage):
+		var leaf:=base+Vector2(3*j,absi(j)-5-3*stage)
+		draw_line(base,leaf,Color("674529"),1.4)
+		if season()!=3:
+			disc(leaf,2.5+stage,tone.darkened(0.22))
+			if G.texture_slot()>0: disc(leaf-Vector2(1,1),2+stage,tone)
+			if stage==2 and j%2==0: disc(leaf+Vector2(1,1),1.35,Color("dd4836"))
 
 func _sapling(p:Vector2,stage:int,evergreen:bool)->void:
 	var top:=p-Vector2(0,10+stage*9)
@@ -4797,7 +4815,7 @@ func _draw_obj(o: Dictionary) -> void:
 		var u:float=anim_t*3+o.x
 		draw_circle(bc+Vector2(sin(u)*9,-24+cos(u*1.5)*3),0.85,Color("f3cc68"))
 	if t=="bush" and int(o.amt)==0 and float(o.rg)>8:
-		_sapling(bc,mini(2,int(o.rg/13.0)),false)
+		_shrub(bc,mini(2,int(o.rg/13.0)))
 		if sway: draw_set_transform(Vector2.ZERO)
 		return
 	if (t == "ruin" or t == "cave") and int(o.amt) <= 0:
@@ -5368,7 +5386,12 @@ func _art_height(kind:String,level:int,base:int)->int:
 	return base
 
 # [текстура, участок, размер на карте] того же рисунка, каким здание выглядит готовым
+const YARDS:=[preload("res://assets/end60.webp"),preload("res://assets/end144.webp"),preload("res://assets/end306.webp")]
+
 func _building_art(b: Dictionary, level: int, tex: Texture2D, fw: int, fh: int) -> Array:
+	if b.type=="depot":
+		var yard:Texture2D=YARDS[G.texture_slot()]
+		return [yard,Rect2(Vector2.ZERO,yard.get_size()),Vector2(102,68) if b.sx>=b.sy else Vector2(76,76)]
 	if b.type=="wall":
 		return [Skins.atlas("walls"), Skins.wall_region(level, wall_mask(Vector2i(b.x,b.y))), Vector2(32,40)]
 	if b.type=="gate":
@@ -5558,9 +5581,9 @@ func _draw_building(b: Dictionary) -> void:
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		if b.type=="wall" or b.type=="gate":
+		if b.type in ["wall","gate","depot"]:
 			var piece := _building_art(b, blv, tex, fw, fh)
-			_blit(piece[0], piece[1], piece[2], Vector2(bx,by))
+			_blit(piece[0], piece[1], piece[2], Vector2(bx,by),b.type=="depot" and bflip)
 		elif G.painted(b.type) and cf_lit:
 			tiers.paint(self,b.type,blv,Vector2(bx,by),bflip,longitudinal)
 			if b.type=="house" and G.settings.motion>1 and camera.zoom.x>=0.85:
@@ -5704,6 +5727,9 @@ func _draw_overlay() -> void:
 			PenArt.draw(self, Rect2(c.x*T, c.y*T, sx*T, sy*T), season()==3, false, Color(1, 1, 1, 0.6))
 		elif t == "farm":
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
+		elif t=="depot":
+			var yard:=_building_art({"type":t,"sx":sx,"sy":sy},level,tex,fw,tex.get_height())
+			_blit(yard[0],yard[1],yard[2],bc,grot>=2,Color(1,1,1,0.72))
 		elif G.painted(t):
 			tiers.paint(self,t,level,bc,grot>=2,sy>sx,1.0,0.72)
 		elif G.classic_rich() and G.Ultra.ART.has(t):
@@ -6078,18 +6104,6 @@ func smoke_at(p:Vector2, tint:Color, strength:float)->void:
 	for i in count:
 		var t:=fposmod(anim_t*0.42+p.x*0.03+float(i)/count,1.0)
 		draw_circle(p+Vector2(t*6+sin(t*6+p.y)*2,-t*25),2+4*t,Color(tint,strength*(1-t)*0.38))
-
-func _yard(b:Dictionary)->void:
-	var p:=Vector2((b.x+1.5)*T,(b.y+2)*T-4)
-	for dx in [-22,22]:
-		draw_line(p+Vector2(dx,0),p+Vector2(dx,-22),Color("65412a"),3)
-	draw_rect(Rect2(p-Vector2(26,23),Vector2(52,7)),Color("275f60"))
-	for i in 6:
-		draw_rect(Rect2(p+Vector2(i*9-26,-23),Vector2(4,7)),Color("cbb680"))
-	draw_rect(Rect2(p-Vector2(22,7),Vector2(44,7)),Color("945b34"))
-	for i in 3:
-		draw_line(p+Vector2(-19,-9-3*i),p+Vector2(1,-9-3*i),Color("e1af69"),2)
-	draw_rect(Rect2(p+Vector2(7,-14),Vector2(9,7)),Color("b5824e"))
 
 func supply_summary()->String:
 	var rows:=PackedStringArray()

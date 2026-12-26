@@ -67,6 +67,7 @@ const ACCEL := 95.0
 const BRAKE := 150.0
 const WALK_FRAMES := 8
 var w
+var stam_rate:=0.0
 var stam := 100.0
 var rest_t := 0.0
 var angry_t := 0.0

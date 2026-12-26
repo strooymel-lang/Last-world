@@ -12,9 +12,6 @@ func street_plan()->void:
 		for y in [-7,0,7]:
 			var h:Vector2i=w.spawn_cell+Vector2i(i,y)
 			streets[h]=int(streets.get(h,0))|17
-	for x in range(-2,3):
-		for y in range(-2,3):
-			streets[w.spawn_cell+Vector2i(x,y)]=85
 
 func reserved(c:Vector2i,kind:String)->bool:
 	for x in G.BUILD[kind].size[0]:
@@ -56,9 +53,12 @@ func foundation() -> void:
 		for x in range(-R-2,R+3):
 			var c: Vector2i=w.spawn_cell+Vector2i(x,y)
 			var i: int=c.y*w.W+c.x
+			var dist:=maxi(absi(x),absi(y))
+			if dist>R and dist>R+1+sin(x*0.57+y*0.46): continue
 			w.objs[i]=null
 			w.solid[i]=0
-			w.tiles[i]=G.T_GRASS
+			if w.tiles[i] not in [G.T_DARK,G.T_GRASS,G.T_DIRT]:
+				w.tiles[i]=G.T_DARK if sin(x*0.5)+cos(y*0.75)>1.05 else G.T_GRASS
 			if maxi(abs(x),abs(y))<=R+1: w.revealed[i]=1
 	data.quarters=true
 	street_plan()
@@ -151,6 +151,7 @@ const PLAN := [
 func found_village() -> void:
 	data.growth=true
 	data.road=1
+	data.palisade=0
 	data.gate=0
 	w.auto_build=true
 	w.raid_cd=240.0
@@ -178,7 +179,26 @@ func found_village() -> void:
 func paved(c: Vector2i) -> bool:
 	if not data.get("growth",false): return true
 	var d: Vector2i=c-w.spawn_cell
-	return maxi(absi(d.x),absi(d.y))<=int(data.get("road",1))
+	var reach:=int(data.get("road",1))
+	return reach>1 and d.length_squared()<=reach*reach
+
+# Стартовый частокол растёт небольшими группами. Сохранённый курсор
+# не позволяет застроить снесённую игроком секцию повторно.
+var border: Array=[]
+func raise_fence()->void:
+	if not data.has("palisade") or w.raid_on: return
+	var cursor:=int(data.palisade)
+	if cursor>=8*R: return
+	if border.is_empty(): border=ring()
+	for i in range(cursor,mini(cursor+4,border.size())):
+		data.palisade=i+1
+		var c:Vector2i=border[i]
+		if not w.can_place("wall",c) or data.get("gaps",[]).any(func(g):return Vector2i(g[1],g[2])==c): continue
+		if w.villagers.any(func(v):return v.cell()==c): continue
+		var crossroad:bool=c.x==w.spawn_cell.x or c.y==w.spawn_cell.y
+		var b=ready_build("gate" if crossroad else "wall",c)
+		b.starter=true
+		if c==gate(): data.gate=b.id
 
 # Секции периметра: сначала ворота, дальше по кругу от них.
 func ring() -> Array:
@@ -267,6 +287,8 @@ func has_done(kind: String) -> bool:
 
 func restore(saved: Dictionary) -> void:
 	data.merge(saved,true)
+	if data.get("growth",false) and not data.has("palisade") and not data.get("gaps",[]).size() and total("wall")+total("gate")==0 and not data.get("held",0):
+		data.palisade=0
 	if data.get("quarters",false): street_plan()
 	data.gate=int(data.gate)
 	w.revealed.fill(1)
@@ -327,6 +349,7 @@ func economy(seconds:float) -> void:
 	data.audit=float(data.get("audit",0))-seconds
 	if data.audit<=0:
 		data.audit=1
+		raise_fence()
 		medals()
 		if data.age>=float(data.get("expansion_at",60)):
 			data.expansion_at=data.age+60
@@ -425,7 +448,7 @@ func launch() -> void:
 	var wave:int=w.raid_wave
 	var n:int=w.wave_size(3*mini(36,5+int(wave*0.8)))
 	# пока стены не замкнуты, на растущее поселение идёт отряд по силам его стражи
-	if data.get("growth",false) and perimeter_left()>0:
+	if data.get("growth",false) and (perimeter_left()>0 or (data.has("palisade") and not has_done("barracks"))):
 		var fighters: int=w.villagers.filter(func(v):return v.alive and G.is_fighter(v.prof)).size()
 		n=mini(n,maxi(3,fighters+2))
 	for j in n:
@@ -690,11 +713,15 @@ func draw_rain()->void:
 
 const TITLES:=["Первая сотня","Пять штурмов","Гроза великанов","Застройщик","Шумный город","Несломанные ворота"]
 const TERMS:=["Победить 100 врагов","Отразить 5 волн","Победить разрушителя","Завершить 4 стройки","Вырастить до 16 жителей","Удержать ворота в 3 боях"]
+const GOALS:=[100,5,1,4,16,3]
+func progress()->Array:
+	return [data.get("kills",0),data.get("wins",0),data.get("giants",0),data.get("built",0),w.villagers.size(),data.get("held",0)]
+
 func medals()->void:
 	if not data.has("earned"): data.earned=[]
-	var flags:=[data.get("kills",0)>=100,data.get("wins",0)>=5,data.get("giants",0)>0,data.get("built",0)>=4,w.villagers.size()>=16,data.get("held",0)>=3]
+	var flags:=progress()
 	for i in flags.size():
-		if not flags[i] or TITLES[i] in data.earned: continue
+		if flags[i]<GOALS[i] or TITLES[i] in data.earned: continue
 		data.earned.append(TITLES[i])
 		data.gems=int(data.get("gems",0))+1
 		if i==0:

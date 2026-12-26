@@ -33,7 +33,7 @@ static func draw(w, v, contact: Vector2, tool_kind: String, chips: Color) -> voi
 	var reach:Vector2=contact-hand
 	var edge:=Vector2(0.36*side,-0.52) if tool_kind=="axe" else Vector2(0.32*side,-0.55)
 	var angle:=reach.angle()-edge.angle()-side*1.95*(1-s)
-	var length:=clampf(reach.length()/edge.length(),13,32)
+	var length:=clampf(reach.length()/edge.length(),12,24)
 	if face==1: Items.draw(w,tool_kind,hand,angle,length,Color.WHITE,side<0)
 	_body(w,v,face,side,lean)
 	if face!=1: Items.draw(w,tool_kind,hand,angle,length,Color.WHITE,side<0)
@@ -41,7 +41,7 @@ static func draw(w, v, contact: Vector2, tool_kind: String, chips: Color) -> voi
 		var k := (phase - 0.49) / 0.19
 		for i in 4:
 			var out := Vector2(-side * (2.0 + i * 1.7), -3.0 - (i % 2) * 3.0) * k * 2.2 + Vector2(0, 9.0 * k * k)
-			w.draw_rect(Rect2(contact + out, Vector2(1.6, 1.6)), Color(chips, 1.0 - k))
+			w.draw_rect(Rect2(hand+reach.limit_length(length*edge.length()) + out, Vector2(1.6, 1.6)), Color(chips, 1.0 - k))
 
 
 # фигура стоит на месте: только лёгкий наклон вокруг ступней, размер не меняется

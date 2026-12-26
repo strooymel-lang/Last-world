@@ -279,6 +279,66 @@ func _crest(canvas:Control, victory:bool, progress:float)->void:
 		canvas.draw_circle(Vector2(0,5),2,dark)
 	canvas.draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
 
+func _defeat()->void:
+	_close_panel()
+	panel_kind="Посёлок погиб"
+	holder.show()
+	for side in ["left","right","top","bottom"]: holder.add_theme_constant_override("margin_"+side,0)
+	var shade:=ColorRect.new()
+	shade.color=Color("080711bd")
+	holder.add_child(shade)
+	var art:=TextureRect.new()
+	art.texture=load("res://assets/end800.webp")
+	art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	art.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	art.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	holder.add_child(art)
+	var resize_art:=func():
+		var h:=minf(holder.size.y,holder.size.x*0.8)
+		art.custom_minimum_size=Vector2(h*1.25,h)
+	holder.resized.connect(resize_art)
+	resize_art.call()
+	for i in 2:
+		var line:=Label.new()
+		line.text="Посёлок погиб" if i==0 else "Все жители погибли  ·  Пережито дней %d"%world.day_num()
+		line.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		line.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		line.add_theme_font_size_override("font_size",24 if i==0 else 19)
+		line.modulate=Color("ffe6b7")
+		art.add_child(line)
+		line.anchor_right=1
+		line.anchor_top=0.345 if i==0 else 0.46
+		line.anchor_bottom=line.anchor_top+0.09
+	var sparks:=Control.new()
+	sparks.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	art.add_child(sparks)
+	sparks.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sparks.draw.connect(func():
+		var t:=float(sparks.get_meta("time",0.0))
+		for i in 24:
+			var u:=fposmod(t*(1+i%3)+i*0.618,1)
+			var x:=0.5+0.093*sin(i*44.0)+0.017*sin(u*5+i)
+			var pos:=sparks.size*Vector2(x,0.704-u*0.15)
+			sparks.draw_circle(pos,1+i%2,Color(1,0.49+0.4*u,0.15,sin(PI*u)*0.9)))
+	var cycle:=sparks.create_tween().set_loops()
+	cycle.tween_method(func(t:float):
+		sparks.set_meta("time",t)
+		sparks.queue_redraw()
+		art.self_modulate=Color(1,0.95+0.05*cos(t*TAU*2),0.93+0.07*cos(t*TAU*2)),0.0,1.0,5.0)
+	var leave:=_btn("В главное меню",func(): get_tree().change_scene_to_file("res://scenes/menu.tscn"))
+	art.add_child(leave)
+	leave.anchor_left=0.25
+	leave.anchor_right=0.75
+	leave.anchor_top=0.77
+	leave.anchor_bottom=0.86
+	leave.disabled=true
+	shade.modulate.a=0
+	art.modulate.a=0
+	var fade:=art.create_tween().set_parallel()
+	fade.tween_property(shade,"modulate:a",1,0.32)
+	fade.tween_property(art,"modulate:a",1,0.42)
+	fade.chain().tween_callback(func():leave.disabled=false)
+
 func _on_game_over() -> void:
 	over = true
 	world.frozen=true
@@ -289,7 +349,10 @@ func _on_game_over() -> void:
 	if not world.won: G.delete_save()
 	G._fade_out=1.0
 	G.game_music(G.TRACKS.find("triumph" if world.won else "frost"))
-	var box := _open_panel("Посёлок процветает" if world.won else "Посёлок погиб")
+	if not world.won:
+		_defeat()
+		return
+	var box := _open_panel("Посёлок процветает")
 	var crest:=Control.new()
 	crest.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	crest.custom_minimum_size=Vector2(256,84)
@@ -740,11 +803,17 @@ func _build_ui() -> void:
 	card.position = Vector2(10, 0)
 	card.offset_left = 10
 	card.offset_bottom = -72
-	card.custom_minimum_size.x = 360
+	card.custom_minimum_size.x = 410
 	card.visible = false
 	root.add_child(card)
 	card_box = VBoxContainer.new()
-	card.add_child(card_box)
+	var scroller:=ScrollContainer.new()
+	scroller.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	card.add_child(scroller)
+	card_box.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroller.add_child(card_box)
+	card_box.minimum_size_changed.connect(func():
+		scroller.custom_minimum_size.y=minf(card_box.get_combined_minimum_size().y,card.get_viewport_rect().size.y-180))
 
 	holder = MarginContainer.new()
 	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1009,14 +1078,14 @@ func _show_build() -> void:
 	box.add_child(choice)
 	var auto := _btn("Жители сами: ВКЛ" if world.auto_build else "Жители сами: ВЫКЛ", _toggle_auto_build, 0, "BtnGo" if world.auto_build else "BtnMenu")
 	var waiting: int = world.restore_count()
-	var all := _btn("Отстроить всё (%d)" % waiting, _restore_all, 0, "BtnBuild")
+	var all := _btn("Восстановить всё (%d)" % waiting, _restore_all, 0, "BtnBuild")
 	all.disabled = waiting == 0
 	for button in [auto, all]:
 		button.custom_minimum_size.y = 54
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choice.add_child(button)
 	var note := Label.new()
-	note.text = "Строители сами возводят, улучшают ратушу и восстанавливают разрушенное." if world.auto_build else "Вы решаете сами. «Отстроить всё» - строители вернут разрушенное и починят повреждённое."
+	note.text = "Строители сами возводят, улучшают ратушу и восстанавливают разрушенное." if world.auto_build else "Вы решаете сами. «Восстановить всё» - строители вернут разрушенное и починят повреждённое."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD
 	note.add_theme_font_size_override("font_size", 15)
 	box.add_child(note)
@@ -1284,7 +1353,7 @@ func _show_villager(v: Villager) -> void:
 	for k in v.carry:
 		ip.append("%s %d" % [G.RES_NAME[k], int(v.carry[k])])
 	for k in v.tools:
-		ip.append(str(G.RES_NAME[k]))
+		ip.append("%s %d/%d"%[G.RES_NAME.get(k,k),v.remaining(k),v.TOOL_LIFE])
 	inv.text = "Несёт: " + (", ".join(ip) if not ip.is_empty() else "ничего")
 	box.add_child(inv)
 	var private_items:=PackedStringArray()
@@ -1464,7 +1533,38 @@ func _show_map() -> void:
 
 
 # =================================================================== карточка выбранного
+var card_damage:=0
+func _person(v:Villager)->String:
+	var gear:=PackedStringArray()
+	for item in v.tools:
+		gear.append("%s %d/%d"%[G.RES_NAME.get(item,item),v.remaining(item),v.TOOL_LIFE])
+	if gear.is_empty(): gear.append("Базовый инструмент без износа" if v.work_kind in ["gather","build","mend","upgrade","mine"] else "Нет инструментов")
+	if G.is_fighter(v.prof): gear.append("Броня %d/100"%v.armor)
+	if v.prof=="archer": gear.append("Стрелы %d"%v.arrows)
+	var info:="%d л. · Здоровье %d/%d · Навык %.1f\nЗа секунду игры\nЕда %d (%+.3f) · Вода %d (%+.2f)\nЭнергия %d (%+.2f) · Тепло %d (%+.2f)\n%s\n%s"%[v.age,ceili(v.hp),v.hp_limit(),v.sk(v.prof),v.hunger,v.rates.x,v.thirst,v.rates.y,v.energy,v.rates.z,v.warmth,v.rates.w,", ".join(gear),v.status_text()]
+	if v.mounted: info+="\nБелый конь · скорость +38%% · %s"%("привал %d с"%ceili(v.saddle_rest) if v.saddle_rest>0 else "в седле")
+	return info
+
+func _beast(a:Animal)->String:
+	var st:Dictionary=Animal.STATS[a.kind]
+	var text:="Здоровье %d/%d"%[ceili(a.hp),a.maxhp]
+	if a.enemy!="":
+		var f=world.stronghold
+		text+=" · Осада\nСкорость %d · Урон %.1f"%[f.SPEED[a.enemy],f.DAMAGE[a.enemy]*(1+minf(world.raid_wave-1,30)*0.023)]
+	else:
+		text+=" · Мясо %d\nСкорость %d · Урон %d\n%s · %s"%[st.meat,st.speed,st.dmg,st.aggr,a.state_text()]
+		if a.livestock() and not world.short_of_food(): text+="\nЗапасов достаточно. Охота пока не нужна."
+	text+="\nЭнергия %d/100 (%+.1f/с)\nЕда, вода и тепло не расходуются.\nСнаряжение без износа."%[maxf(0,a.stam),a.stam_rate if a.stam>0 else 0.0]
+	return text
+
+func _repair(site:Dictionary)->void:
+	if not world.buildings.has(site.id) or site.get("wounds",0)<=0: return
+	site.fix=true
+	_toast("Ремонт после волны" if world.raid_on else "Заявка на ремонт принята")
+	_show_card()
+
 func _show_card() -> void:
+	card_box.get_parent().scroll_vertical=0
 	crew_label = null
 	for c in card_box.get_children():
 		c.queue_free()
@@ -1494,23 +1594,17 @@ func _show_card() -> void:
 		"villager":
 			var v: Villager = s.ref
 			title.text = "%s — %s" % [v.vname, ("Конный рыцарь" if v.mounted else G.PROF_NAME[v.prof])]
-			body.text = "%d л. · Здор. %d · Еда %d · Вода %d · Энергия %d · Тепло %d\nНавык: %.1f · Инструменты: %s\nЗадача: %s" % [v.age, int(v.hp), int(v.hunger), int(v.thirst),
-				int(v.energy), int(v.warmth), v.sk(v.prof), ", ".join(v.tools.keys()) if not v.tools.is_empty() else ("базовый" if v.work_kind in ["gather","build","mend","upgrade","mine"] else "нет"), v.status_text()]
-			if v.mounted: body.text+="\nБелый конь · скорость +38%% · %s"%("привал %d с"%ceili(v.saddle_rest) if v.saddle_rest>0 else "в седле")
+			body.text=_person(v)
 			card_box.add_child(_btn("Подробнее / профессия", _show_villager.bind(v)))
 		"animal":
 			var a: Animal = s.ref
 			var st: Dictionary = Animal.STATS[a.kind]
 			title.text = str(st.name)
-			body.text = "Здоровье %d/%d · Скорость %d · Урон %d\nНрав: %s\nСостояние: %s · Мясо: %d" % [int(a.hp), int(a.maxhp),
-				int(st.speed), int(st.dmg), str(st.aggr), a.state_text(), int(st.meat)]
+			body.text=_beast(a)
 			if a.enemy!="":
 				title.text=world.stronghold.NAMES[a.enemy]
-				body.text="Осада · Здоровье %d / %d"%[ceili(a.hp),int(a.maxhp)]
 				return
-			if a.livestock() and not world.short_of_food():
-				body.text+="\nЗапасов достаточно. Охота пока не нужна."
-			elif a.kind!="shark" and (a.livestock() or a.hostile() or a.kind in ["bird","bandit"]):
+			if a.kind!="shark" and ((a.livestock() and world.short_of_food()) or a.hostile() or a.kind in ["bird","bandit"]):
 				card_box.add_child(_btn("Отправить лучника" if a.kind=="bird" else ("Позвать охотника" if a.livestock() else "Позвать стражу"), _order.bind("hunt")))
 		"building":
 			var b: Dictionary = s.ref
@@ -1533,6 +1627,13 @@ func _show_card() -> void:
 				if b.type=="tower":
 					title.text=("Тяжёлая" if b.x<world.spawn_cell.x else "Скорострельная")+" вышка · Ур. %d"%card_level
 					txt+=" · "+("Лучник на посту" if fort.staffed(b) else "Нет лучника")
+			card_damage=ceili(b.get("wounds",0))
+			if b.done and card_damage>0:
+				var cost:=ceili(card_damage/(80.0 if fort!=null else 40.0))
+				if b.get("fix",false):
+					txt+="\n"+("Ремонт после боя" if world.raid_on else ("Нужен строитель" if not world.villagers.any(func(v):return v.alive and v.prof=="builder") else ("Нужна древесина" if world.get_stock("wood")==0 else "В очереди на ремонт")))
+				else:
+					card_box.add_child(_btn("Восстановить · %d дер."%cost,_repair.bind(b),0,"BtnBuild"))
 			if b.done and b.type == "farm":
 				txt += "\n" + ["Поле пустое — нужен фермер", "Растёт: %d%%" % int(float(b.grow) / 60.0 * 100.0), "Урожай созрел!"][int(b.stage)]
 			elif b.done and b.type == "house":
@@ -1582,7 +1683,7 @@ func _show_card() -> void:
 			if is_gate: return
 			card_box.add_child(_btn("Перенести", _start_move.bind(b)))
 			if b.done:
-				card_box.add_child(_btn("Снести (вернёт половину)", _demolish.bind(b)))
+				card_box.add_child(_btn("Снести без возврата" if b.get("starter",false) else "Снести (вернёт половину)", _demolish.bind(b)))
 			else:
 				card_box.add_child(_btn("Отменить стройку (вернёт %d%%)" % int(round(world.refund_fraction(b) * 100.0)), _demolish.bind(b)))
 		"remains":
@@ -1750,6 +1851,10 @@ func _process(delta: float) -> void:
 		_night_warning()
 		_refresh_inventory()
 		_refresh_detail()
+		if card.visible and world.selected.get("kind")=="villager":
+			card_box.get_child(1).text=_person(world.selected.ref)
+		if card.visible and world.selected.get("kind")=="animal":
+			card_box.get_child(1).text=_beast(world.selected.ref)
 		if card.visible and world.selected.get("kind")=="horse":
 			if world.horse_pos==Vector2.ZERO:
 				world.selected={}
@@ -1760,7 +1865,7 @@ func _process(delta: float) -> void:
 			if not world.buildings.has(site.id):
 				world.selected={}
 				card.visible=false
-			elif (not site.done or float(site.upg)>0) != (crew_label != null):
+			elif card_damage!=ceili(site.get("wounds",0)) or (not site.done or float(site.upg)>0) != (crew_label != null):
 				_show_card()
 			elif crew_label != null:
 				crew_label.text = world.site_caption(site)
@@ -1818,6 +1923,14 @@ func _process(delta: float) -> void:
 		fx_ctl.queue_redraw()
 
 
+func _fit_status(label:Label,compact:String)->void:
+	var font:=label.get_theme_font("font")
+	var width:=maxf(label.size.x-6,1)
+	var px:=16
+	if font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>width: label.text=compact
+	while px>11 and font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>width: px-=1
+	if label.get_theme_font_size("font_size")!=px: label.add_theme_font_size_override("font_size",px)
+
 func _update_hud() -> void:
 	if over: return
 	fx_ctl.queue_redraw()
@@ -1858,6 +1971,8 @@ func _update_hud() -> void:
 		lbl_pop.text += " · "+world.wave_title()
 	btn_hints.text = "Советы (%d)" % mini(world.hint_unread, 99) if world.hint_unread > 0 else "Советы"
 	btn_chat.text = "Чат (%d)" % mini(world.chat_unread, 99) if world.chat_unread > 0 else "Чат"
+	_fit_status(lbl_time,"Д%d %02d:%02d %s %d° %d FPS"%[world.day_num(),int(h),int(fmod(h,1)*60),World.SEASON_NAME[world.season()],roundi(world.ambient_temp()),Engine.get_frames_per_second()])
+	_fit_status(lbl_pop,lbl_pop.text.replace("Жителей: ","Жит. ").replace("Волна №","№").replace("Врагов: ","Вр. "))
 	if build_type != "" and not world.ghost.is_empty():
 		var ok: bool = bool(world.ghost.get("ok", false))
 		build_label.modulate = Color(1, 1, 1) if ok else Color(1, 0.75, 0.7)
@@ -1913,22 +2028,45 @@ func chronicle()->void:
 	reward.add_child(_rich("Каждые два отражённых штурма дают ещё один алмаз.",18))
 	page.add_child(reward)
 	page.add_child(_rich("Волна %d    Отбито %d    Врагов побеждено %d    Гномов %d\nЖителей %d    Погибло %d    Ворота удержаны %d раз"%[world.raid_wave,d.get("wins",0),d.get("kills",0),d.get("giants",0),world.villagers.size(),world.dead_count,d.get("held",0)]))
-	page.add_child(_rich("[color=#89daed]Алмазы  %d[/color]    Улучшения действуют на весь гарнизон и жителей"%d.get("gems",0)))
-	var hire:=_btn("Спартанец · 10 алмазов",func():
+	var gems:=int(d.get("gems",0))
+	page.add_child(_rich("[color=#89daed][b]Магазин  ·  Алмазов %d[/b][/color]    Покупки действуют в этом мире"%gems,21))
+	var needs:=""
+	if gems<10: needs="Не хватает %d алм."%(10-gems)
+	elif not world.has_station("barracks"): needs="Нужна казарма"
+	elif world.free_beds()<1: needs="Нет свободной кровати"
+	_offer(page,"Спартанец",10,needs,func():
 		if f.recruit(): chronicle()
-		else: world.msg("Нужны готовая казарма, свободная кровать и 10 алмазов."))
-	hire.disabled=d.get("gems",0)<10
-	page.add_child(hire)
-	var labels:={"health":"+10 к здоровью","armor":"−5% урона от ударов","potion":"Зелье всем  +65 HP","quiver":"Залп на 10 с быстрее"}
+		else: _toast("Проверьте путь к казарме и свободные кровати"))
+	var labels:={"health":"+10 к запасу здоровья","armor":"−5% урона от ударов","potion":"Зелье всем · до +65 здоровья","quiver":"Перезарядка залпа −10 с"}
 	for key in labels:
 		var price:int=f.PRICES[key]
-		var cap:bool=key!="potion" and d.get(key,0)>=3
-		var btn:=_btn("%s   ·   %d алм.   %s"%[labels[key],price,"" if key=="potion" else "%d/3"%d.get(key,0)],buy_upgrade.bind(key))
-		btn.disabled=cap or d.get("gems",0)<price or (key=="potion" and not world.villagers.any(func(v):return v.hp<v.hp_limit()))
-		page.add_child(btn)
+		var caption:String=labels[key]
+		needs=""
+		if key!="potion":
+			caption+="  ·  %d/3"%d.get(key,0)
+			if d.get(key,0)>=3: needs="Максимум"
+		elif not world.villagers.any(func(v):return v.hp<v.hp_limit()): needs="Все здоровы"
+		if needs=="" and price>gems: needs="Не хватает %d алм."%(price-gems)
+		_offer(page,caption,price,needs,buy_upgrade.bind(key))
+	page.add_child(HSeparator.new())
+	page.add_child(_rich("[color=#ffcf75][b]Достижения  ·  Как заработать алмазы[/b][/color]",21))
+	page.add_child(_rich("За каждую цель автоматически начисляется 1 алмаз один раз."))
+	var counters:Array=f.progress()
 	for i in f.TITLES.size():
-		var prefix: String="[color=#ffcf75]Получено[/color]" if f.TITLES[i] in d.get("earned",[]) else "+1 алмаз"
-		page.add_child(_rich("%s  •  %s  —  %s"%( [prefix,f.TITLES[i],f.TERMS[i]] )))
+		var done:bool=f.TITLES[i] in d.get("earned",[])
+		var status:String="[color=#90dfaa]Награда получена[/color]" if done else "%d / %d"%[mini(counters[i],f.GOALS[i]),f.GOALS[i]]
+		page.add_child(_rich("[b]%s[/b]  ·  %s  ·  %s%s"%[f.TITLES[i],f.TERMS[i],status,"  ·  Ещё 20 дерева и 20 камня" if i==0 else ""]))
+
+func _offer(page:VBoxContainer,caption:String,price:int,reason:String,action:Callable)->void:
+	var row:=HBoxContainer.new()
+	page.add_child(row)
+	var info:=_rich("%s   ·   [color=#89daed]%d алм.[/color]"%[caption,price],18)
+	info.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	row.add_child(info)
+	var buy:=_btn("Купить" if reason=="" else reason,action,256,"BtnGo")
+	buy.disabled=reason!=""
+	buy.add_theme_color_override("font_disabled_color",Color("eddab6"))
+	row.add_child(buy)
 
 func buy_upgrade(key:String)->void:
 	if world.stronghold.buy(key): chronicle()

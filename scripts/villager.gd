@@ -109,6 +109,20 @@ var goal := ""
 var gdata := {}
 var carry := {}
 var tools := {}
+var rates:=Vector4.ZERO
+const TOOL_LIFE:=100
+func remaining(item:String)->int:
+	if not tools.has(item): return 0
+	return TOOL_LIFE if tools[item] is bool else int(tools[item])
+
+func use_tool(item:String)->void:
+	if not tools.has(item): return
+	var left:=remaining(item)-1
+	if left>0: tools[item]=left
+	else:
+		tools.erase(item)
+		bubble("Сломано · "+str(G.RES_NAME.get(item,item)))
+
 var pocket:Dictionary={}
 var trade_after:=0.0
 var home := 0
@@ -1460,6 +1474,7 @@ func _finish_work() -> void:
 		"mine":
 			var res: String = str(gdata.res)
 			var n: int = 2 + (1 if tools.has("pickaxe") else 0)
+			use_tool("pickaxe")
 			carry[res] = int(carry.get(res, 0)) + n
 			w.fx_text(pos, "+%d %s" % [n, G.RES_NAME[res]], Color(1, 0.95, 0.7))
 			add_skill(prof, 0.06)
@@ -1527,8 +1542,10 @@ func _finish_gather() -> void:
 	var res: String = str(info.res)
 	var y: int = int(info.yield)
 	if res == "wood" and tools.has("axe"):
+		use_tool("axe")
 		y += 1
 	if (res == "stone" or res == "iron" or res == "coal" or res == "crystal" or res in w.province.MONEY) and tools.has("pickaxe"):
+		use_tool("pickaxe")
 		y += 1
 	if res!="berries" and randf() < sk(prof) * 0.03:
 		y += 1
@@ -1805,6 +1822,8 @@ func _hunt(dt: float) -> void:
 				w.hit_animal(a, fighter_damage(4.0), self)
 			else:
 				w.hit_animal(a, fighter_damage(33.0 if spartan else dmg), self)
+				if not spartan and prof!="hunter":
+					use_tool("sword" if tools.has("sword") else ("spear" if tools.has("spear") else "axe"))
 			add_skill(prof, 0.03)
 
 
