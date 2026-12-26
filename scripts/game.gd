@@ -929,10 +929,7 @@ func _build_hints() -> void:
 		var row:=HBoxContainer.new()
 		box.add_child(row)
 		var face:=TextureRect.new()
-		var portrait:=AtlasTexture.new()
-		portrait.atlas=G.tex("ch_builder_0")
-		portrait.region=Rect2(0,0,16,16)
-		face.texture=portrait
+		face.texture=_hint_face(str(m.t))
 		face.custom_minimum_size=Vector2(42,42)
 		face.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		row.add_child(face)
@@ -942,6 +939,21 @@ func _build_hints() -> void:
 		row.add_child(speech)
 		speech.add_child(_rich("[color=#a2afbd]%s[/color]  [color=#ffd98a]%s[/color]" % [stamp, _bb(str(m.t))], 19))
 		box.add_child(HSeparator.new())
+
+
+# Портрет того жителя, о котором совет; у общих советов - строитель.
+func _hint_face(text:String)->AtlasTexture:
+	var who=null
+	var at:=text.length()
+	for v in world.villagers:
+		var found:=text.find(v.vname)
+		if found>=0 and found<at:
+			who=v
+			at=found
+	var portrait:=AtlasTexture.new()
+	portrait.atlas=world.province.skin(who) if who!=null else G.tex("ch_builder_0")
+	portrait.region=Rect2(0,0,16,16)
+	return portrait
 
 
 func _show_menu() -> void:

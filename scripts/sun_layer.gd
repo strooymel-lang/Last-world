@@ -37,10 +37,11 @@ func _draw() -> void:
 	var bright := Color(TINT, PEAK * glow)
 	var faint := Color(TINT, PEAK * glow * 0.35)
 	var clear := Color(TINT, 0.0)
-	for i in 4:
-		var x := size.x * (0.04 + 0.23 * i)
-		var top := 90.0 if i % 2 == 0 else 60.0
-		var low := top * 2.3
+	# три нешироких луча: площадь наложения бьёт по кадрам на отдалении
+	for i in 3:
+		var x := size.x * (0.12 + 0.27 * i)
+		var top := 70.0 if i % 2 == 0 else 50.0
+		var low := top * 2.0
 		# яркая середина и мягкие края
 		var a := Vector2(x, 0)
 		var b := Vector2(x + top * 0.5, 0)
