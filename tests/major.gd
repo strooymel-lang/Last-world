@@ -47,6 +47,22 @@ func _ready()->void:
 	add_child(village)
 	village.new_world(341,true)
 	var fence=village.stronghold
+	var overlap:=village.spawn_cell+Vector2i(8,-10)
+	verify(fence.reserved(overlap,"farm"),"farm cannot block mine")
+	for i in village.objs.size():
+		var obj=village.objs[i]
+		if obj!=null and obj.t=="rock":
+			village.objs[i]=null
+			village._set_blocked(Vector2i(i%World.W,i/World.W),false)
+	village.stock.stone=0
+	fence._recover_quarry()
+	fence._recover_quarry()
+	var rock=village.objs.filter(func(o):return o!=null and o.t=="rock")
+	verify(rock.size()==1 and rock[0].amt==G.build_cost("mine").stone and village.stock.stone==0,"one workable stone seam without free stock")
+	village.stock.stone=30
+	var old_farm=village.place_building("farm",overlap,true)
+	village.stock.iron=30
+	verify(fence._place_planned("mine") and village.buildings.has(old_farm.id) and fence.total("mine")==1,"old farm retained and shaft relocated")
 	var gate:Vector2i=fence.gate()
 	for side in [Vector2i.LEFT,Vector2i.RIGHT]:
 		village._set_blocked(gate+side,true)

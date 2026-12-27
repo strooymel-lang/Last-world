@@ -14,6 +14,10 @@ func street_plan()->void:
 			streets[h]=int(streets.get(h,0))|17
 
 func reserved(c:Vector2i,kind:String)->bool:
+	if kind!="mine" and data.get("growth",false):
+		var size:Array=G.BUILD[kind].size
+		var lot:=Rect2i(w.spawn_cell+Vector2i(10,-11),Vector2i(2,2))
+		if lot.intersects(Rect2i(c,Vector2i(size[0],size[1]))): return true
 	for x in G.BUILD[kind].size[0]:
 		for y in G.BUILD[kind].size[1]:
 			if streets.has(c+Vector2i(x,y)): return true
@@ -257,10 +261,37 @@ func _place_planned(kind: String) -> bool:
 		if site!=null:
 			w.msg("Совет начал стройку — "+G.BUILD[kind].name)
 			return true
+	if kind=="mine":
+		# Старое поселение могло занять угол участка фермой. Проверяем весь выход породы.
+		for y in range(-12,-8):
+			for x in range(8,13):
+				var spot:Vector2i=w.spawn_cell+Vector2i(x,y)
+				if not w.can_place(kind,spot) or reserved(spot,kind): continue
+				if w.place_building(kind,spot)!=null: return true
 	return worksite(kind)
 
 # Что строить следующим. Этапы идут по порядку; если на текущий долго не хватает
 # ресурсов, берём следующий доступный, чтобы поселение не застывало.
+func _recover_quarry()->void:
+	# Старый мир мог исчерпать камень до первой шахты. Обнажаем жилу, которую ещё надо добыть.
+	var missing:int=G.build_cost("mine").stone-w.get_stock("stone")
+	if missing<=0 or total("mine")>0 or data.get("quarry",false): return
+	for y in range(-R+1,R):
+		for x in range(-R+1,R):
+			var cell:Vector2i=w.spawn_cell+Vector2i(x,y)
+			var obj=w.objs[cell.y*w.W+cell.x]
+			if obj!=null and obj.t=="rock" and obj.amt>0: return
+	for offset in [Vector2i(12,-12),Vector2i(9,-12),Vector2i(12,-9),Vector2i(9,-9)]:
+		var c:Vector2i=w.spawn_cell+offset
+		if not w._cell_free(c.x,c.y) or w.villagers.any(func(v):return v.cell()==c): continue
+		if w.path_any(w.center_of(w.spawn_cell),w.target_cells(c))==null: continue
+		w._put(c.x,c.y,"rock",0)
+		w.objs[c.y*w.W+c.x].amt=missing
+		w._set_blocked(c,true)
+		data.quarry=true
+		w.msg("У будущей шахты нашли камень. Добытчики могут забрать его.")
+		return
+
 func grow() -> void:
 	var ready:=0
 	var sites:=0
@@ -273,6 +304,9 @@ func grow() -> void:
 		w.raid_cd=2.0*G.DAY_LEN
 		w.msg("До первого штурма 16 минут. Укрепите ворота и постройте башни.")
 	if sites>0 or stalled_sites()>=STALL_LIMIT: return
+	if ready>=5 and data.age>=float(data.get("quarry_check",0)):
+		data.quarry_check=data.age+60.0
+		_recover_quarry()
 	var stuck: bool=data.age-float(data.get("moved",0.0))>150.0
 	# разрушенный дом или склад важнее новых построек: копим на его восстановление
 	if not stuck and data.get("gaps",[]).any(func(g):return not g[0] in ["wall","gate"]): return
