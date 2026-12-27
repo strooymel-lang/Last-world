@@ -145,7 +145,7 @@ const SLOTS := {
 const PLAN := [
 	["well",1],["house",2],["farm",1],["house",3],["farm",2],["storage",1],
 	["mine",1],["campfire",2],["sawmill",1],["house",4],["depot",1],["pen",1],["farm",3],["barracks",1],
-	["townhall",1],["house",6],["campfire",3],["workshop",1],["wall",120],["tower",4],
+	["house",6],["tower",2],["townhall",1],["campfire",3],["workshop",1],["wall",120],["tower",4],
 	["house",8],["tower",12],["house",14],["pen",2],["farm",6]]
 
 func found_village() -> void:
@@ -270,7 +270,8 @@ func grow() -> void:
 	data.road=mini(R-1,maxi(int(data.get("road",1)),1+ready))
 	if has_done("barracks") and not data.get("armed",false):
 		data.armed=true
-		w.raid_cd=480.0
+		w.raid_cd=2.0*G.DAY_LEN
+		w.msg("До первого штурма 16 минут. Укрепите ворота и постройте башни.")
 	if sites>0 or stalled_sites()>=STALL_LIMIT: return
 	var stuck: bool=data.age-float(data.get("moved",0.0))>150.0
 	# разрушенный дом или склад важнее новых построек: копим на его восстановление
