@@ -207,7 +207,7 @@ func run_case(endless:bool,level:int,profile:int)->void:
 		for turn in 6:
 			if tree.amt<=0: break
 			logger._finish_gather()
-		verify(logger.carry.get("wood",0)==total*2,tag+" wood")
+		verify(total==6 and logger.carry.get("wood",0)==15,tag+" wood")
 		break
 	var wet:=w.tiles.find(G.T_SHALLOW)
 	actor.pos=w.center_of(Vector2i(wet%World.W,wet/World.W))

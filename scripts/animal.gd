@@ -630,7 +630,7 @@ func _move_towards(desired: Vector2, dt: float) -> bool:
 	else:
 		turn_distance=0
 	# A gait cycle covers a fixed distance. Idle/blocked animals never "walk" in place.
-	var stride := maxf(7.0, float(STATS[kind].fw) * 0.48)
+	var stride := 24.0 if kind=="bandit" else maxf(7.0, float(STATS[kind].fw) * 0.48)
 	frame = fmod(frame + travel.length() * WALK_FRAMES / stride, float(WALK_FRAMES))
 	moving = travel.length_squared() > 0.00001
 	return moving

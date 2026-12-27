@@ -1591,7 +1591,13 @@ func _ready() -> void:
 		print("INFO  не удалось получить прокручиваемое содержимое в режиме без экрана: прокрутка не проверена")
 	else:
 		var named = gs.world.villagers[0]
-		check("Портрет в подсказке - того жителя, о котором совет", gs._hint_face("%s замерзает!" % named.vname).atlas == gs.world.province.skin(named) and gs._hint_face("Постройте колодец").atlas == G.tex("ch_builder_0"))
+		var twin=gs.world.villagers[1]
+		var old_name=twin.vname
+		twin.vname=named.vname
+		gs.world.hint("twin_test",twin.vname+" замерзает!",0.0,twin)
+		var face=gs.world.province.skin(twin)
+		twin.vname=old_name
+		check("Совет сохраняет портрет второго тёзки",gs._hint_face(gs.world.hint_log.back()).atlas==face and gs._hint_face({}).atlas==G.tex("ch_builder_0"))
 		var ctr: Vector2 = sc.get_global_rect().get_center()
 		var before_v: int = sc.scroll_vertical
 		check("Чат открыт с первой строки",before_v==0 and gs.chat_rich.text.find("строка 0 ")<gs.chat_rich.text.find("строка 39 "))
@@ -1737,6 +1743,7 @@ func _ready() -> void:
 	preload("res://tests/fort.gd").run(self)
 	update_checks()
 	preload("res://tests/v6.gd").run(self)
+	preload("res://tests/requests.gd").run(self)
 	check_barracks_training()
 	await check_intro_duration()
 	await preload("res://tests/perf.gd").run(self)

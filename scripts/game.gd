@@ -345,12 +345,11 @@ func _defeat()->void:
 	var flash:=art.create_tween()
 	flash.tween_method(func(t:float):fx.set_shader_parameter("progress",t),0.0,1.0,1.35)
 	flash.tween_callback(func():art.material=null)
-	var cycle:=sparks.create_tween()
+	var cycle:=sparks.create_tween().set_loops()
 	cycle.tween_method(func(t:float):
 		sparks.set_meta("time",t)
 		sparks.queue_redraw()
-		art.self_modulate=Color(1,1-0.06*sin(t*PI),1-0.08*sin(t*PI)),0.0,1.0,2.4)
-	cycle.tween_callback(sparks.hide)
+		art.self_modulate=Color(1,1-0.06*sin(t*PI),1-0.08*sin(t*PI)),0.0,1.0,5.0)
 	var leave:=_btn("В главное меню",func(): get_tree().change_scene_to_file("res://scenes/menu.tscn"))
 	art.add_child(leave)
 	leave.anchor_left=0.25
@@ -404,9 +403,9 @@ func _on_game_over() -> void:
 	var material_fx:=ShaderMaterial.new()
 	material_fx.shader=sweep
 	emblem.material=material_fx
-	var tween:=emblem.create_tween()
+	var tween:=emblem.create_tween().set_loops()
 	tween.tween_method(func(x:float):material_fx.set_shader_parameter("progress",x),-0.2,1.2,1.2)
-	tween.tween_callback(func():emblem.material=null)
+	tween.tween_interval(4.0)
 	var l := Label.new()
 	l.text = "Вы выстояли %d дней."%G.VICTORY_DAYS if world.won else "Все жители погибли. Пережито дней: %d." % world.day_num()
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -1031,7 +1030,7 @@ func _build_hints() -> void:
 		var row:=HBoxContainer.new()
 		box.add_child(row)
 		var face:=TextureRect.new()
-		face.texture=_hint_face(str(m.t))
+		face.texture=_hint_face(m)
 		face.custom_minimum_size=Vector2(42,42)
 		face.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		row.add_child(face)
@@ -1044,16 +1043,9 @@ func _build_hints() -> void:
 
 
 # Портрет того жителя, о котором совет; у общих советов - строитель.
-func _hint_face(text:String)->AtlasTexture:
-	var who=null
-	var at:=text.length()
-	for v in world.villagers:
-		var found:=text.find(v.vname)
-		if found>=0 and found<at:
-			who=v
-			at=found
+func _hint_face(message:Dictionary)->AtlasTexture:
 	var portrait:=AtlasTexture.new()
-	portrait.atlas=world.province.skin(who) if who!=null else G.tex("ch_builder_0")
+	portrait.atlas=message.portrait if message.get("portrait")!=null else G.tex("ch_builder_0")
 	portrait.region=Rect2(0,0,16,16)
 	return portrait
 
@@ -1454,8 +1446,48 @@ func _refresh_detail() -> void:
 		pb.add_theme_stylebox_override("fill", sb)
 
 
+var request_button:Button
+
+func _request_status()->String:
+	if world.request_left==0: return "Собрать ресурсы"
+	var state:="Осталось"
+	if world.get_stock(world.request_res)>=world.stock_cap(): state="Склад полон · осталось"
+	elif not world.villagers.any(func(v):return v.alive and v.prof=="miner"): state="Нет добытчика · осталось"
+	return "%s %d · %s" % [state,world.request_left,G.RES_NAME[world.request_res]]
+
+func _show_request()->void:
+	var box:=_open_panel("Собрать ресурсы","request")
+	var caption:=Label.new()
+	caption.text="Добытчики доставят на склад от 1 до 100 единиц.\nЕсли ресурс недоступен, заказ будет ждать."
+	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(caption)
+	var choice:=OptionButton.new()
+	for key in World.GATHERABLE:
+		choice.add_item(G.RES_NAME[key])
+	choice.select(maxi(0,World.GATHERABLE.find(world.request_res)))
+	choice.custom_minimum_size.y=52
+	box.add_child(choice)
+	var amount:=SpinBox.new()
+	amount.min_value=1
+	amount.max_value=100
+	amount.value=world.request_left if world.request_left>0 else 15
+	amount.custom_minimum_size.y=56
+	amount.get_line_edit().virtual_keyboard_type=LineEdit.KEYBOARD_TYPE_NUMBER
+	box.add_child(amount)
+	box.add_child(_btn("Заменить заказ" if world.request_left>0 else "Отправить за ресурсами",func():
+		amount.apply()
+		world.request_goods(World.GATHERABLE[choice.selected],int(amount.value))
+		_show_inventory()))
+	if world.request_left>0:
+		box.add_child(_btn("Отменить заказ",func():
+			world.request_goods("",0)
+			_show_inventory()))
+	box.add_child(_btn("Назад на склад",_show_inventory))
+
 func _show_inventory(tab: int = 0) -> void:
 	var box := _open_panel("Склад и крафт", "inventory")
+	request_button=_btn(_request_status(),_show_request)
+	box.add_child(request_button)
 	var tc := TabContainer.new()
 	tc.custom_minimum_size = Vector2(0, 360)
 	box.add_child(tc)
@@ -1503,6 +1535,7 @@ func _show_inventory(tab: int = 0) -> void:
 
 func _refresh_inventory()->void:
 	if panel_kind!="inventory" or craft_rows.is_empty(): return
+	request_button.text=_request_status()
 	for k in stock_lines:
 		var line:Label=stock_lines[k]
 		line.text="%s · %d"%[G.RES_NAME[k],world.get_stock(k)]
@@ -1615,7 +1648,17 @@ func _repair(site:Dictionary)->void:
 	_toast("Ремонт после волны" if world.raid_on else "Заявка на ремонт принята")
 	_show_card()
 
+var fire_goods:Label
+
+func _fire_goods()->String:
+	var cargo:={}
+	for v in world.villagers:
+		if v.prof!="miner" or not v.alive: continue
+		for key in v.carry: cargo[key]=int(cargo.get(key,0))+int(v.carry[key])
+	return "Запасы · %s\nВ пути · %s"%[world.materials(world.stock) if not world.stock.is_empty() else "пусто",world.materials(cargo) if not cargo.is_empty() else "нет груза"]
+
 func _show_card() -> void:
+	fire_goods=null
 	card_box.get_parent().scroll_vertical=0
 	crew_label = null
 	for c in card_box.get_children():
@@ -1727,6 +1770,12 @@ func _show_card() -> void:
 					else:
 						txt += "\nДля уровня %d нужна Ратуша ур. %d" % [int(b.lvl) + 1, int(b.lvl) + 1]
 			body.text = txt
+			if b.type=="campfire" and b.done:
+				fire_goods=Label.new()
+				fire_goods.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+				fire_goods.text=_fire_goods()
+				card_box.add_child(fire_goods)
+				card_box.add_child(_btn("Собрать ресурсы",_show_request))
 			if not b.done or float(b.upg)>0:
 				crew_label = Label.new()
 				crew_label.add_theme_font_size_override("font_size", 16)
@@ -1755,7 +1804,7 @@ func _show_card() -> void:
 			else:
 				if o.t == "apple":
 					card_box.add_child(_btn("Срубить яблоню · +4 дерева", _fell_apple.bind(o)))
-				body.text = "Запас: %d %s" % [int(o.amt), str(G.RES_NAME.get(oi.res, ""))]
+				body.text = "Запас: %d %s" % [floori(o.amt*2.5) if o.t=="tree" else (int(o.amt)*2 if o.t=="dead" else int(o.amt)), str(G.RES_NAME.get(oi.res, ""))]
 				if o.t == "apple" and int(o.amt) <= 0:
 					body.text = "Плодов нет. Яблоки созревают осенью."
 				if int(o.amt) > 0:
@@ -1809,6 +1858,7 @@ func _order(kind: String) -> void:
 	for v in world.villagers:
 		if v.state == "sleep" or v.hp < 30.0:
 			continue
+		if kind=="gather" and v.prof!="miner": continue
 		if prefer in ["hunter","archer"] and v.prof!=prefer: continue
 		if prefer=="guard" and not G.is_fighter(v.prof): continue
 		var sc: float = v.pos.distance_to(pos) - (500.0 if v.prof == prefer else 0.0)
@@ -1914,6 +1964,7 @@ func _process(delta: float) -> void:
 				card.hide()
 			else: card_box.get_child(1).text=world.horse_info()
 		if card.visible and world.selected.get("kind") == "building":
+			if is_instance_valid(fire_goods): fire_goods.text=_fire_goods()
 			var site: Dictionary = world.selected.ref
 			if not world.buildings.has(site.id):
 				world.selected={}

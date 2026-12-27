@@ -244,6 +244,37 @@ var raid_wave := 0
 var hint_cd := {}
 var hint_unread := 0
 var hint_log: Array = []
+const GATHERABLE := ["wood","stone","iron","coal","copper","gold","emerald","crystal","berries","mushrooms","apples"]
+const GATHER_ART:=preload("res://assets/gather_atlas.webp")
+const DEPOSITS:=["rock","iron","coal","copper","gold","emerald"]
+var request_res := ""
+var request_left := 0
+
+func request_goods(res:String, amount:int)->void:
+	request_left = clampi(amount,0,100) if res in GATHERABLE else 0
+	request_res = res if request_left>0 else ""
+
+# Из заказа вычитаем только принятый груз. Для распределения работ
+# дополнительно учитываем то, что уже несут и добывают другие шахтёры.
+func request_needs_worker()->bool:
+	var left:=request_left
+	for v in villagers:
+		if not v.alive or v.prof!="miner": continue
+		left-=int(v.carry.get(request_res,0))
+		if v.goal=="mine" and v.gdata.get("res","")==request_res:
+			left-=2
+		elif v.goal=="gather" and v.gdata.has("cell"):
+			var obj=obj_at(v.gdata.cell)
+			if obj!=null and G.OBJ[obj.t].res==request_res:
+				left-=floori(obj.amt*2.5) if obj.t=="tree" else mini(obj.amt,G.OBJ[obj.t].yield)
+		if left<=0: return false
+	return left>0
+
+func delivered_goods(res:String, amount:int)->void:
+	if amount<=0 or res!=request_res: return
+	request_goods(res,request_left-amount)
+	if request_left==0: warn("Заказ выполнен · "+str(G.RES_NAME[res]))
+
 var hint_ver := 0
 const HINT_LIFE_MS := 360000
 const HINT_MAX := 30
@@ -448,14 +479,14 @@ var chat_ver := 0
 var chat_purge_t := 5.0
 const CHAT_LIFE_MS := 120000
 
-func hint(key: String, text: String, cd: float = 90.0) -> bool:
+func hint(key: String, text: String, cd: float = 90.0, subject = null) -> bool:
 	# важная подсказка: отдельный стиль в чате, крупный текст на экране и перчатка у кнопки чата
 	if time_s < float(hint_cd.get(key, 0.0)):
 		return false
 	hint_cd[key] = time_s + cd
 	# подсказки идут в отдельный чат "Советы", а не в общий и не на экран
 	hint_ver += 1
-	hint_log.append({"d": day_num(), "h": hour(), "t": text, "ms": Time.get_ticks_msec()})
+	hint_log.append({"portrait": province.skin(subject) if subject!=null else null, "d": day_num(), "h": hour(), "t": text, "ms": Time.get_ticks_msec()})
 	if hint_log.size() > HINT_MAX:
 		hint_log.pop_front()
 	hint_unread += 1
@@ -516,9 +547,9 @@ func _hint_scan(dt: float) -> void:
 		var fem: bool = v.female
 		if v.hunger < 28.0:
 			if food_total() < 6:
-				if hint("food_" + str(v.id), "СРОЧНО НУЖНА ЕДА! %s голодает, а на складе пусто. Постройте ферму, отправьте охотников и добытчиков, испеките хлеб на костре." % nm, 100.0):
+				if hint("food_" + str(v.id), "СРОЧНО НУЖНА ЕДА! %s голодает, а на складе пусто. Постройте ферму, отправьте охотников и добытчиков, испеките хлеб на костре." % nm, 100.0, v):
 					return
-			elif hint("hungry_" + str(v.id), "%s очень %s. Еда на складе есть: пусть сходит поесть (или приготовьте хлеб на костре)." % [nm, "голодна" if fem else "голоден"], 140.0):
+			elif hint("hungry_" + str(v.id), "%s очень %s. Еда на складе есть: пусть сходит поесть (или приготовьте хлеб на костре)." % [nm, "голодна" if fem else "голоден"], 140.0, v):
 				return
 		if v.hp < Villager.MAXHP * 0.45:
 			var cure := ""
@@ -526,7 +557,7 @@ func _hint_scan(dt: float) -> void:
 				cure = " Срочно нужно ЛЕКАРСТВО: Склад → Крафт → Лекарство (ягоды и грибы, костёр) и еда."
 			else:
 				cure = " На складе есть лекарство, пусть отдохнёт дома и поест."
-			if hint("hurt_" + str(v.id), "%s тяжело %s!%s" % [nm, "ранена" if fem else "ранен", cure], 120.0):
+			if hint("hurt_" + str(v.id), "%s тяжело %s!%s" % [nm, "ранена" if fem else "ранен", cure], 120.0, v):
 				return
 		if G.WANT_TOOLS_ALL.has(str(v.prof)):
 			for tl in G.WANT_TOOLS_ALL[str(v.prof)]:
@@ -534,16 +565,16 @@ func _hint_scan(dt: float) -> void:
 					var how := "Склад → Крафт → %s." % str(G.RES_NAME.get(tl, tl))
 					if not has_station("workshop"):
 						how = "Постройте мастерскую, затем создайте в Крафте: %s." % str(G.RES_NAME.get(tl, tl))
-					if hint("tool_%s_%s" % [str(v.prof), tl], "%s (%s): нужен инструмент - %s. %s Без него работа идёт медленнее." % [nm, str(G.PROF_NAME[v.prof]), str(G.RES_NAME.get(tl, tl)), how], 180.0):
+					if hint("tool_%s_%s" % [str(v.prof), tl], "%s (%s): нужен инструмент - %s. %s Без него работа идёт медленнее." % [nm, str(G.PROF_NAME[v.prof]), str(G.RES_NAME.get(tl, tl)), how], 180.0, v):
 						return
 		if v.energy < 15.0 and int(v.home) == 0:
-			if hint("sleep_" + str(v.id), "%s %s и спит на земле. Постройте дом: в нём сон лечит и согревает." % [nm, "вымотана" if fem else "вымотан"], 150.0):
+			if hint("sleep_" + str(v.id), "%s %s и спит на земле. Постройте дом: в нём сон лечит и согревает." % [nm, "вымотана" if fem else "вымотан"], 150.0, v):
 				return
 		if v.warmth < 25.0:
-			if hint("cold_" + str(v.id), "%s замерзает! Нужен костёр рядом и дрова. Постройте дом." % nm, 120.0):
+			if hint("cold_" + str(v.id), "%s замерзает! Нужен костёр рядом и дрова. Постройте дом." % nm, 120.0, v):
 				return
 		if v.thirst < 18.0:
-			if hint("thirst_" + str(v.id), "%s хочет пить. Постройте колодец или стройте рядом с водой." % nm, 120.0):
+			if hint("thirst_" + str(v.id), "%s хочет пить. Постройте колодец или стройте рядом с водой." % nm, 120.0, v):
 				return
 
 
@@ -1016,6 +1047,8 @@ func _notification(what: int) -> void:
 
 
 func new_world(sd: int, endless := false, garrisoned := false, level := 1) -> void:
+	hint_log.clear()
+	request_goods("",0)
 	difficulty=clampi(level,0,2)
 	won=false
 	drop_links()
@@ -1713,6 +1746,7 @@ func remove_obj(c: Vector2i) -> void:
 func deplete_obj(o: Dictionary) -> void:
 	if o.t == "bush" or o.t == "mush":
 		o.rg = 0.0
+		_trees_changed(int(o.y)*W+int(o.x))
 	else:
 		if o.t == "tree" or o.t == "dead":
 			milestone.emit("trees")
@@ -3569,10 +3603,13 @@ func _regrow(dt: float) -> void:
 		if o != null and (o.t == "bush" or o.t == "mush"):
 			var mx: int = int(G.OBJ[o.t].amt)
 			if int(o.amt) < mx:
+				var stage:=int(o.rg/8.0)
 				o.rg = float(o.rg) + dt
+				if stage!=int(o.rg/8.0): _trees_changed(int(cell))
 				if float(o.rg) >= (40.0 if o.t == "bush" else 70.0) * (3.0 if season() == 3 else 1.0):
 					o.rg = 0.0
 					o.amt = int(o.amt) + 1
+					_trees_changed(int(cell))
 
 
 func _kill_villager(v) -> void:
@@ -4678,12 +4715,15 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 		if objs[sy*W+sx]!=null: continue
 		var bc := Vector2(sx * T + T * 0.5, sy * T + 30)
 		var tt := float(st.t)
+		var look:=_obj_art({"t":"tree","v":st.v})
 		if tt<=15.0:
 			var k:=Skins.scale()
-			_blit(Skins.atlas("village"),Rect2(Vector2(118,30)*k,Vector2(20,14)*k),Vector2(20,14),bc+Vector2(0,1))
+			_blit(Skins.atlas("village"),Rect2(Vector2(118,30)*k,Vector2(20,14)*k),Vector2(20,14)*(float(look.fw)/64.0),bc+Vector2(0,1))
 		if selected.get("kind","")=="remains" and is_same(selected.ref,st):
 			draw_arc(bc-Vector2(0,3),10,0,TAU,20,Color("f0c669"),1.5)
-		if tt > 15.0: _sapling(bc,mini(2,int((tt-15)/15)),int(st.v)<3)
+		if tt>15:
+			look.size=Vector2(look.fw,look.fh)*lerpf(0.21,1.0,smoothstep(15,60,tt))
+			_put_obj_art(self,"tree",look,bc,Color.WHITE)
 
 # Круг одной общей картинкой: в отличие от draw_circle такие круги собираются в один вызов отрисовки.
 static var disc_tex: Texture2D
@@ -4698,33 +4738,6 @@ func disc(at:Vector2,r:float,color:Color,canvas:CanvasItem=null)->void:
 		img.generate_mipmaps()
 		disc_tex=ImageTexture.create_from_image(img)
 	(canvas if canvas!=null else self).draw_texture_rect(disc_tex,Rect2(at-Vector2(r,r),Vector2(r*2,r*2)),false,color)
-
-func _shrub(base:Vector2,stage:int)->void:
-	var tone:Color=[Color("a3c650"),Color("648d34"),Color("d78638"),Color("958375")][season()]
-	for j in range(-1-stage,2+stage):
-		var leaf:=base+Vector2(3*j,absi(j)-5-3*stage)
-		draw_line(base,leaf,Color("674529"),1.4)
-		if season()!=3:
-			disc(leaf,2.5+stage,tone.darkened(0.22))
-			if G.texture_slot()>0: disc(leaf-Vector2(1,1),2+stage,tone)
-			if stage==2 and j%2==0: disc(leaf+Vector2(1,1),1.35,Color("dd4836"))
-
-func _sapling(p:Vector2,stage:int,evergreen:bool)->void:
-	var top:=p-Vector2(0,10+stage*9)
-	var bark:=Color("62432e")
-	draw_line(p,top,bark,2+stage)
-	var hue:Color=[Color("91ba59"),Color("508634"),Color("ce7530"),Color("947b5a")][season()]
-	if evergreen: hue=Color("356b52")
-	var tier:=G.texture_slot()
-	for j in 2+stage*2:
-		var side:=1 if j%2 else -1
-		var root:=top+Vector2(0,3+j*3)
-		var tip:=root+Vector2(side*(3+stage+j),-3 if not evergreen else 3)
-		draw_line(root,tip,bark,1.4)
-		if season()!=3 or evergreen:
-			disc(tip,2+stage,hue)
-			if tier>0: disc(tip-Vector2(1,2),1+tier,hue.lightened(0.18))
-			if tier==2: disc(tip+Vector2(1,2),1.6,hue.darkened(0.23))
 
 # Прощание: тот же человек в той же одежде и в том же наборе графики плавно тает, поднимаясь.
 # Картинка берётся в момент рисования, поэтому смена качества видна сразу.
@@ -4782,6 +4795,10 @@ func _obj_art(o: Dictionary) -> Dictionary:
 		var state := 3 if season() == 3 else (1 if int(o.amt) > 0 else (2 if season() == 2 else 0))
 		var low := G.texture_slot() == 0
 		a = {"tex": APPLE_TREE, "snow": APPLE_TREE, "fw": 128, "fh": 160, "fr": state, "row": G.texture_slot(), "snow_fr": 5 if state == 3 else 4, "size": Vector2(52,65) if low else Vector2(64,80), "drop": 4.0 if low else 5.0}
+	elif t in DEPOSITS:
+		var idx:=DEPOSITS.find(t)
+		var width:=float(44+3*G.texture_slot())
+		a={"tex":GATHER_ART,"snow":null,"fw":200,"fh":200,"fr":idx%3,"row":idx/3,"size":Vector2(width,width),"drop":5.0}
 	elif NATURE_COL.has(t):
 		var col:int=NATURE_COL[t]+(1 if t=="bush" and int(o.amt)<=0 else 0)
 		a = {"tex": NATURE6, "snow": NATURE6 if t=="bush" else null, "fw": 80, "fh": 72, "fr": col, "row": G.texture_slot(), "snow_fr": col+2, "size": Vector2(40,36), "drop": 3.0}
@@ -4797,6 +4814,10 @@ func _obj_art(o: Dictionary) -> Dictionary:
 			a.fr = 0 if int(o.amt) > 0 else 1
 		if t == "dead":
 			a.snow = G.tex("o_%s_snow" % t)
+	if t in ["bush","mush"] and int(o.amt)<int(G.OBJ[t].amt):
+		var period:float=(40.0 if t=="bush" else 70.0)*(3 if season()==3 else 1)
+		var progress:float=(int(o.amt)+clampf(float(o.get("rg",0))/period,0,1))/float(G.OBJ[t].amt)
+		a.size=a.get("size",Vector2(a.fw,a.fh))*lerpf(0.38,1.0,progress)
 	return a
 
 
@@ -4871,11 +4892,13 @@ func _draw_obj(o: Dictionary) -> void:
 	var mod := Color.WHITE
 	if t=="bush" and G.texture_slot()>0 and season()!=3 and not far_view() and (int(o.x)+int(o.y)*3)%11==0:
 		var u:float=anim_t*3+o.x
-		draw_circle(bc+Vector2(sin(u)*9,-24+cos(u*1.5)*3),0.85,Color("f3cc68"))
-	if t=="bush" and int(o.amt)==0 and float(o.rg)>8:
-		_shrub(bc,mini(2,int(o.rg/13.0)))
-		if sway: draw_set_transform(Vector2.ZERO)
-		return
+		if is_night():
+			var hop:=maxf(0,sin(u*1.5))*4
+			draw_texture_rect_region(GATHER_ART,Rect2(bc+Vector2(5,-10-hop),Vector2(10,11)),Rect2(0,400,200,200))
+		else:
+			var span:=10+6*absf(sin(u*3))
+			var p:=bc+Vector2(sin(u)*11,-25+cos(u*1.5)*4)
+			draw_texture_rect_region(GATHER_ART,Rect2(p-Vector2(span/2,7),Vector2(span,14)),Rect2(200,400,200,200))
 	if (t == "ruin" or t == "cave") and int(o.amt) <= 0:
 		mod = Color(0.75, 0.75, 0.8)
 	_put_obj_art(self,t,_obj_art(o),bc,mod)
@@ -5952,7 +5975,7 @@ func to_dict() -> Dictionary:
 	var al: Array = []
 	for a:Animal in animals:
 		if a.alive: al.append(a.to_dict())
-	return {"difficulty":difficulty,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
+	return {"request_res":request_res,"request_left":request_left,"difficulty":difficulty,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
@@ -5960,6 +5983,8 @@ func to_dict() -> Dictionary:
 
 
 func load_dict(d: Dictionary) -> bool:
+	hint_log.clear()
+	request_goods(str(d.get("request_res","")),int(d.get("request_left",0)))
 	drop_links()
 	crews.clear()
 	difficulty=clampi(int(d.get("difficulty",1)),0,2)

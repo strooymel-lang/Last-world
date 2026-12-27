@@ -3,6 +3,8 @@ extends RefCounted
 const TITLES := ["Стройка у леса", "Ночная стража", "Байки рыбака", "Тропа к руинам"]
 const Flight = preload("res://scripts/flight.gd")
 const SHOT := 9.0
+const DRAGON:=preload("res://assets/lobby_red.webp")
+var cast:=preload("res://scripts/ultra.gd").new()
 var c: Control
 var t := 0.0
 var shot := 0
@@ -22,6 +24,14 @@ func _init() -> void:
 
 
 func _sprite(name: String, x: float, y: float, w := 0, h := 0, frame := 0, row := 0, tint := Color.WHITE, flip := false) -> void:
+	if name in ["o_pine","o_oak"]:
+		c.draw_texture_rect(nature.plant(frame+(3 if name=="o_oak" else 0),false),Rect2(x-32,y-80,64,80),false,tint)
+		return
+	var key:=name.trim_prefix("b_")
+	if cast.ART.has(key) and key!="campfire":
+		var idx:int=cast.ART[key]
+		cast.sprite(c,idx,Vector2(x,y),cast.region(idx).size*0.62,flip,tint)
+		return
 	var tex: Texture2D = G.tex(name)
 	if w == 0:
 		w = tex.get_width()
@@ -32,7 +42,7 @@ func _sprite(name: String, x: float, y: float, w := 0, h := 0, frame := 0, row :
 func _person(job: String, x: float, y: float, row: int, moving := true, right := false) -> void:
 	c.draw_circle(Vector2(x, y), 5, Color(0, 0, 0, 0.28))
 	var frame := int(t * 8) % 4 if moving else 0
-	_sprite("ch_" + job, x, y + 1, 16, 24, frame, row, Color.WHITE, right)
+	cast.person(c,job.get_slice("_",0),Vector2(x,y),1 if row==3 else 0,frame,not right)
 
 
 func _light(x: float, y: float, radius: float, tint: Color) -> void:
@@ -75,7 +85,7 @@ func _build() -> void:
 	var x := lerpf(-135, -6, smoothstep(0.0, 5.7, t))
 	_person("miner_1", x, 38, 2, t < 5.7, true)
 	if t < 5.7:
-		c.draw_rect(Rect2(x - 12, 22, 24, 5), Color("bc8349"))
+		c.draw_texture_rect_region(World.GATHER_ART,Rect2(x-2,21+sin(t*12),17,16),Rect2(400,400,200,200))
 	if t > 6.5:
 		var age := t - 6.5
 		for i in 22:
@@ -183,24 +193,11 @@ func paint(canvas: Control, clock: float) -> void:
 func _dragon(clock:float)->void:
 	var phase:=fposmod(clock,18.0)/18.0
 	var p:=Vector2(240-500*phase,-66+9*sin(TAU*phase*2))
-	var wing:=sin(clock*4.3)
-	var dark:=Color("302739")
-	var back:=Color("584155")
-	var tail:=p+Vector2(10,0)
-	for j in 9:
-		var tip:=p+Vector2(13+j*3,2+sin(j*0.55+clock*2)*j*0.7)
-		c.draw_line(tail,tip,dark,4-j*0.4,true)
-		tail=tip
-	for sign_x in [1,-1]:
-		var a:=p+Vector2(-2,0)
-		var elbow:=p+Vector2(4+sign_x*5,-9-10*wing)
-		var top:=p+Vector2(27+sign_x*6,-11-22*wing)
-		var shade:=back if sign_x==1 else dark
-		c.draw_colored_polygon(PackedVector2Array([a,elbow,top]),shade)
-		for k in 3:
-			var point:=p+Vector2(17-4*k,1+k*2-wing*6)
-			c.draw_colored_polygon(PackedVector2Array([elbow,top,point]),shade)
-			c.draw_line(elbow,point,shade.lightened(0.12),0.65,true)
-			top=point
-	c.draw_colored_polygon(PackedVector2Array([p+Vector2(-24,-3),p+Vector2(-17,-7),p+Vector2(-13,-11),p+Vector2(-14,-5),p+Vector2(1,-4),p+Vector2(15,0),p+Vector2(3,5),p+Vector2(-7,3),p+Vector2(-15,-2),p+Vector2(-24,0)]),dark)
-	c.draw_circle(p+Vector2(-19,-4),0.9,Color("ffc870"))
+	var beat:=sin(clock*4.3)
+	var shoulder:=p+Vector2(-13,0)
+	for far in [true,false]:
+		if not far:
+			c.draw_texture_rect_region(DRAGON,Rect2(p-Vector2(30,6),Vector2(82,17)),Rect2(0,299,768,170))
+		var h:float=18+beat*11+(5 if far else 0)
+		var x:float=shoulder.x+(5 if far else 0)
+		c.draw_texture_rect_region(DRAGON,Rect2(x,shoulder.y-h,54,h+2),Rect2(0,0,768,285),Color("ad797d") if far else Color.WHITE)

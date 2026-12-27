@@ -476,10 +476,11 @@ func restock()->void:
 func behave(a,dt:float)->void:
 	a.atk_cd=maxf(0,a.atk_cd-dt)
 	if a.kind=="bandit":
+		var before:Vector2=a.pos
 		a.step_requested=false
 		rob(a,dt)
 		if not a.step_requested: a.gait_velocity=Vector2.ZERO
-		a.moving=a.gait_velocity.length()>1
+		a.moving=before.distance_squared_to(a.pos)>0.00001
 		return
 	a.timer-=dt
 	a.frame+=dt*4

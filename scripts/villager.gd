@@ -760,7 +760,7 @@ func think() -> void:
 	var night: bool = w.is_night()
 	if thirst < 35.0 and _seek_water():
 		return
-	if not w.raid_on and thr==null and w.province.barter.ask(self): return
+	if not (prof=="miner" and w.request_left>0) and not w.raid_on and thr==null and w.province.barter.ask(self): return
 	if hunger < 38.0 and _seek_food():
 		return
 	if (energy < 22.0 or (night and energy < 95.0 and prof != "guard" and not G.is_warrior(prof))) and _seek_sleep():
@@ -768,6 +768,7 @@ func think() -> void:
 	if not w.raid_on and thr == null and _break_due() and w._can_pause(self) and w.nearest_hostile(pos, 170.0) == null:
 		_start_rest()
 		return
+	if prof=="miner" and carry_total()>=6 and _deliver(): return
 	# очередь приказов: если текущий не выполнить (дерево срублено, не дойти), берём следующий сразу
 	var tries := 0
 	while tries < 8:
@@ -782,7 +783,7 @@ func think() -> void:
 		return
 	if prof=="builder" and not w.raid_on and (_job_build(true) or _job_mend()):
 		return
-	if not G.is_fighter(prof) and _job_fire():
+	if not G.is_fighter(prof) and not (prof=="miner" and w.request_left>0) and _job_fire():
 		return
 	if _do_job():
 		return
@@ -930,7 +931,7 @@ func _deliver() -> bool:
 
 func _do_order() -> bool:
 	var t: String = str(order.get("type", ""))
-	if prof=="builder" and t=="gather":
+	if prof!="miner" and t=="gather":
 		order={}
 		bubble("Нужен добытчик")
 		return false
@@ -962,6 +963,11 @@ func _can_tame() -> bool:
 
 
 func _do_job() -> bool:
+	if prof=="miner" and w.request_left>0:
+		var target:String=w.request_res
+		if w.get_stock(target)>=w.stock_cap() or not w.request_needs_worker(): return false
+		if _job_gather([target]): return true
+		return target in ["stone","iron","coal"] and _mine_resource(target)
 	if prof in ["farmer","miner"] and _job_herd(): return true
 	match prof:
 		"builder":
@@ -1149,6 +1155,8 @@ func _job_gather(res_list: Array) -> bool:
 				w.claim_obj(o, self)
 				act = "Идёт добывать: " + str(G.RES_NAME[res])
 				return _go(p, "gather", {"cell": Vector2i(o.x, o.y)})
+			# Не зацикливаться на ближайшей жиле, если она окружена препятствиями.
+			w.avoid[int(o.y)*World.W+int(o.x)]=w.time_s+5.0
 	return false
 
 
@@ -1624,7 +1632,9 @@ func _finish_gather() -> void:
 	if res=="berries": o.amt=mini(1,int(o.amt))
 	y = mini(y, int(o.amt))
 	o.amt = int(o.amt) - y
-	if o.t in ["tree","dead"]: y*=2
+	# Старые миры хранят 6 долей ствола. Разность округлений сохраняет остаток.
+	if o.t=="tree": y=floori((int(o.amt)+y)*2.5)-floori(int(o.amt)*2.5)
+	elif o.t=="dead": y*=2
 	if bool(gdata.get("eat", false)):
 		hunger = minf(100.0, hunger + float(G.FOOD_VAL.get(res, 8.0)) * y)
 		w.fx_text(pos, "+еда", Color(0.6, 1, 0.5))
@@ -1634,6 +1644,9 @@ func _finish_gather() -> void:
 	add_skill(prof, 0.06)
 	if int(o.amt) <= 0:
 		w.deplete_obj(o)
+	elif prof=="miner" and o.t=="tree" and state=="work" and work_kind=="gather":
+		_begin_gather()
+		return
 	_idle(0.15)
 
 
@@ -1681,6 +1694,7 @@ func _do_deliver() -> void:
 			pocket[res]=int(pocket.get(res,0))+1
 			n-=1
 		var added: int = w.add_stock(str(res), n)
+		if prof=="miner": w.delivered_goods(str(res),added)
 		if added < n:
 			w.warn("Склад переполнен: нужен ещё склад!")
 		if prof=="miner" and added<n: carry[res]=n-added
