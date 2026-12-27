@@ -40,7 +40,7 @@ func setup(world,saved:Dictionary)->void:
 			for j in 60:
 				var r:=10 if i<9 else (13 if w.stronghold!=null else 39)
 				var c:Vector2i=w.spawn_cell+Vector2i(gen.randi_range(-r,r),gen.randi_range(-r,r))
-				if c.distance_to(w.spawn_cell)<6 or not w._cell_free(c.x,c.y): continue
+				if c.distance_to(w.spawn_cell)<6 or not w._cell_free(c.x,c.y) or w.mined_cells.has(c.y*w.W+c.x): continue
 				if w.stronghold!=null and w.stronghold.streets.has(c): continue
 				if w.villagers.any(func(v):return v.cell()==c) or w.buildings.values().any(func(b):return w.entrance(b)==c): continue
 				if w.target_cells(c).filter(func(n):return w.walkable_px(w.center_of(n))).size()<5: continue

@@ -49,9 +49,15 @@ func _ready():
 	check(v.remaining("axe")==99 and not v.tools.has("pickaxe"),"wear and break")
 	w.selected={"kind":"villager","ref":v}
 	scene._show_card()
-	w._sim(0.1)
+	# Needs are measured over a full second after the first sample.
+	for tick in 12: w._sim(0.1)
 	for i in 5: await get_tree().process_frame
 	print(scene.card.get_global_rect()," ",scene.card_box.get_child(1).text)
+	check(scene.card_health.value_label.text.contains("HP"),"visible numeric health")
+	w.hurt_villager(v,8,"удар")
+	scene.ui_t=0
+	scene._process(0.01)
+	check("−" in scene.card_health.damage_label.text,"visible health loss")
 	check(v.rates.x<0 and "99/100" in scene._person(v) and scene.card.size.y>90,"live needs and card")
 	check(scene.card.position.y>=70 and scene.card.get_global_rect().end.y<=510,"visible card")
 	var other=World.new()

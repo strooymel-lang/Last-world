@@ -58,7 +58,7 @@ func _ready()->void:
 	fence._recover_quarry()
 	fence._recover_quarry()
 	var rock=village.objs.filter(func(o):return o!=null and o.t=="rock")
-	verify(rock.size()==1 and rock[0].amt==G.build_cost("mine").stone and village.stock.stone==0,"one workable stone seam without free stock")
+	verify(rock.size()==1 and rock[0].amt==50 and village.stock.stone==0,"one workable stone seam without free stock")
 	village.stock.stone=30
 	var old_farm=village.place_building("farm",overlap,true)
 	village.stock.iron=30

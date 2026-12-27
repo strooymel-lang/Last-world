@@ -283,10 +283,10 @@ func _recover_quarry()->void:
 			if obj!=null and obj.t=="rock" and obj.amt>0: return
 	for offset in [Vector2i(12,-12),Vector2i(9,-12),Vector2i(12,-9),Vector2i(9,-9)]:
 		var c:Vector2i=w.spawn_cell+offset
+		if w.mined_cells.has(c.y*w.W+c.x): continue
 		if not w._cell_free(c.x,c.y) or w.villagers.any(func(v):return v.cell()==c): continue
 		if w.path_any(w.center_of(w.spawn_cell),w.target_cells(c))==null: continue
 		w._put(c.x,c.y,"rock",0)
-		w.objs[c.y*w.W+c.x].amt=missing
 		w._set_blocked(c,true)
 		data.quarry=true
 		w.msg("У будущей шахты нашли камень. Добытчики могут забрать его.")

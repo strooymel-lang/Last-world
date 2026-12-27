@@ -247,6 +247,9 @@ var hint_log: Array = []
 const GATHERABLE := ["wood","stone","iron","coal","copper","gold","emerald","crystal","berries","mushrooms","apples"]
 const GATHER_ART:=preload("res://assets/gather_atlas.webp")
 const DEPOSITS:=["rock","iron","coal","copper","gold","emerald"]
+var mined_cells:={}
+const MINERALS:=["rock","iron","coal","copper","gold","emerald","crystal"]
+
 var request_res := ""
 var request_left := 0
 
@@ -1101,6 +1104,7 @@ func _root_plants()->void:
 					break
 
 func _alloc() -> void:
+	mined_cells.clear()
 	stones.clear()
 	wrecks.clear()
 	frozen=false
@@ -1744,6 +1748,8 @@ func remove_obj(c: Vector2i) -> void:
 
 
 func deplete_obj(o: Dictionary) -> void:
+	if o.t in MINERALS:
+		mined_cells[int(o.y)*W+int(o.x)]=true
 	if o.t == "bush" or o.t == "mush":
 		o.rg = 0.0
 		_trees_changed(int(o.y)*W+int(o.x))
@@ -2986,6 +2992,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 		dmg *= 1.0 - G.military_armor_reduction(military_rank())
 	v.flinch=0.17
 	v.recoil=-1.0 if att!=null and att.pos.x>v.pos.x else 1.0
+	v.loss.note(time_s,v.hp,dmg)
 	v.hp -= dmg
 	attack_t = 6.0
 	if att != null and not att.raider:
@@ -3005,7 +3012,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 				if (guard and dd < 450.0) or dd < help_r:
 					g.help_call(att, v)
 	v.death_cause = "нападения (%s)" % src
-	fx_text(v.pos, "-%d" % int(dmg), Color(1, 0.4, 0.35))
+	fx_text(v.pos, v.loss.format_loss(dmg), Color(1, 0.4, 0.35))
 	sfx_at(v.pos, ("hurt_f" if v.female else "hurt_m") + str(rng.randi_range(1, 3)), float(v.vpitch))
 	if v.state != "hunt" and v.goal!="shore":
 		v.interrupt()
@@ -3076,7 +3083,7 @@ func hit_animal(a, dmg: float, by, arrow:=false) -> void:
 	a.hurt(dmg, by)
 	if was and not a.alive:
 		milestone.emit(a.kind if a.enemy=="" else a.enemy)
-	fx_text(a.pos, str(int(dmg)), Color(1, 0.85, 0.4))
+	fx_text(a.pos, a.loss.format_loss(dmg), Color(1, 0.85, 0.4))
 	if a.enemy!="":
 		if was and not a.alive and stronghold!=null:
 			var stats:Dictionary=stronghold.data
@@ -3957,6 +3964,7 @@ func _events(dt: float) -> void:
 		3:
 			if villagers.size() > 0:
 				var v: Villager = villagers[rng.randi() % villagers.size()]
+				v.loss.note(time_s,v.hp,minf(35.0,v.hp-5.0))
 				v.hp = maxf(5.0, v.hp - 35.0)
 				v.death_cause = "болезни"
 				msg("%s заболел. Лекарство поможет." % v.vname)
@@ -4797,8 +4805,14 @@ func _obj_art(o: Dictionary) -> Dictionary:
 		a = {"tex": APPLE_TREE, "snow": APPLE_TREE, "fw": 128, "fh": 160, "fr": state, "row": G.texture_slot(), "snow_fr": 5 if state == 3 else 4, "size": Vector2(52,65) if low else Vector2(64,80), "drop": 4.0 if low else 5.0}
 	elif t in DEPOSITS:
 		var idx:=DEPOSITS.find(t)
-		var width:=float(44+3*G.texture_slot())
-		a={"tex":GATHER_ART,"snow":null,"fw":200,"fh":200,"fr":idx%3,"row":idx/3,"size":Vector2(width,width),"drop":5.0}
+		var tier:=G.texture_slot()
+		var stage:=clampi((50-int(o.amt))/10,0,4)
+		var width:=float(44+2*tier)-stage*3.5
+		if tier==0:
+			a={"tex":NATURE6,"snow":null,"fw":80,"fh":72,"fr":NATURE_COL[t],"row":0,"size":Vector2(width,width*0.9),"drop":3.0}
+		else:
+			var variant:=int(o.get("v",0))
+			a={"tex":GATHER_ART,"snow":null,"fw":200,"fh":200,"fr":idx%3,"row":idx/3,"size":Vector2(width,width*(0.88+0.04*(variant%3))),"drop":4.0,"mirror":variant%2==1}
 	elif NATURE_COL.has(t):
 		var col:int=NATURE_COL[t]+(1 if t=="bush" and int(o.amt)<=0 else 0)
 		a = {"tex": NATURE6, "snow": NATURE6 if t=="bush" else null, "fw": 80, "fh": 72, "fr": col, "row": G.texture_slot(), "snow_fr": col+2, "size": Vector2(40,36), "drop": 3.0}
@@ -4856,6 +4870,13 @@ func _put_obj_art(canvas: CanvasItem, t: String, look: Dictionary, bc: Vector2, 
 	var row:=int(look.get("row",0))*int(look.fh)
 	var src:=Rect2(Vector2(int(look.fr)*int(look.fw),row),frame)
 	var dest:=Rect2(bc.round()+Vector2(-size.x*0.5,-size.y+float(look.get("drop",0.0))),size)
+	if t in DEPOSITS:
+		# Contact shade and loose chips at the foot of the seam.
+		if look.get("mirror",false): dest.size.x=-dest.size.x
+		mod*=Color("d7d0ba") if season()!=3 else Color("d2d9e4")
+		if G.texture_slot()>0 and not far_view():
+			var rock_size:=Vector2(size.x*0.75,size.y*0.25)
+			canvas.draw_texture_rect_region(NATURE6,Rect2(bc-Vector2(rock_size.x*0.34,rock_size.y*0.78),rock_size),Rect2(320,144,80,72),Color("887964"))
 	var white:=_snow_alpha() if look.snow!=null else 0.0
 	if t=="tree":
 		_grove()
@@ -5083,8 +5104,8 @@ func _draw_villager_art(v: Villager) -> void:
 			draw_circle(sp, 1.3, Color(0.88, 0.72, 0.36, 1.0 - ph * 0.7))
 	if selected.get("kind", "") == "villager" and selected.ref == v:
 		draw_arc(v.pos + Vector2(0, -6), 12.0, 0.0, TAU, 18, Color(1, 0.9, 0.3), 2.0)
-		draw_string_outline(font, v.pos + Vector2(-24, -54 if v.mounted else -40), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
-		draw_string(font, v.pos + Vector2(-24, -54 if v.mounted else -40), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1))
+		draw_string_outline(font, v.pos + Vector2(-24, -74 if v.mounted or v.spartan else -62), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
+		draw_string(font, v.pos + Vector2(-24, -74 if v.mounted or v.spartan else -62), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1))
 	_draw_emote(v)
 	if v.say_t>0 and not v.say.is_empty(): speech_queue.append(v)
 	# на отдалении значок нужды не различить, а стоит он как целый житель
@@ -5163,6 +5184,13 @@ func _flush_bars()->void:
 			var at:=p+Vector2(-15,-4)*k
 			draw_texture_rect_region(sheet,Rect2(at,Vector2(30,8)*k),Rect2(0,row,90,24))
 			draw_texture_rect_region(sheet,Rect2(at+Vector2(2,1.8)*k,Vector2(26*r,4.4)*k),Rect2(306 if kind==1 else 224,row,78*r,12))
+		if kind!=2 and item[3]!=null and is_same(selected.get("ref"),item[3]):
+			var unit=item[3]
+			var caption: String=unit.loss.caption(time_s,unit.hp,unit.hp_limit() if unit is Villager else unit.maxhp)
+			var pos:=p-Vector2(75,7)*k
+			var ink:=Color("ff9884") if unit.loss.total(time_s)>0 else Color("fff3d2")
+			draw_string_outline(font,pos,caption,HORIZONTAL_ALIGNMENT_CENTER,150*k,roundi(11*k),4,Color("191316"))
+			draw_string(font,pos,caption,HORIZONTAL_ALIGNMENT_CENTER,150*k,roundi(11*k),ink)
 	bar_queue.clear()
 	if bar_shown.size()>400: bar_shown.clear()
 
@@ -5963,7 +5991,7 @@ func to_dict() -> Dictionary:
 	var al: Array = []
 	for a:Animal in animals:
 		if a.alive: al.append(a.to_dict())
-	return {"request_res":request_res,"request_left":request_left,"difficulty":difficulty,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
+	return {"ore_version":1,"mined_cells":mined_cells.keys(),"request_res":request_res,"request_left":request_left,"difficulty":difficulty,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
@@ -6002,12 +6030,23 @@ func load_dict(d: Dictionary) -> bool:
 	next_vid = int(d.next_vid)
 	event_t = float(d.event_t)
 	dead_count = int(d.dead)
+	# Old maps stored only the remaining amount. Upgrade surviving seams once.
+	var old_ore:=int(d.get("ore_version",0))<1
+	for cell in d.get("mined_cells",[]):
+		mined_cells[int(cell)]=true
 	for e in d.objs:
 		var t := str(e[2])
 		if G.OBJ.has(t):
 			var i := int(e[1]) * W + int(e[0])
+			var remaining:=int(e[4])
+			if t in MINERALS:
+				if remaining<=0 or mined_cells.has(i):
+					mined_cells[i]=true
+					continue
+				var capacity:=int(G.OBJ[t].amt)
+				remaining=capacity if old_ore else mini(capacity,remaining)
 			if t=="bush" or t=="mush": regrowth_cells[i]=true
-			objs[i] = {"t": t, "x": int(e[0]), "y": int(e[1]), "amt": mini(1,int(e[4])) if t=="bush" else int(e[4]), "v": int(e[3]), "rg": float(e[5])}
+			objs[i] = {"t": t, "x": int(e[0]), "y": int(e[1]), "amt": mini(1,remaining) if t=="bush" else remaining, "v": int(e[3]), "rg": float(e[5])}
 			if bool(G.OBJ[t].solid):
 				solid[i] = 1
 	buildings = {}

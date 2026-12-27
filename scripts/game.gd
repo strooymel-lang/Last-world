@@ -56,6 +56,9 @@ var ui_t := 0.0
 var speeds := [1.0, 2.0, 0.0]
 var speed_i := 0
 var panel_kind := ""
+const HealthReadout:=preload("res://scripts/health_readout.gd")
+var card_health:HealthReadout
+var roster_rows:=[]
 var detail_v: Villager = null
 var detail_refs := {}
 var particles: Array = []
@@ -874,6 +877,7 @@ func _close_panel() -> void:
 	stock_lines.clear()
 	pscroll = null
 	panel_kind = ""
+	roster_rows.clear()
 	detail_v = null
 	for c in holder.get_children():
 		c.queue_free()
@@ -1293,12 +1297,21 @@ func _end_build() -> void:
 	bottom_bar.visible = true
 
 
+func _roster_text(v:Villager)->String:
+	if not v.alive: return v.vname+" · погиб"
+	var text:="%s · %s · %d л."%[v.vname,"Конный рыцарь" if v.mounted else G.PROF_NAME[v.prof],v.age]
+	text+="\n%d / %d HP"%[ceili(v.hp),ceili(v.hp_limit())]
+	var n:=v.loss.total(world.time_s)
+	if n>0: text+="   ·   "+v.loss.format_loss(n)+" HP за 3 с"
+	if G.is_fighter(v.prof): text+="   ·   Броня %d%%"%int(v.armor)+(" · Стрелы %d"%v.arrows if v.prof=="archer" else "")
+	return text+"\nЕда %d · Вода %d · Энергия %d · %s"%[int(v.hunger),int(v.thirst),int(v.energy),v.status_text()]
+
 func _show_villagers() -> void:
 	var box := _open_panel("Жители (%d)" % world.villagers.size(), "villagers")
 	for v in world.villagers:
 		var bt := Button.new()
 		bt.theme_type_variation = "BtnPeople" if not v.female else "BtnChat"
-		bt.custom_minimum_size = Vector2(0, 74)
+		bt.custom_minimum_size = Vector2(0, 96)
 		bt.pressed.connect(func(): G.sfx("click"))
 		bt.pressed.connect(_show_villager.bind(v))
 		var hb := HBoxContainer.new()
@@ -1321,10 +1334,8 @@ func _show_villagers() -> void:
 		lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lb.add_theme_font_size_override("font_size", 16)
-		lb.text = "%s, %d л. — %s\nЗдор. %d · Еда %d · Вода %d · Сон %d · %s" % [v.vname, v.age, ("Конный рыцарь" if v.mounted else G.PROF_NAME[v.prof]),
-			int(v.hp), int(v.hunger), int(v.thirst), int(v.energy), v.status_text()]
-		if G.is_fighter(v.prof):
-			lb.text += "\nБроня %d%%" % int(v.armor) + (" · Стрелы %d" % v.arrows if v.prof == "archer" else "")
+		lb.text=_roster_text(v)
+		roster_rows.append([v,lb,bt])
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
 		hb.add_child(lb)
 		box.add_child(bt)
@@ -1335,13 +1346,18 @@ func _show_villager(v: Villager) -> void:
 	if v.mounted: box.add_child(_rich("Конь · "+_bb(v.horse_name)))
 	detail_v = v
 	detail_refs = {}
+	var health:=HealthReadout.new()
+	health.refresh(v,world.time_s)
+	box.add_child(health)
+	detail_refs["health"]=health
+	detail_refs["hp"]=health.bar
 	var info := Label.new()
 	info.text = "%d лет · %s" % [v.age, G.PROF_DESC[v.prof]]
 	box.add_child(info)
 	var st := Label.new()
 	box.add_child(st)
 	detail_refs["act"] = st
-	for k in [["hp", "Здоровье"], ["hunger", "Голод (сытость)"], ["thirst", "Жажда (вода)"], ["energy", "Энергия"], ["warmth", "Тепло"]]:
+	for k in [["hunger", "Голод (сытость)"], ["thirst", "Жажда (вода)"], ["energy", "Энергия"], ["warmth", "Тепло"]]:
 		var row := HBoxContainer.new()
 		row.add_child(_icon("i_" + {"hp": "hp", "hunger": "hunger", "thirst": "thirst", "energy": "energy", "warmth": "warm"}[k[0]], 22))
 		var nm := Label.new()
@@ -1436,9 +1452,10 @@ func _refresh_detail() -> void:
 	if detail_refs.has("training"):
 		(detail_refs["training"] as Label).text = "Подготовка ур. %d · HP %d/%d\n%s" % [
 			v.military_rank(), ceili(minf(v.hp, v.hp_limit())), roundi(v.hp_limit()), G.military_bonus_text(v.military_rank())]
-	for k in ["hp", "hunger", "thirst", "energy", "warmth"]:
+	detail_refs.health.refresh(v,world.time_s)
+	for k in ["hunger", "thirst", "energy", "warmth"]:
 		var pb: ProgressBar = detail_refs[k]
-		var val: float = v.get(k) if k != "hp" else v.hp / v.hp_limit() * 100.0
+		var val: float = v.get(k)
 		pb.value = val
 		var sb := StyleBoxFlat.new()
 		sb.set_corner_radius_all(4)
@@ -1623,7 +1640,7 @@ func _person(v:Villager)->String:
 	if G.is_fighter(v.prof): gear.append("Броня %d/100"%v.armor)
 	if v.prof=="archer": gear.append("Стрелы %d"%v.arrows)
 	var info:="За последнюю секунду игры" if v.stats_ready else "Измеряем изменения за секунду…"
-	for row in [["Здоровье",ceili(v.hp),v.hp_limit(),v.hp_change],["Сытость",v.hunger,100,v.rates.x],["Вода",v.thirst,100,v.rates.y],["Энергия",v.energy,100,v.rates.z],["Тепло",v.warmth,100,v.rates.w]]:
+	for row in [["Сытость",v.hunger,100,v.rates.x],["Вода",v.thirst,100,v.rates.y],["Энергия",v.energy,100,v.rates.z],["Тепло",v.warmth,100,v.rates.w]]:
 		info+="\n%s %d из %d · %s"%[row[0],row[1],row[2],_change(row[3],v.stats_ready)]
 	info+="\n%s\n%d л. · Навык %.1f · %s"%[v.status_text(),v.age,v.sk(v.prof),", ".join(gear)]
 	if v.prof=="builder" and not v.tools.is_empty(): info+="\nМолот без износа"
@@ -1632,7 +1649,7 @@ func _person(v:Villager)->String:
 
 func _beast(a:Animal)->String:
 	var st:Dictionary=Animal.STATS[a.kind]
-	var text:="Здоровье %d/%d"%[ceili(a.hp),a.maxhp]
+	var text:="Показатели"
 	if a.enemy!="":
 		var f=world.stronghold
 		text+=" · Осада\nСкорость %d · Урон %.1f"%[f.SPEED[a.enemy],f.DAMAGE[a.enemy]*(1+minf(world.raid_wave-1,30)*0.023)]
@@ -1657,7 +1674,11 @@ func _fire_goods()->String:
 		for key in v.carry: cargo[key]=int(cargo.get(key,0))+int(v.carry[key])
 	return "Запасы · %s\nВ пути · %s"%[world.materials(world.stock) if not world.stock.is_empty() else "пусто",world.materials(cargo) if not cargo.is_empty() else "нет груза"]
 
+func _seam_info(o:Dictionary)->String:
+	return "Осталось %d из %d · %s\nПосле выработки исчезнет навсегда."%[o.amt,G.OBJ[o.t].amt,G.RES_NAME[G.OBJ[o.t].res]]
+
 func _show_card() -> void:
+	card_health=null
 	fire_goods=null
 	card_box.get_parent().scroll_vertical=0
 	crew_label = null
@@ -1680,7 +1701,14 @@ func _show_card() -> void:
 	trow.add_child(_btn("X", func():
 		world.selected = {}
 		card.visible = false, 52))
-	card_box.add_child(trow)
+	if s.kind in ["villager","animal"]:
+		var header:=VBoxContainer.new()
+		header.add_child(trow)
+		card_health=HealthReadout.new()
+		header.add_child(card_health)
+		card_health.refresh(s.ref,world.time_s)
+		card_box.add_child(header)
+	else: card_box.add_child(trow)
 	card_box.add_child(body)
 	match str(s.kind):
 		"horse":
@@ -1805,6 +1833,7 @@ func _show_card() -> void:
 				if o.t == "apple":
 					card_box.add_child(_btn("Срубить яблоню · +4 дерева", _fell_apple.bind(o)))
 				body.text = "Запас: %d %s" % [floori(o.amt*2.5) if o.t=="tree" else (int(o.amt)*2 if o.t=="dead" else int(o.amt)), str(G.RES_NAME.get(oi.res, ""))]
+				if o.t in World.MINERALS: body.text=_seam_info(o)
 				if o.t == "apple" and int(o.amt) <= 0:
 					body.text = "Плодов нет. Яблоки созревают осенью."
 				if int(o.amt) > 0:
@@ -1950,6 +1979,13 @@ func _process(delta: float) -> void:
 	ui_t -= delta
 	if ui_t <= 0.0:
 		ui_t = 0.25
+		for row in roster_rows:
+			row[1].text=_roster_text(row[0])
+			row[2].disabled=not row[0].alive
+		if card.visible and card_health!=null and world.selected.get("kind") in ["villager","animal"]:
+			card_health.refresh(world.selected.ref,world.time_s)
+		if card.visible and world.selected.get("kind")=="obj" and world.selected.ref.t in World.MINERALS:
+			card_box.get_child(1).text=_seam_info(world.selected.ref)
 		_update_hud()
 		_night_warning()
 		_refresh_inventory()

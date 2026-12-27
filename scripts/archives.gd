@@ -62,7 +62,7 @@ func _ready() -> void:
 	local.name="Мои миры"
 	tabs.add_child(local)
 	local.add_child(new_row)
-	button(new_row,"＋ Новый мир",request_new.emit)
+	button(new_row,"Новый мир",request_new.emit)
 	local.add_child(edit_row)
 	edit_row.hide()
 	edit_row.add_child(edit_label)
@@ -187,9 +187,6 @@ func card(i:int,d:Dictionary,name_text:String)->PanelContainer:
 	if not d.is_empty(): stats.text+="  ·  день %d  ·  жителей %d"%[1+int(float(d.time)/G.DAY_LEN),d.people]
 	stats.clip_text=true
 	v.add_child(stats)
-	if FileAccess.file_exists(G.slot_path(i)+".manual"):
-		var when:=Time.get_datetime_dict_from_unix_time(int(FileAccess.get_modified_time(G.slot_path(i)+".manual"))+int(Time.get_time_zone_from_system().bias)*60)
-		button(v,"Ручное · %02d.%02d  %02d:%02d"%[when.day,when.month,when.hour,when.minute],open_manual.bind(i))
 	var enter:=button(v,"Войти",open_world.bind(i))
 	enter.disabled=d.is_empty()
 	panel.set_meta("enter",enter)
@@ -276,14 +273,9 @@ func open_world(i: int) -> void:
 		return
 	enter_saved(i)
 
-func open_manual(i:int)->void:
-	if G.read_copy(i,".manual").is_empty():
-		message.text="Ручная копия повреждена"
-		return
-	ask("Вернуться к ручной точке? Следующее автосохранение продолжит эту игру.",enter_saved.bind(i,true))
-
-func enter_saved(i:int,manual:=false)->void:
-	G.manual_slot=i if manual else -1
+func enter_saved(i:int)->void:
+	# Normal entry always follows the latest valid world, including backup recovery.
+	G.manual_slot=-1
 	if G.read_slot(i).is_empty():
 		message.text="Не удалось прочитать мир №%d. Файл оставлен без изменений."%(i+1)
 		return

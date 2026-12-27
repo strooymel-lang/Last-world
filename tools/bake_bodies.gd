@@ -24,7 +24,11 @@ func shape(x:int,y:int,w:int,h:int,c:Color,r:int=3):
 		box(x+cut,y+j,w-2*cut,1,INK)
 		if edge==0: continue
 		for i in range(cut+1,w-cut-1):
-			var light:float=0.18 if i<w*0.34 else (-0.33 if i>w*0.72 else 0)
+			var u:=float(i)/w
+			var v:=float(j)/h
+			var light:float=0.24-0.82*absf(u-0.34)-0.15*v
+			light+=0.08*sin(i*1.3+j*0.84)+0.045*cos(i*0.4-j*1.8)
+			if cut>0 or i==cut+1 or i==w-cut-2: light-=0.18
 			if j>h-4: light-=0.24
 			if j<3: light+=0.21
 			if (i*43+j*31)%13<2: light-=0.09
@@ -42,8 +46,19 @@ func _initialize():
 			origin=Vector2i(col,row)*32
 			match col:
 				0,7:
-					shape(5,3,22,25,coat,5)
+					shape(6,5,20,23,coat,4)
+					shape(5,4,22,12,coat,5)
+					for j in 3:
+						if steel:
+							shape(7,9+j*4,18,6,sleeve.darkened(0.12*j+0.13),2)
+							box(10,10+j*4,7,1,Color("c6c4b8"))
+						else:
+							box(7,12+j*3,17-j*2,1,coat.darkened(0.36))
+							box(8,13+j*3,7-j,1,coat.lightened(0.14))
 					shape(7,2,18,8,trim)
+					for x in [9,21]:
+						box(x,7,2,2,brass)
+						box(x,7,1,1,Color("ffe4ad"))
 					if col==0:
 						box(13,4,6,4,INK)
 						box(15,6,2,3,brass)
@@ -57,7 +72,12 @@ func _initialize():
 						box(15,13,3,5,brass)
 					box(6,21,20,5,INK)
 					box(6,22,20,2,leather.lightened(0.18))
-					if col==0: box(15,21,5,4,brass)
+					if col==0:
+						shape(7,19,7,8,leather,2)
+						box(9,22,3,1,brass)
+						box(15,21,6,4,brass)
+						box(16,22,4,2,INK)
+						box(18,22,2,1,Color("fce0a7"))
 				1:
 					shape(10,4,12,24,pants)
 					shape(10,18,12,10,sleeve if steel else pants.lightened(0.1))
@@ -65,6 +85,8 @@ func _initialize():
 					shape(11,3,10,26,leather)
 					shape(10,5,12,7,leather.lightened(0.23),2)
 					box(12,15,6,2,trim)
+					box(13,15,2,2,brass)
+					box(12,18,7,2,leather.darkened(0.54))
 				3:
 					shape(9,8,13,15,leather)
 					shape(9,14,20,10,leather)
@@ -72,7 +94,10 @@ func _initialize():
 					box(20,16,6,2,leather.lightened(0.45))
 				4:
 					shape(10,4,12,23,sleeve)
-					shape(9,4,14,12,sleeve.lightened(0.08))
+					shape(9,4,14,12,sleeve.lightened(0.08),5)
+					box(11,12,10,2,sleeve.darkened(0.37))
+					box(12,9,2,2,brass if steel else sleeve.lightened(0.42))
+					if steel: box(13,6,6,1,Color("e7ddc3"))
 					box(11,16,10,3,trim)
 				5:
 					shape(11,4,10,23,leather if steel or row in [5,6] else Color("bf8557"))

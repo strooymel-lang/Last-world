@@ -32,6 +32,13 @@ static func run(root)->void:
 		w.stock.wood=93
 		scene._join_save()
 		root.check("V6 фоновый снимок независим от следующего кадра",G.read_slot(slot).stock.wood==92)
+		var archive=preload("res://scripts/archives.gd").new()
+		root.add_child(archive)
+		var card=archive.card(slot,{"time":d.time,"people":d.v.size()},"Мир")
+		var captions=card.find_children("*","Button",true,false).map(func(b):return b.text)
+		root.check("Мир с ручной копией открывается одной кнопкой",captions.count("Войти")==1 and not captions.any(func(t):return t.begins_with("Ручное")))
+		card.free()
+		archive.free()
 		root.check("V6 ручная точка не затирается",G.read_copy(slot,".manual").stock.wood==87)
 		root.check("V6 ротация трёх копий",G.read_copy(slot,".3").stock.wood==89)
 		var temp:=ProjectSettings.globalize_path(G.slot_path(slot)+".tmp")

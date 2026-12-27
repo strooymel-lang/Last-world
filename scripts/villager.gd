@@ -23,6 +23,7 @@ var arrows := ARROW_MAX
 var joy_t := 0.0
 var drowning:=false
 var drown_clock:=0.0
+var loss:=preload("res://scripts/hp_loss.gd").new()
 var hp := 170.0:
 	set(value):
 		if not drowning or value<hp: hp=value
@@ -324,6 +325,7 @@ func _swim_tick(dt: float) -> void:
 	if drown_clock>=0.999999:
 		var ticks:=floori(drown_clock+0.000001)
 		drown_clock=maxf(0,drown_clock-ticks)
+		loss.note(w.time_s,hp,10*ticks)
 		hp-=10*ticks
 		death_cause="утопления"
 
@@ -514,6 +516,7 @@ func _needs(dt: float) -> void:
 		if w.season()==1:
 			dry_time+=dry_step
 			while dry_time>=1.999999:
+				loss.note(w.time_s,hp,3)
 				hp-=3
 				dry_time=maxf(0,dry_time-2)
 		else:
@@ -529,6 +532,7 @@ func _needs(dt: float) -> void:
 		dmg += 0.2
 		death_cause = "истощения"
 	if dmg > 0.0:
+		loss.note(w.time_s,hp,dmg*dt*0.5)
 		hp -= dmg * dt * 0.5
 	elif hunger > 50.0 and thirst > 50.0 and warmth > 40.0:
 		heal(dt * (0.9 if sl else 0.3))
@@ -1653,6 +1657,8 @@ func _finish_gather() -> void:
 	if res=="berries": o.amt=mini(1,int(o.amt))
 	y = mini(y, int(o.amt))
 	o.amt = int(o.amt) - y
+	if o.t in World.DEPOSITS and int(o.amt)>0 and ceili(o.amt/10.0)!=ceili((o.amt+y)/10.0):
+		w._trees_changed(c.y*World.W+c.x)
 	# Старые миры хранят 6 долей ствола. Разность округлений сохраняет остаток.
 	if o.t=="tree": y=floori((int(o.amt)+y)*2.5)-floori(int(o.amt)*2.5)
 	elif o.t=="dead": y*=2

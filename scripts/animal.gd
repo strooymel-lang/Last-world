@@ -51,6 +51,7 @@ var render_prev:=Vector2.ZERO
 var pos := Vector2.ZERO
 var gait_velocity := Vector2.ZERO
 var velocity := Vector2.ZERO
+var loss:=preload("res://scripts/hp_loss.gd").new()
 var hp := 30.0
 var maxhp := 30.0
 var perch:=0.0
@@ -399,6 +400,7 @@ func _swim_tick(spd: float, dt: float) -> bool:
 	else:
 		swim = minf(100.0, swim + 40.0 * dt)
 	if swim <= 0.0 and deep:
+		loss.note(w.time_s,hp,5.0*dt)
 		hp -= 5.0 * dt
 		if hp <= 0.0:
 			alive = false
@@ -646,6 +648,7 @@ func unlink() -> void:
 
 
 func hurt(dmg: float, by) -> void:
+	if w!=null: loss.note(w.time_s,hp,dmg)
 	hp -= dmg
 	if hp <= 0.0:
 		alive = false
