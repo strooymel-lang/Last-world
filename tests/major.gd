@@ -11,6 +11,21 @@ func verify(ok:bool,label:String)->void:
 
 func _ready()->void:
 	G.settings.sfx=0.0
+	var river:=World.new()
+	add_child(river)
+	river.tiles.resize(World.W*World.H)
+	river.tiles.fill(G.T_GRASS)
+	river.revealed.resize(World.W*World.H)
+	river.revealed.fill(1)
+	for x in World.W: river.tiles[x+World.W*(23+x/24)]=G.T_SHALLOW
+	river.water.sync()
+	var drawn:={}
+	for block in river.water.cells:
+		for idx in block: drawn[idx]=true
+	for x in World.W:
+		var idx:=x+World.W*(23+x/24)
+		verify(drawn.has(idx) and drawn.has(idx+World.W) and drawn.has(idx-World.W),"river "+str(x))
+	river.free()
 	for idx in G.ENDINGS.size():
 		var theme=G._get_track(G.TRACKS.size()+idx)
 		verify(theme!=null and theme.loop and theme.get_length()>23.5,"ending "+str(idx))
@@ -19,6 +34,8 @@ func _ready()->void:
 		verify(clip is AudioStreamWAV and clip.get_length()>1.0,"voice "+animal)
 	for profile in G.ART_LEVELS:
 		G.choose_profile(profile)
+		var atlas:=preload("res://scripts/skins.gd").atlas("livestock")
+		verify(atlas.get_size()==Vector2(324,56)*[1,2,4][G.texture_slot()],"livestock")
 		verify(Engine.max_fps==(120 if profile==3 else 60),"preset")
 		for endless in [false,true]:
 			for level in 3:
@@ -57,7 +74,7 @@ func _ready()->void:
 	var gems:int=fort.stronghold.data.get("gems",0)
 	for turn in 2:
 		fort.stronghold.launch()
-		verify(fort.raiders_alive()==80,"80 raiders")
+		verify(fort.raiders_alive()==240,"240 raiders")
 		fort.tracking_targets=true
 		fort.target_count=-1
 		var intruders:=fort.animals.filter(func(unit):return unit.raider and unit.alive)
@@ -84,6 +101,10 @@ func run_case(endless:bool,level:int,profile:int)->void:
 	add_child(w)
 	w.new_world(987,endless,false,level)
 	verify(not w.villagers.any(func(u):return u.spartan),tag+" starter")
+	var rooted:=true
+	for idx in w.tiles.size():
+		if w.tiles[idx]==G.T_STONE and w.objs[idx]!=null and w.objs[idx].t in ["tree","bush","mush"]: rooted=false
+	verify(rooted,tag+" soil")
 	var site:=w.spawn_cell+(Vector2i(10,-11) if endless else Vector2i(-3,-3))
 	verify(w.can_place("mine",site),tag+" initial mine site")
 	var v:Villager=w.villagers[0]
@@ -111,7 +132,7 @@ func run_case(endless:bool,level:int,profile:int)->void:
 	else: w._start_raid()
 	var n:=w.raiders_alive()
 	verify(w.diamond().get_width()==[12,24,36][G.texture_slot()],tag+" gem")
-	verify(n>0 and n<=18 and w.wave_title().ends_with(str(n)),tag+" raid")
+	verify(n==[16,24,48][level] and w.wave_title().ends_with(str(n)),tag+" raid")
 	var d:Dictionary=JSON.parse_string(JSON.stringify(w.to_dict()))
 	var other:=World.new()
 	add_child(other)
@@ -146,15 +167,54 @@ func run_case(endless:bool,level:int,profile:int)->void:
 	d.erase("difficulty")
 	verify(other.load_dict(d) and other.difficulty==1,tag+" legacy")
 	other.free()
-	w.buildings[-1]={"type":"townhall","done":true,"lvl":1}
-	for rank in 3:
-		w.buildings[-1].lvl=rank+1
-		verify(w.wave_size(999)==[18,32,80][rank],tag+" cap")
-	w.buildings.erase(-1)
-	verify(w.wave_size(8)==[6,8,10][level],tag+" difficulty")
+	for number in [2,3,4]:
+		for a in w.animals:
+			if a.raider: a.alive=false
+		w.raid_on=false
+		if endless: w.stronghold.launch()
+		else: w._start_raid()
+		var wanted:int=([32,48,96] if number==2 else [80,120,240])[level]
+		verify(w.raid_wave==number and w.raiders_alive()==wanted,tag+" wave "+str(number))
+	var actor:Villager=w.villagers[0]
+	var logger:=Villager.from_dict(actor.to_dict(),w)
+	logger.carry={}
+	for tree in w.objs:
+		if tree==null or tree.t!="tree": continue
+		var cell:=Vector2i(tree.x,tree.y)
+		logger.pos=w.center_of(cell)+Vector2(0,14)
+		if not w.walkable_px(logger.pos): continue
+		logger.gdata={"cell":cell}
+		var total:=int(tree.amt)
+		for turn in 6:
+			if tree.amt<=0: break
+			logger._finish_gather()
+		verify(logger.carry.get("wood",0)==total*2,tag+" wood")
+		break
+	var wet:=w.tiles.find(G.T_SHALLOW)
+	actor.pos=w.center_of(Vector2i(wet%World.W,wet/World.W))
+	actor.swim=100
+	actor.hp=90
+	actor._swim_tick(19.99)
+	verify(not actor.drowning and actor.swim>0,tag+" air")
+	actor._swim_tick(0.51)
+	var copy:=Villager.from_dict(JSON.parse_string(JSON.stringify(actor.to_dict())),w)
+	var before:=copy.pos
+	copy.tick(0.5)
+	copy.heal(65)
+	copy.hp+=10
+	verify(copy.drowning and copy.pos==before and copy.hp==80 and not copy.use_medicine(),tag+" drowning save")
+	verify(copy.rescue() and not w.in_water_px(copy.pos) and not copy.rescue(),tag+" rescue")
+	copy.heal(1)
+	verify(copy.hp==81,tag+" recovery")
+	actor.rescue()
+	var mask:=PackedByteArray()
+	mask.resize(World.W*World.H)
+	mask[0]=1
+	var ui=preload("res://scripts/game.gd")
+	verify(ui.visible_flake(mask,Vector2(16,16),4) and not ui.visible_flake(mask,Vector2(30,16),4) and not ui.visible_flake(mask,Vector2(-1,16),1),tag+" fog")
 	var sun=preload("res://scripts/sun_layer.gd")
 	verify(sun.strength(12,"clear",G.texture_slot())==(0.0 if profile==0 else 1.0) and sun.strength(22,"clear",G.texture_slot())==0.0,tag+" daylight")
-	w.time_s=G.DAY_LEN*G.GOALS[level]-0.01
+	w.time_s=G.DAY_LEN*500-0.01
 	verify(not w.reached_goal(),tag+" premature")
 	w._sim(0.02)
 	verify(w.won==(not endless) and w.frozen==(not endless),tag+" victory")

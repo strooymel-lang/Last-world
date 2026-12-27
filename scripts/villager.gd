@@ -14,14 +14,18 @@ var age := 25
 const MAXHP := 170.0
 const WARRIOR_HP := 115.0
 const ARMOR_MAX := 100.0
-const SWIM_DRAIN := 20.0
+const SWIM_DRAIN := 5.0
 const ARROW_MAX := 10
 const ARMOR_COST := {"bread": 10, "medicine": 15, "iron": 10}
 const ARROW_COST := {"wood": 10}
 var armor := ARMOR_MAX
 var arrows := ARROW_MAX
 var joy_t := 0.0
-var hp := 170.0
+var drowning:=false
+var drown_clock:=0.0
+var hp := 170.0:
+	set(value):
+		if not drowning or value<hp: hp=value
 var spartan:=false
 func military_rank() -> int:
 	return w.military_rank() if w != null and G.is_fighter(prof) else 1
@@ -60,7 +64,7 @@ var hug_t:=0.0
 var hug_offset:=Vector2.ZERO
 
 func use_medicine()->bool:
-	if hp<=0 or hp>=hp_limit() or medicine_cd>0 or pocket.get("medicine",0)<1: return false
+	if drowning or hp<=0 or hp>=hp_limit() or medicine_cd>0 or pocket.get("medicine",0)<1: return false
 	pocket.medicine-=1
 	medicine_cd=3.0
 	heal(60.0)
@@ -264,30 +268,54 @@ func bubble(t: String, secs: float = 3.0, log: bool = true) -> void:
 
 
 func _swim_tick(dt: float) -> void:
-	# шкала дыхания: в глубокой воде тратится быстро, на суше восстанавливается
-	var deep: bool = w.in_deep_px(pos)
-	var wet: bool = deep or w.is_shallow_px(pos)
-	if wet:
-		# запаса хватает ровно на 5 секунд в любой воде
-		swim = maxf(0.0, swim - SWIM_DRAIN * dt)
-	else:
-		swim = minf(100.0, swim + 40.0 * dt)
-	if wet and swim < 30.0 and goal != "shore" and state != "sleep":
-		var land = w.nearest_land_px(pos)
-		if land != null:
-			var sp = w.path_any(pos, w.land_cells_near(pos, 10, 8))
-			if sp != null and sp.size() > 0:
-				path = sp
-			else:
-				path = PackedVector2Array([land])
-			path_i = 0
-			goal = "shore"
-			state = "walk"
-			act = "Плывёт к берегу"
-			bubble("Тону! К берегу!", 2.0, false)
-	if swim <= 0.0 and deep:
-		hp -= 6.0 * dt
-		death_cause = "утопления"
+	if not w.in_water_px(pos):
+		drowning=false
+		drown_clock=0
+		swim=minf(100,swim+40*dt)
+		return
+	var left:=swim/SWIM_DRAIN
+	swim=maxf(0,swim-SWIM_DRAIN*dt)
+	if swim>0: return
+	if not drowning:
+		interrupt()
+		drowning=true
+		heal_time=0
+		say_t=0
+		path=PackedVector2Array()
+		path_i=0
+		w.msg(vname+" тонет! Нажми «Спасти».")
+	travelling=false
+	act="Тонет"
+	drown_clock+=maxf(0,dt-left)
+	if drown_clock>=0.999999:
+		var ticks:=floori(drown_clock+0.000001)
+		drown_clock=maxf(0,drown_clock-ticks)
+		hp-=10*ticks
+		death_cause="утопления"
+
+func rescue()->bool:
+	if not drowning or not alive or hp<=0: return false
+	var shore=w.nearest_land_px(pos)
+	if shore==null:
+		var best:=INF
+		for i in w.tiles.size():
+			if w.tiles[i]<=G.T_SHALLOW or w.solid[i]!=0 or w.bgrid[i]!=0: continue
+			var point:Vector2=w.center_of(Vector2i(i%World.W,i/World.W))
+			var dist:=pos.distance_squared_to(point)
+			if dist<best:
+				shore=point
+				best=dist
+	if shore==null: return false
+	pos=shore
+	render_prev=pos
+	drowning=false
+	drown_clock=0
+	swim=100
+	death_cause="ран"
+	interrupt()
+	_idle(1.0)
+	act="Спасён"
+	return true
 
 
 # ------------------------------------------------------------------ тик
@@ -338,6 +366,8 @@ func _strain(dt: float) -> void:
 func tick(dt: float) -> void:
 	if not alive:
 		return
+	_swim_tick(dt)
+	if drowning: return
 	if goal in ["pickup","build"] and state=="walk":
 		var site=w.get_building(int(gdata.get("bid",0)))
 		if site==null or site.done or prof!="builder":
@@ -360,7 +390,6 @@ func tick(dt: float) -> void:
 			post=0
 			_seek_warmth()
 	_strain(dt)
-	_swim_tick(dt)
 	if camped and goal!="shore": return
 	# внутри можно быть только во сне или в забое
 	if inside and state!="sleep" and not (state=="work" and work_kind=="mine"): _end_mine()
@@ -401,7 +430,7 @@ func tick(dt: float) -> void:
 var heal_time:=0.0
 var heal_wait:=0.0
 func heal(amount:float)->void:
-	if not alive or hp<=0: return
+	if drowning or not alive or hp<=0: return
 	var gained:=minf(amount,hp_limit()-hp)
 	if gained<=0: return
 	hp+=gained
@@ -1567,6 +1596,7 @@ func _finish_gather() -> void:
 	if res=="berries": o.amt=mini(1,int(o.amt))
 	y = mini(y, int(o.amt))
 	o.amt = int(o.amt) - y
+	if o.t in ["tree","dead"]: y*=2
 	if bool(gdata.get("eat", false)):
 		hunger = minf(100.0, hunger + float(G.FOOD_VAL.get(res, 8.0)) * y)
 		w.fx_text(pos, "+еда", Color(0.6, 1, 0.5))
@@ -1865,7 +1895,7 @@ func to_dict() -> Dictionary:
 	var shift:Dictionary={}
 	if inside and state=="work" and work_kind=="mine":
 		shift={"bid":claim_b,"res":str(gdata.res),"left":timer,"tot":work_tot}
-	return {"horse_name":horse_name,"dry_time":dry_time,"medicine_cd":medicine_cd,"stone_cd":stone_cd,"mine":shift,"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
+	return {"swim":swim,"drown_clock":drown_clock,"horse_name":horse_name,"dry_time":dry_time,"medicine_cd":medicine_cd,"stone_cd":stone_cd,"mine":shift,"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
 		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted,"saddle_distance":saddle_distance,"saddle_rest":saddle_rest, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools,"pocket":pocket.duplicate(), "armor": armor, "arrows": arrows, "home": home, "fem": female, "vo": voice, "vp": vpitch}
 
 
@@ -1890,6 +1920,11 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	v.mounted = v.prof == "spearman" and bool(d.get("mounted", false))
 	v.skills = d.sk
 	v.pos = Vector2(float(d.x), float(d.y))
+	v.swim=clampf(float(d.get("swim",100)),0,100)
+	v.drowning=v.swim==0 and world.in_water_px(v.pos)
+	if v.drowning:
+		v.drown_clock=clampf(float(d.get("drown_clock",0)),0,1)
+		v.act="Тонет"
 	v.hair = int(d.hair)
 	v.carry = {}
 	for k in d.carry:

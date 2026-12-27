@@ -70,6 +70,8 @@ var perf_note: Label
 var rain_count := 0
 var weather_visible := false
 var rain_time:=0.0
+var rescue_btn:Button
+var victim:Villager
 var streaks:=PackedVector2Array()
 func drop_count(weather:String)->int:
 	if weather=="snow": return rain_count
@@ -406,7 +408,7 @@ func _on_game_over() -> void:
 	tween.tween_method(func(x:float):material_fx.set_shader_parameter("progress",x),-0.2,1.2,1.2)
 	tween.tween_callback(func():emblem.material=null)
 	var l := Label.new()
-	l.text = "Вы выстояли %d дней."%G.GOALS[world.difficulty] if world.won else "Все жители погибли. Пережито дней: %d." % world.day_num()
+	l.text = "Вы выстояли %d дней."%G.VICTORY_DAYS if world.won else "Все жители погибли. Пережито дней: %d." % world.day_num()
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	box.add_child(l)
 	var leave:=_btn("В главное меню", func(): get_tree().change_scene_to_file("res://scenes/menu.tscn"))
@@ -694,6 +696,12 @@ func _build_ui() -> void:
 	fx_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fx_ctl.draw.connect(_draw_weather)
 	root.add_child(fx_ctl)
+	rescue_btn=_btn("",_rescue,186)
+	root.add_child(rescue_btn)
+	rescue_btn.position=Vector2(12,96)
+	rescue_btn.add_theme_stylebox_override("normal",G._btn_style(Color("80252a"),Color("ffad73")))
+	rescue_btn.add_theme_font_size_override("font_size",18)
+	rescue_btn.hide()
 
 	scatter_btn=_btn("Разогнать ворон",func():
 		world.province.scatter()
@@ -1966,8 +1974,28 @@ func _fit_status(label:Label,compact:String)->void:
 	while px>11 and font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>width: px-=1
 	if label.get_theme_font_size("font_size")!=px: label.add_theme_font_size_override("font_size",px)
 
+func _rescue()->void:
+	if over: return
+	if victim!=null and victim.drowning and victim.alive:
+		if victim.rescue():
+			_toast(victim.vname+" на берегу")
+		else: _toast("Свободного берега нет")
+	_rescue_alert()
+
+func _rescue_alert()->void:
+	victim=null
+	var count:=0
+	for v in world.villagers:
+		if not v.alive or not v.drowning: continue
+		count+=1
+		if victim==null or v.hp<victim.hp: victim=v
+	rescue_btn.visible=count>0
+	if victim!=null:
+		rescue_btn.text="! Спасти · %s · %d HP"%[victim.vname,ceili(victim.hp)]+(" (+%d)"%(count-1) if count>1 else "")
+
 func _update_hud() -> void:
 	if over: return
+	_rescue_alert()
 	fx_ctl.queue_redraw()
 	G.game_music(G.playlist(world))
 	var active:=world.raiders_alive() if world.raid_on or golden!=null else 0
@@ -2035,8 +2063,24 @@ func _advance_weather(delta:float,weather:String) -> void:
 		p.y = y
 		particles[i]=p
 
+static func visible_flake(seen:PackedByteArray,p:Vector2,radius:float)->bool:
+	var x:=floori((p.x-radius)/T)
+	var y:=floori((p.y-radius)/T)
+	var right:=floori((p.x+radius)/T)
+	var bottom:=floori((p.y+radius)/T)
+	if x<0 or y<0 or right>=World.W or bottom>=World.H: return false
+	if seen[y*World.W+x]==0: return false
+	if right==x and bottom==y: return true
+	for row in range(y,bottom+1):
+		for col in range(x,right+1):
+			if seen[row*World.W+col]==0: return false
+	return true
+
 func _draw_weather() -> void:
 	var s := fx_ctl.size
+	if world.revealed.size()!=World.W*World.H: return
+	var to_map:=world.get_global_transform_with_canvas().affine_inverse()*fx_ctl.get_global_transform_with_canvas()
+	var scale_px:=maxf(to_map.x.length(),to_map.y.length())
 	if world.weather == "rain" or world.weather == "storm":
 		var count:=drop_count(world.weather)
 		if count>0:
@@ -2052,6 +2096,7 @@ func _draw_weather() -> void:
 		for i in rain_count:
 			var center: Vector2 = particles[i]*s
 			var r := 1.5+float(i%7)*0.45
+			if not visible_flake(world.revealed,to_map*center,(r+0.5)*scale_px): continue
 			fx_ctl.draw_texture_rect(dot,Rect2(center-Vector2(r,r),Vector2(r,r)*2.0),false,Color(0.93,0.97,1,0.5+0.07*(i%5)))
 	if flash > 0.0:
 		fx_ctl.draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 1, flash * 0.5))

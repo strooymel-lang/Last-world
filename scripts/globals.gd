@@ -478,7 +478,8 @@ func art_slot() -> int:
 func painted(kind:String) -> bool:
 	return texture_slot()==2 and kind in preload("res://scripts/facades.gd").TYPES
 var next_difficulty := 1
-const GOALS := [60,120,250]
+const VICTORY_DAYS := 500
+const WAVES := [[16,32,80],[24,48,120],[48,96,240]]
 const FPS := [30, 45, 60, 80, 90, 120]
 var _knob: ImageTexture
 var _active_knob: ImageTexture

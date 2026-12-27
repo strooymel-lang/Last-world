@@ -4,7 +4,7 @@ shader_type canvas_item;
 uniform sampler2D mask : filter_linear, repeat_disable;
 uniform sampler2D art : filter_linear_mipmap, repeat_enable;
 #include "res://shaders/water_common.gdshaderinc"
-varying vec2 p;
+varying highp vec2 p;
 
 void vertex() {
 	p = VERTEX;
@@ -13,7 +13,7 @@ void vertex() {
 void fragment() {
 	vec2 cell = p / 32.0;
 	vec2 warp = vec2(texture(art, cell / 9.0).b, texture(art, cell.yx / 7.0 + vec2(0.37, 0.61)).b) - 0.5;
-	vec2 at = cell + warp * (tier == 0 ? 0.35 : 0.75);
+	vec2 at = cell + warp * (tier == 0 ? 0.35 : 0.48);
 	vec4 m = texture(mask, at / 120.0);
 	float wet = m.r;
 	if (wet < 0.28) discard;

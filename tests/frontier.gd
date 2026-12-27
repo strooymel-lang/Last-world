@@ -101,5 +101,5 @@ static func run(root)->void:
 			var sides:={}
 			for a in w.animals:
 				if a.raider: sides[w.stronghold.flank(a.rhome)]=true
-			root.check("Первая волна 15 врагов с четырёх сторон",sides.size()==4 and w.raiders_alive()==15)
+			root.check("Первая волна 24 врага с четырёх сторон",sides.size()==4 and w.raiders_alive()==24)
 		w.free()

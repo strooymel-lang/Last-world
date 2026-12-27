@@ -108,11 +108,12 @@ func update_checks() -> void:
 			diver.pos = w.center_of(Vector2i(i % World.W, i / World.W))
 			diver.swim = 100.0
 			diver.state = "sleep"
-			for step in 49:
+			for step in 199:
 				diver._swim_tick(0.1)
 			var left := diver.swim
 			diver._swim_tick(0.2)
-			check("запас воздуха в воде кончается за 5 секунд", left > 0.0 and diver.swim == 0.0, "%.1f %.1f" % [left, diver.swim])
+			check("запас воздуха в воде кончается за 20 секунд", left > 0.0 and diver.swim == 0.0, "%.1f %.1f" % [left, diver.swim])
+			check("Спасение",diver.rescue())
 			break
 	check("костёр: сначала камни, потом палки", World.campfire_parts(0.0) == Vector2i(0, 0) and World.campfire_parts(0.4) == Vector2i(8, 0) and World.campfire_parts(1.0) == Vector2i(8, 6))
 	var fire = w.place_building("campfire", find_free(w, "campfire", 0, []), true)
@@ -1022,7 +1023,7 @@ func _ready() -> void:
 	w.raid_cd = 0.0
 	w._raid_tick(0.1)
 	var n0: int = w.raiders_alive()
-	check("волна началась: размер зависит от населения", w.raid_on and n0 >= 6 and n0 <= 18 and n0%3==0, "raid_on=%s n=%d" % [str(w.raid_on), n0])
+	check("волна началась: размер по сложности", w.raid_on and n0==w.wave_size(), "raid_on=%s n=%d" % [str(w.raid_on), n0])
 	var d0 := avg_dist(w)
 	var reacted := false
 	var hunted := false
@@ -1394,15 +1395,12 @@ func _ready() -> void:
 		swimmer.warmth = 100.0
 		swimmer.state = "idle"
 		swimmer.interrupt()
-		var tv_out := -1.0
-		for i in 900:
-			wa._sim(0.1)
-			if not swimmer.alive:
-				break
-			if not wa.in_water_px(swimmer.pos):
-				tv_out = i * 0.1
-				break
-		check("житель выходит из глубокой воды на сушу и не тонет", swimmer.alive and tv_out >= 0.0, "alive=%s t=%.1f hp=%.0f swim=%.0f" % [str(swimmer.alive), tv_out, swimmer.hp, swimmer.swim])
+		var origin:=swimmer.pos
+		swimmer._swim_tick(4.0)
+		for i in 10: swimmer.tick(0.1)
+		swimmer.heal(50)
+		check("Утопление останавливает ходьбу и лечение",swimmer.drowning and swimmer.pos==origin and swimmer.hp==90)
+		check("Игрок спасает жителя",swimmer.rescue() and not wa.in_water_px(swimmer.pos))
 		for bc in blocked:
 			wa._set_blocked(bc, false)
 

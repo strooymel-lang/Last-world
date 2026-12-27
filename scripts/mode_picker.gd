@@ -18,10 +18,6 @@ var selected_mode:=0
 func _select(i:int)->void:
 	selected_mode=i
 	for j in 2: cards[j].modulate=Color.WHITE if j==i else Color(0.67,0.67,0.67)
-	_goal()
-
-func _goal(_index:=0)->void:
-	play.text="Играть · без срока" if selected_mode==1 else "Играть · %d дн."%G.GOALS[difficulty.selected]
 
 func _play()->void:
 	G.next_difficulty=difficulty.selected
@@ -52,9 +48,9 @@ func _ready() -> void:
 	cancel.text = "Назад"
 	cancel.pressed.connect(back.emit)
 	add_child(cancel)
-	for level in ["Лёгкая","Средняя","Очень трудная"]: difficulty.add_item(level)
+	for level in ["Лёгкая","Средняя","Тяжёлая"]: difficulty.add_item(level)
 	difficulty.select(1)
-	difficulty.item_selected.connect(_goal)
+	play.text="Играть"
 	add_child(difficulty)
 	play.add_theme_stylebox_override("normal",G._btn_style(Color("245637"),Color("74c982")))
 	play.pressed.connect(_play)

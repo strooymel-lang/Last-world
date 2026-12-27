@@ -461,14 +461,13 @@ func launch() -> void:
 	w.sync_gates()
 	w.raid_t=0.0
 	var wave:int=w.raid_wave
-	var n:int=w.wave_size(3*mini(36,5+int(wave*0.8)))
-	# пока стены не замкнуты, на растущее поселение идёт отряд по силам его стражи
-	if data.get("growth",false) and (perimeter_left()>0 or (data.has("palisade") and not has_done("barracks"))):
-		var fighters: int=w.villagers.filter(func(v):return v.alive and G.is_fighter(v.prof)).size()
-		n=mini(n,maxi(3,fighters+2))
+	var n:int=w.wave_size()
+	var pools:=groups.duplicate(true)
 	for j in n:
-		var candidates:Array=groups[j%groups.size()]
-		var p:Vector2=w.center_of(candidates.pop_at(w.rng.randi_range(0,candidates.size()-1)))
+		var side_index:=j%groups.size()
+		var candidates:Array=pools[side_index]
+		if candidates.is_empty(): candidates.assign(groups[side_index])
+		var p:Vector2=w.center_of(candidates.pop_at(w.rng.randi_range(0,candidates.size()-1)))+Vector2(w.rng.randf_range(-8,8),w.rng.randf_range(-8,8))
 		var a=w.spawn_animal("wolf",p)
 		a.raider=true
 		a.enemy=["pike","bow","rider","pike","bow"][j%5]
@@ -477,8 +476,6 @@ func launch() -> void:
 		a.march_delay=0.0
 		a.maxhp=HEALTH[a.enemy]*(1.0+0.065*minf(25,wave-1))
 		a.hp=a.maxhp
-		if candidates.is_empty(): groups.erase(candidates)
-		if groups.is_empty(): break
 	w.banner.emit(w.wave_title(),"danger")
 	w.msg("Начался штурм №%d"%wave)
 
@@ -757,7 +754,7 @@ const PRICES:={"health":2,"armor":2,"potion":1,"quiver":1}
 func buy(k:String)->bool:
 	if not PRICES.has(k) or data.get("gems",0)<PRICES[k]: return false
 	if k=="potion":
-		if not w.villagers.any(func(v):return v.hp<v.hp_limit()): return false
+		if not w.villagers.any(func(v):return not v.drowning and v.hp<v.hp_limit()): return false
 		for v in w.villagers: v.heal(65)
 	else:
 		if data.get(k,0)>=3: return false

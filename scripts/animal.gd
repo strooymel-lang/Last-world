@@ -38,6 +38,9 @@ const STATS := {
 
 var kind := "deer"
 var lod_dt:=0.0
+var lod_span:=0.0
+var lod_start:=Vector2.ZERO
+var turn_distance:=0.0
 var march_delay:=0.0
 var clear_t:=0.0   # пока больше нуля, людей поблизости нет и искать незачем
 var pen:=0          # id загона; отрицательный - пока ведут к нему
@@ -619,8 +622,13 @@ func _move_towards(desired: Vector2, dt: float) -> bool:
 			timer = 0.0
 			break
 	var travel := pos - before
-	if absf(travel.x) > maxf(0.3, absf(travel.y) * 0.35):
-		face = 1 if travel.x > 0.0 else -1
+	if absf(travel.x)>absf(travel.y)*0.35 and travel.x*face<0:
+		turn_distance+=absf(travel.x)
+		if turn_distance>=1.4:
+			face=-face
+			turn_distance=0
+	else:
+		turn_distance=0
 	# A gait cycle covers a fixed distance. Idle/blocked animals never "walk" in place.
 	var stride := maxf(7.0, float(STATS[kind].fw) * 0.48)
 	frame = fmod(frame + travel.length() * WALK_FRAMES / stride, float(WALK_FRAMES))

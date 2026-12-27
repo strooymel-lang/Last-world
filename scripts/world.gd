@@ -8,15 +8,14 @@ signal game_over
 var won := false
 var difficulty := 1
 
-func wave_size(base:int) -> int:
-	var cap:int=[18,32,80][clampi(hall_level(),1,3)-1]
-	return clampi(roundi(base * float([0.75,1.0,1.25][difficulty])),1,cap)
+func wave_size() -> int:
+	return G.WAVES[difficulty][clampi(raid_wave-1,0,2)]
 
 func wave_title(active:=-1) -> String:
 	return "Волна №%d   ·   Врагов: %d" % [raid_wave,active if active>=0 else raiders_alive()]
 
 func reached_goal() -> bool:
-	return stronghold==null and time_s>=G.GOALS[difficulty]*G.DAY_LEN and not villagers.is_empty()
+	return stronghold==null and time_s>=G.VICTORY_DAYS*G.DAY_LEN and not villagers.is_empty()
 
 signal hint_posted(text: String)
 signal banner(text: String, kind: String)
@@ -1043,7 +1042,30 @@ func new_world(sd: int, endless := false, garrisoned := false, level := 1) -> vo
 	province.setup(self,{})
 	_plant_apples()
 	_restock_flock()
+	_root_plants()
 
+# После окончательной раскладки шахт и ресурсов. Не меняет последовательность генератора.
+func _root_plants()->void:
+	for i in objs.size():
+		if tiles[i]!=G.T_STONE: continue
+		var plant=objs[i]
+		if plant==null or plant.t not in ["tree","bush","mush","dead"]: continue
+		var home:=Vector2i(i%W,i/W)
+		for r in range(1,13):
+			if objs[i]==null: break
+			for y in range(home.y-r,home.y+r+1):
+				if objs[i]==null: break
+				for x in range(home.x-r,home.x+r+1):
+					if maxi(absi(x-home.x),absi(y-home.y))!=r or not _cell_free(x,y): continue
+					var j:=y*W+x
+					if tiles[j] not in [G.T_GRASS,G.T_DARK,G.T_DIRT]: continue
+					if stronghold!=null and stronghold.streets.has(Vector2i(x,y)): continue
+					objs[j]=plant
+					plant.x=x
+					plant.y=y
+					objs[i]=null
+					if regrowth_cells.erase(i): regrowth_cells[j]=true
+					break
 
 func _alloc() -> void:
 	stones.clear()
@@ -2278,6 +2300,7 @@ const SettlementArt = preload("res://scripts/settlement_art.gd")
 var facades := SettlementArt.new()
 var ground_tier:=-1
 var hd_tiles: Array = []
+const EDGES:=[preload("res://assets/transition_0.png"),preload("res://assets/transition_1.png"),preload("res://assets/transition_2.png")]
 const LAND:=[preload("res://assets/land0.png"),preload("res://assets/land1.png"),preload("res://assets/land2.png")]
 const HERBS:=[preload("res://assets/herbs0.png"),preload("res://assets/herbs1.png"),preload("res://assets/herbs2.png")]
 var wind_material:ShaderMaterial
@@ -3250,7 +3273,7 @@ func _process(delta: float) -> void:
 func _separate_villagers() -> void:
 	var bins:={}
 	for v in villagers:
-		if v.inside or not v.alive:
+		if v.inside or not v.alive or v.drowning:
 			continue
 		# Стройка или перенос могли закрыть клетку под жителем.
 		if not walkable_px(v.pos) and not v.guard_pass(v.pos):
@@ -3370,6 +3393,7 @@ func _sim(dt: float) -> void:
 				if elapsed<wait:
 					a.lod_dt=elapsed
 					continue
+		a.lod_span=elapsed if elapsed>dt and elapsed<=0.21 and distant and near_view.has_point(a.pos) else 0.0
 		a.lod_dt=0
 		var previous: Vector2 = a.pos
 		if checking_animal and is_same(a,inspected):
@@ -3377,6 +3401,8 @@ func _sim(dt: float) -> void:
 			a.tick(elapsed)
 			a.stam_rate=(a.stam-stamina)/maxf(elapsed,0.0001)
 		else: a.tick(elapsed)
+		if a.lod_span>0:
+			a.lod_start=previous
 		a.velocity = (a.pos-previous)/maxf(elapsed,0.0001)
 		if not a.alive:
 			a.unlink()
@@ -3486,7 +3512,7 @@ func service_tick(b:Dictionary,dt:float)->void:
 		var worst:=1.0
 		var center:=Vector2(b.x+1.5,b.y+1.0)*T
 		for v in villagers:
-			if not v.alive or v.hp<=0 or v.pos.distance_squared_to(center)>65536: continue
+			if not v.alive or v.drowning or v.hp<=0 or v.pos.distance_squared_to(center)>65536: continue
 			var ratio:float=v.hp/v.hp_limit()
 			if ratio<worst and v.hp_limit()-v.hp>=10:
 				worst=ratio
@@ -3729,21 +3755,8 @@ func _start_raid() -> void:
 		raid_cd = 60.0
 		return
 	raid_wave += 1
-	# Малые отряды выпадают чаще, крупные волны остаются редким событием.
-	var roll := randf()
-	var n := 5
-	if roll < 0.52:
-		n = randi_range(5, 10)
-	elif roll < 0.82:
-		n = randi_range(11, 20)
-	elif roll < 0.94:
-		n = randi_range(21, 30)
-	elif roll < 0.985:
-		n = randi_range(31, 40)
-	else:
-		n = randi_range(41, 50)
-	n = mini(n, clampi(ceili(villagers.size() * 0.33) + raid_wave - 1, 2, 50))
-	var limit:=wave_size(n*3 + (mini(1+raid_wave/2,5)+mini(1+raid_wave/3,4) if villagers.size()>=8 else 0))
+	var limit:=wave_size()
+	var n:int
 	n=limit-mini(limit/3,mini(1+raid_wave/2,5)+mini(1+raid_wave/3,4)) if villagers.size()>=8 else limit
 	var fronts:=[pick]
 	for side_index in range(1,4):
@@ -4287,7 +4300,7 @@ func _paint_ground(at:Vector2i)->void:
 			var i := y * W + x
 			if revealed[i] == 0:
 				continue
-			var t := int(tiles[i])
+			var t := _surface(i)
 			var v := int(tvar[i])
 			if t <= G.T_SHALLOW:
 				# воду рисует отдельный слой; у берега под ней лежит тот же песок, что и на суше
@@ -4312,7 +4325,7 @@ func _paint_ground(at:Vector2i)->void:
 			if not surfaces.has(surface): surfaces[surface]=[]
 			surfaces[surface].append([Rect2(x*T,y*T,T,T),src])
 			if not far and ground_rank(t)>=0: edged.append(Vector2i(x,y))
-			if season() != 3 and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
+			if objs[i]==null and season() != 3 and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < flowers + 9:
 					var variant := (14 if hh%100 < flowers-8 else 10) + hh%4
@@ -4325,7 +4338,7 @@ func _paint_ground(at:Vector2i)->void:
 		for pair in surfaces[tex_group]:
 			canvas.draw_texture_rect_region(tex_group,pair[0],pair[1])
 	for c in edged:
-		_blend_ground(canvas,c,meadow,land,cell)
+		_blend_ground(canvas,c,EDGES[tier])
 	chunks[at].herbs.queue_redraw()
 	for c in snowed:
 		_snow_tile(canvas, c.x, c.y, (((c.x * 73856093) ^ (c.y * 19349663)) & 0xFFFF) % 4, snow_tex)
@@ -4342,10 +4355,6 @@ static func ground_rank(t:int)->int:
 		G.T_DARK: return 4
 	return -1
 
-# Глубина края в точке сетки. Зависит только от места, поэтому соседние клетки стыкуются.
-static func _edge_depth(px:int,py:int)->float:
-	return 5.0+float((((px*73856093)^(py*19349663))>>3)&15)*0.75
-
 func _beside_land(x:int,y:int)->bool:
 	for oy in [-1,0,1]:
 		for ox in [-1,0,1]:
@@ -4354,69 +4363,33 @@ func _beside_land(x:int,y:int)->bool:
 			if nx>=0 and ny>=0 and nx<W and ny<H and tiles[ny*W+nx]>G.T_SHALLOW: return true
 	return false
 
-func _blend_ground(canvas:Node2D,c:Vector2i,meadow:Texture2D,land:Texture2D,cell:int)->void:
-	var own:=ground_rank(tiles[c.y*W+c.x])
-	var higher:=[]
-	for oy in [-1,0,1]:
-		for ox in [-1,0,1]:
-			var at:=c+Vector2i(ox,oy)
-			if (ox==0 and oy==0) or at.x<0 or at.y<0 or at.x>=W or at.y>=H: continue
-			var i:=at.y*W+at.x
-			if revealed[i] and ground_rank(tiles[i])>own: higher.append(at)
-	if higher.is_empty(): return
-	higher.sort_custom(func(a,b): return ground_rank(tiles[a.y*W+a.x])<ground_rank(tiles[b.y*W+b.x]))
-	for from in higher:
-		var i:int=from.y*W+from.x
-		var t:=int(tiles[i])
-		var v:=int(tvar[i])
-		var tex:Texture2D=meadow
-		var src:Rect2
-		if t==G.T_GRASS or t==G.T_DARK:
-			src=grass_src(from.x,from.y,v,t==G.T_DARK,cell)
-		else:
-			tex=land
-			var n:=land.get_width()>>2
-			var row:=0 if t==G.T_SAND else t-G.T_DIRT+1
-			src=Rect2(v*n,row*n,n,n)
-		var dir:Vector2i=from-c
-		if dir.x==0 or dir.y==0:
-			var along:=Vector2(absi(dir.y),absi(dir.x))
-			var start:=Vector2(c*T)+Vector2(maxi(dir.x,0),maxi(dir.y,0))*T
-			var grid:=Vector2i(c.x*4,c.y*4)+Vector2i(maxi(dir.x,0),maxi(dir.y,0))*4
-			for k in 4:
-				var p0:=start+along*(k*8.0)
-				var p1:=start+along*(k*8.0+8.0)
-				var g0:=grid+Vector2i(along)*k
-				var g1:=grid+Vector2i(along)*(k+1)
-				var q0:=p0-Vector2(dir)*_edge_depth(g0.x,g0.y)
-				var q1:=p1-Vector2(dir)*_edge_depth(g1.x,g1.y)
-				_blend_quad(canvas,tex,src,c,dir,PackedVector2Array([p0,p1,q1,q0]),PackedFloat32Array([1,1,0,0]))
-		else:
-			# только угол: если сбоку тот же слой, его полосы уже всё закрыли
-			var side:=ground_rank(tiles[c.y*W+from.x])
-			var other:=ground_rank(tiles[from.y*W+c.x])
-			if side>own or other>own: continue
-			var corner:=Vector2(c*T)+Vector2(maxi(dir.x,0),maxi(dir.y,0))*T
-			var grid:=Vector2i(c.x*4,c.y*4)+Vector2i(maxi(dir.x,0),maxi(dir.y,0))*4
-			var d:=_edge_depth(grid.x,grid.y)
-			var mid:=corner-Vector2(dir)*d*0.55
-			_blend_quad(canvas,tex,src,c,dir,PackedVector2Array([corner,corner-Vector2(dir.x*d,0),mid,corner-Vector2(0,dir.y*d)]),PackedFloat32Array([1,0,0,0]))
+# В старом мире не перемещаем объекты, на которые уже назначены рабочие.
+func _surface(i:int)->int:
+	if tiles[i]==G.T_STONE and objs[i]!=null and objs[i].t in ["tree","bush","mush","dead"]: return G.T_DIRT
+	return tiles[i]
 
-# Картинка соседа отражается через общую грань, поэтому на стыке шва нет.
-func _blend_quad(canvas:Node2D,tex:Texture2D,src:Rect2,c:Vector2i,dir:Vector2i,pts:PackedVector2Array,alpha:PackedFloat32Array)->void:
-	var size:=tex.get_size()
-	var uvs:=PackedVector2Array()
-	var cols:=PackedColorArray()
-	for k in pts.size():
-		var local:=pts[k]-Vector2(c*T)
-		if dir.x!=0: local.x=T-local.x
-		if dir.y!=0: local.y=T-local.y
-		uvs.append((src.position+local.clamp(Vector2.ONE*0.5,Vector2.ONE*(T-0.5))/T*src.size)/size)
-		cols.append(Color(1,1,1,alpha[k]))
-	for tri in [[0,1,2],[0,2,3]]:
-		canvas.draw_primitive(PackedVector2Array([pts[tri[0]],pts[tri[1]],pts[tri[2]]]),
-			PackedColorArray([cols[tri[0]],cols[tri[1]],cols[tri[2]]]),
-			PackedVector2Array([uvs[tri[0]],uvs[tri[1]],uvs[tri[2]]]),tex)
+# Мягкая кромка уже в альфа-канале атласа. Одна команда вместо восьми треугольников.
+func _blend_ground(canvas:Node2D,c:Vector2i,atlas:Texture2D)->void:
+	var own:=ground_rank(_surface(c.y*W+c.x))
+	if own>=4: return
+	var higher:=[]
+	for oy in range(-1,2):
+		for ox in range(-1,2):
+			var at:=c+Vector2i(ox,oy)
+			if (ox==0 and oy==0) or not in_map(at): continue
+			var i:=at.y*W+at.x
+			if revealed[i]==0: continue
+			var rank:=ground_rank(_surface(i))
+			if rank<=own: continue
+			if ox!=0 and oy!=0:
+				if ground_rank(_surface(c.y*W+at.x))>=rank or ground_rank(_surface(at.y*W+c.x))>=rank: continue
+			var k:=(oy+1)*3+ox+1
+			var row:=rank-1+(2 if rank>=3 and season()==3 else 0)
+			higher.append(row*16+(int(tvar[i])%2)*8+(k if k<4 else k-1))
+	higher.sort()
+	var n:=atlas.get_width()/8
+	for code in higher:
+		canvas.draw_texture_rect_region(atlas,Rect2(c*T,Vector2(T,T)),Rect2((code%8)*n,(code/8)*n,n,n))
 
 # Сугробы и тропы выступают за клетку, поэтому лежат отдельным слоем поверх всех кусков земли.
 func _paint_ground_over(at:Vector2i)->void:
@@ -5254,7 +5227,7 @@ func _swim_ripples(pos: Vector2, meter: float, sid: int, bar_y: float) -> void:
 
 func _blit(tex: Texture2D, src: Rect2, size: Vector2, bc: Vector2, flip := false, mod: Color = Color.WHITE) -> void:
 	# отрицательная ширина отражает без смены матрицы и не рвёт пакет отрисовки
-	var at := bc.round() + Vector2(-size.x * 0.5, -size.y)
+	var at := bc + Vector2(-size.x * 0.5, -size.y)
 	draw_texture_rect_region(tex, Rect2(at, Vector2(-size.x if flip else size.x, size.y)), src, mod)
 
 
@@ -5263,24 +5236,33 @@ func far_view() -> bool:
 
 
 func _draw_animal(a: Animal) -> void:
-	if a.kind in ["hen","rooster","goat"]:
+	if a.kind in ["ram","goat"]:
+		var tex:=Skins.atlas("livestock")
+		var size:=Vector2(tex.get_width()/9,tex.get_height()/2)
+		var index:=1+int(a.frame)%8 if a.moving else 0
+		var frame:=Rect2(Vector2(index,1 if a.kind=="goat" else 0)*size,size)
+		var feet:=a.pos+Vector2(a.face*1.5*sin(a.attack_pose/0.18*PI),1)
+		var swimming:=in_water_px(a.pos)
+		if swimming:
+			_swim_ripples(a.pos,a.swim,int(a.get_instance_id()%97),-32)
+			feet.y+=sin(anim_t*5)*1.2
+		else: _shadow(a.pos,9)
+		_blit(tex,frame,Vector2(32,25) if a.kind=="goat" else Vector2(36,28),feet,a.face==-1,Color(0.82,0.92,1.0) if swimming else Color.WHITE)
+		return
+	if a.kind in ["hen","rooster"]:
 		var side:=float(a.face)
 		var bob:=sin(a.frame*2) if a.moving else 0.0
 		var feet:Vector2=a.pos
 		_shadow(feet,6)
-		if a.kind=="goat":
-			_blit(Skins.atlas("fauna"),Skins.src("sheep",1+int(a.frame)%8 if a.moving else 0),Skins.size("sheep"),feet+Vector2(0,4),a.face==-1,Color("b8a387"))
-			for x in [5,9]: draw_line(feet+Vector2(side*x,-14),feet+Vector2(side*(x-4),-21+bob),Color("584336"),2)
-		else:
-			for x in [-2,2]: draw_line(feet+Vector2(x,-5),feet+Vector2(x+bob,0),Color("d8a14e"),1)
-			var body:=feet+Vector2(0,-6+bob)
-			var head:=body+Vector2(side*4,-4)
-			disc(body,4.5,Color("a9502a" if a.kind=="rooster" else "ebd2a1"))
-			disc(head,2.8,Color("e5b070"))
-			disc(head+Vector2(0,-3),1.8,Color("b82921"))
-			disc(head+Vector2(side,0),0.7,Color.BLACK)
-			draw_line(head+Vector2(side*2,1),head+Vector2(side*4,1),Color("f6bf44"),1.4)
-			if a.kind=="rooster": draw_line(body-Vector2(side*3,0),body-Vector2(side*7,5),Color("24433f"),3)
+		for x in [-2,2]: draw_line(feet+Vector2(x,-5),feet+Vector2(x+bob,0),Color("d8a14e"),1)
+		var body:=feet+Vector2(0,-6+bob)
+		var head:=body+Vector2(side*4,-4)
+		disc(body,4.5,Color("a9502a" if a.kind=="rooster" else "ebd2a1"))
+		disc(head,2.8,Color("e5b070"))
+		disc(head+Vector2(0,-3),1.8,Color("b82921"))
+		disc(head+Vector2(side,0),0.7,Color.BLACK)
+		draw_line(head+Vector2(side*2,1),head+Vector2(side*4,1),Color("f6bf44"),1.4)
+		if a.kind=="rooster": draw_line(body-Vector2(side*3,0),body-Vector2(side*7,5),Color("24433f"),3)
 		return
 	if a.kind in province.EXTRA:
 		province.draw_creature(a)
@@ -6070,7 +6052,9 @@ func load_dict(d: Dictionary) -> bool:
 func _combat_sprite(unit,human:bool)->void:
 	var offset:=2.7*sin(unit.flinch*PI/0.17) if unit.flinch>0 else 0.0
 	var original:Vector2=unit.pos
-	if blend<1 and unit.render_prev.distance_squared_to(original)<1024:
+	if not human and unit.lod_span>0 and unit.lod_start.distance_squared_to(original)<1024:
+		unit.pos=unit.lod_start.lerp(original,clampf((unit.lod_dt+sim_acc*speed)/unit.lod_span,0,1))
+	elif blend<1 and unit.render_prev.distance_squared_to(original)<1024:
 		unit.pos=unit.render_prev.lerp(original,blend)
 	unit.pos.x+=offset*unit.recoil
 	if human: _draw_villager(unit)
