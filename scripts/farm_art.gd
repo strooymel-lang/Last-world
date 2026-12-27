@@ -43,16 +43,26 @@ static func growth(stage: int, grow: float) -> Array:
 	return [index, clampf((grow - AT[index]) / (AT[index + 1] - AT[index]), 0.0, 1.0)]
 
 
+# Rotate the planting positions, keeping upright plants and bales inside the plot.
+static func anchor(center:Vector2,half:Vector2,local:Vector2,turn:float,height:float)->Vector2:
+	var point:=local.rotated(turn)
+	var low:=Vector2(-half.x+11,-half.y+ceilf(height*27.0)+1)
+	var high:=half-Vector2(11,3)
+	return (center+point.clamp(low,high)).round()
+
 # cut — доля убранного жнецом, sown — доля засеянного сеятелем
 static func draw(w, b: Dictionary, cut: float, sown: float) -> void:
 	var center := Vector2((b.x + b.sx * 0.5) * World.T, (b.y + b.sy * 0.5) * World.T)
 	var turn := int(b.get("rot", 0)) * PI / 2.0
+	var half:=Vector2(b.sx,b.sy)*World.T*0.5
 	var winter: bool = w.season() == 3
 	var tex := sheet()
 	var stage := int(b.stage)
 	for k in 12:
-		var local := (Vector2(14 + (k % 4) * 22.6, 20 + (k / 4) * 16.0) - Vector2(48, 32)).rotated(turn)
-		var foot := (center + local).round()
+		var local := Vector2((k%4-1.5)*22.6,(k/4-1)*15.0)
+		var point:=local.rotated(turn)
+		point.y=remap(point.y,-half.y,half.y,-half.y+24,half.y)
+		var foot := anchor(center,half,point,0,1.08)
 		var share := (k + 0.5) / 12.0
 		if stage == 0:
 			if share < sown and not winter:
@@ -73,8 +83,8 @@ static func draw(w, b: Dictionary, cut: float, sown: float) -> void:
 		if part > 0.6:
 			_put(w, tex, foot, index + 1, lerpf(0.66, 0.84, (part - 0.6) / 0.4), (part - 0.6) / 0.4)
 	if b.get("hay", false):
-		for spot in [Vector2(-40, 26), Vector2(41, 24)]:
-			_put(w, tex, (center + spot.rotated(turn)).round(), HAY + (1 if winter else 0), 0.9, 1.0)
+		for spot in [Vector2(-36, 26), Vector2(36, 26)]:
+			_put(w, tex, anchor(center,half,spot,turn,0.9), HAY + (1 if winter else 0), 0.9, 1.0)
 
 
 static func _put(w, tex: Texture2D, foot: Vector2, index: int, height: float, alpha: float) -> void:

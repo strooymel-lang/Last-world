@@ -603,7 +603,7 @@ func _stride(delta: Vector2) -> void:
 	if absf(delta.x) > 0.01:
 		facing = signf(delta.x)
 	step_dir=delta.normalized()
-	step_span=42.0 if mounted else lerpf(11.0,24.0,absf(step_dir.x))
+	step_span=42.0 if mounted else 24.0
 	phase_delta=delta.length()/step_span
 	step_weight=1.0
 	gait = fposmod(gait + phase_delta, 1.0)

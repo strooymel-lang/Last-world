@@ -18,7 +18,7 @@ var front_boot:=false
 static func foot(phase:float, heading:Vector2, span:float, run:float)->Vector2:
 	var swing:=maxf(0.0,phase*2.0-1.0)
 	var advance:=span*(0.25-phase+smoothstep(0.0,1.0,swing))
-	var lift:=sin(PI*swing)*lerpf(0.76,1.0,absf(heading.x))
+	var lift:=sin(PI*swing)*lerpf(0.58,1.0,absf(heading.x))
 	return heading*advance-Vector2(0,(2.8+run*1.6)*lift*lift)
 
 # Two equal links. Clamp at full extension so near-collinear poses stay finite.
@@ -119,7 +119,7 @@ func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 	var phase:float=fposmod(v.gait-(1.0-c.blend)*v.phase_delta,1.0) if walking else v.gait
 	var a:=phase*TAU
 	var beat:=cos(a)*weight
-	var bob:=sin(a)*sin(a)*weight*(0.92+0.72*run)
+	var bob:=sin(a)*sin(a)*weight*(0.92+0.72*run)*lerpf(0.5,1.0,profile)
 	var amount:=0.6 if G.settings.motion==0 else 1.0
 	var breath:float=sin(c.time_s*(2.5+(v.id%5)*0.09)+v.id*2.73)*0.28*(1-weight)*amount
 	var carrying:bool=v.goal=="build" and v.state=="walk" and v.gdata.get("cargo",false)
@@ -128,13 +128,13 @@ func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 	if attacking: lean+=0.2*sin(PI*(1.0-v.swing/0.28))
 	var tilt:=lean+amount*(weight*profile*(0.07+run*0.15)+0.035*beat+gesture*0.06)
 	if carrying: tilt-=0.1
-	var pelvis:=Vector2(0.62*sin(a)*weight*(1-profile),-7.45-bob)
+	var pelvis:=Vector2(0.35*sin(a)*weight*(1-profile),-7.45-bob)
 	var shoulders:=pelvis+Vector2(0,-6.1-breath).rotated(tilt)
 	var neck:=shoulders+Vector2(0,-1.65).rotated(tilt)
 	var spread:=lerpf(2.45,1.65,profile)
 	var near_side:float=-1 if back else 1
-	var far_hand:=shoulders+Vector2(4.8-profile*3.2-beat*(3.2+run)*profile,6.0-absf(beat)*1.0+beat*(1-profile)*1.9)
-	var hand:=shoulders+Vector2(-4.8+profile*3.5+beat*(4.1+run)*profile,6.1-absf(beat)*1.0-run*1.5-beat*(1-profile)*1.9)
+	var far_hand:=shoulders+Vector2(4.8-profile*3.2-beat*(3.2+run)*profile,6.0-absf(beat)*1.0+beat*(1-profile)*1.1)
+	var hand:=shoulders+Vector2(-4.8+profile*3.5+beat*(4.1+run)*profile,6.1-absf(beat)*1.0-run*1.5-beat*(1-profile)*1.1)
 	var box:=pelvis+Vector2(4.4*profile,-2.4)
 	if working:
 		hand=Vector2((grip.x-origin.x)*side,grip.y-origin.y)
@@ -155,6 +155,11 @@ func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 		var sign_x:float=(1 if i==0 else -1)*near_side
 		var p:=fposmod(phase+i*0.5,1.0)
 		var foot_pos:=foot(p,heading,v.step_span,run)*weight
+		# Keep the planted step at full speed through mid-stance, rolling the
+		# heel and toe at the limits so a vertical stride cannot stretch the shin.
+		var depth:=absf(foot_pos.y)
+		if depth>2.4:
+			foot_pos.y=signf(foot_pos.y)*(2.4+1.05*tanh((depth-2.4)/1.05))
 		var ankle:=Vector2(sign_x*spread*(1.0-profile*weight),0.45)+foot_pos
 		var toe:=maxf(0,-sin(p*TAU))*sin(p*TAU+PI/2)*0.64*weight*profile
 		leg(c,pelvis+Vector2(sign_x*spread*0.65,0),ankle,lerpf(sign_x*0.25,1.0,profile),toe,0.75 if i==0 else 1.0)

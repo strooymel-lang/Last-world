@@ -1745,6 +1745,7 @@ func _ready() -> void:
 	preload("res://tests/v6.gd").run(self)
 	preload("res://tests/requests.gd").run(self)
 	preload("res://tests/resident_motion.gd").run(self)
+	preload("res://tests/plots.gd").run(self)
 	preload("res://tests/seams.gd").run(self)
 	check_barracks_training()
 	await check_intro_duration()

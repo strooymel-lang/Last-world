@@ -5448,6 +5448,13 @@ func _plan_pen() -> void:
 var stats_target:Villager
 var mill_angle:=0.0
 
+static func mill_base(b:Dictionary)->Vector2:
+	var offset:=Vector2(-18,0).rotated(int(b.get("rot",0))*PI/2)
+	var center:=Vector2(b.sx,b.sy)*T/2.0
+	# Blades extend 28.3 px at 45 degrees. Keep the hub inside all four edges.
+	var hub:Vector2=(center+offset).clamp(Vector2(30,30),center*2-Vector2(30,30))
+	return Vector2(b.x,b.y)*T+hub+Vector2(0,23)
+
 func _windmill(base:Vector2)->void:
 	var tex:=Skins.atlas("village")
 	var k:=Skins.scale()
@@ -5464,7 +5471,7 @@ func _draw_farm(b: Dictionary) -> void:
 	_farm_tex(x, y, int(b.sx), int(b.sy), frot, Color(1, 1, 1, 0.4 + 0.6 * p))
 	if b.done:
 		FarmArt.draw(self, b, _field_work(int(b.id),"farm_harvest") if int(b.stage)==2 else 0.0, _field_work(int(b.id),"farm_plant") if int(b.stage)==0 else 0.0)
-		if int(b.lvl)>=3: _windmill(Vector2(x+(74 if frot==2 else 22),y+34))
+		if int(b.lvl)>=3: _windmill(mill_base(b))
 		if float(b.get("upg",0))>0: _seconds_text(Vector2(x+8,y-12),float(b.upg))
 	if not b.done:
 		_seconds_text(Vector2(x + 8, y - 10), site_eta(b))
@@ -5508,6 +5515,12 @@ func _art_height(kind:String,level:int,base:int)->int:
 const YARDS:=[preload("res://assets/end60.webp"),preload("res://assets/end144.webp"),preload("res://assets/end306.webp")]
 
 func _building_art(b: Dictionary, level: int, tex: Texture2D, fw: int, fh: int) -> Array:
+	if b.type=="clinic":
+		# The original roof is 86 px high on a 64 px plot. Fit the entire SVG
+		# to the reserved cells for preview, brick placement and the finished clinic.
+		var room:=Vector2(b.sx*T-4,b.sy*T-4)
+		var dims:=tex.get_size()
+		return [tex,Rect2(Vector2.ZERO,dims),dims*minf(room.x/dims.x,room.y/dims.y)]
 	if b.type=="depot":
 		var yard:Texture2D=YARDS[G.texture_slot()]
 		return [yard,Rect2(Vector2.ZERO,yard.get_size()),Vector2(102,68) if b.sx>=b.sy else Vector2(76,76)]
@@ -5531,7 +5544,7 @@ static func brick_count(size: Vector2) -> Vector2i:
 
 
 # Кладка снизу вверх: кирпич за кирпичиком, ряд вправо, следующий влево.
-func _draw_bricks(art: Texture2D, src: Rect2, size: Vector2, feet: Vector2, flip: bool, progress: float) -> void:
+func _draw_bricks(art: Texture2D, src: Rect2, size: Vector2, feet: Vector2, flip: bool, progress: float, bounded:=false) -> void:
 	var grid := brick_count(size)
 	var total := grid.x * grid.y
 	var exact := clampf(progress, 0.0, 1.0) * total
@@ -5550,6 +5563,7 @@ func _draw_bricks(art: Texture2D, src: Rect2, size: Vector2, feet: Vector2, flip
 		if falling:
 			# следующий кирпич опускается на место
 			at.y -= (1.0 - (exact - laid)) * 14.0
+			if bounded: at.y=maxf(at.y,-size.y)
 			draw_rect(Rect2(at, cell), Color("a8603c"))
 		draw_texture_rect_region(art, Rect2(at, cell), part)
 		# швы видны на свежей кладке
@@ -5695,14 +5709,15 @@ func _draw_building(b: Dictionary) -> void:
 	var longitudinal: bool = b.sx < b.sy
 	if longitudinal:
 		fh += T
+	if b.type=="clinic": fh=ceili(_building_art(b,blv,tex,fw,fh)[2].y)
 	if done:
 		var fr := 0
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		if b.type in ["wall","gate","depot"]:
+		if b.type in ["wall","gate","depot","clinic"]:
 			var piece := _building_art(b, blv, tex, fw, fh)
-			_blit(piece[0], piece[1], piece[2], Vector2(bx,by),b.type=="depot" and bflip)
+			_blit(piece[0], piece[1], piece[2], Vector2(bx,by),b.type in ["depot","clinic"] and bflip)
 		elif G.painted(b.type) and cf_lit:
 			tiers.paint(self,b.type,blv,Vector2(bx,by),bflip,longitudinal)
 			if b.type=="house" and G.settings.motion>1 and camera.zoom.x>=0.85:
@@ -5763,7 +5778,7 @@ func _draw_building(b: Dictionary) -> void:
 			# длинные повёрнутые здания растут целыми рядами
 			_long_building(tex_name,b.type,blv,tex,bc,bflip,floorf(p*14.0)/14.0,Color(1,1,1,0.95))
 		else:
-			_draw_bricks(art[0], art[1], art[2], bc, bflip, p)
+			_draw_bricks(art[0], art[1], art[2], bc, bflip, p,b.type=="clinic")
 		var sc: Texture2D = G.tex("b_scaffold")
 		var sw: float = maxf(int(b.sx) * T, 32)
 		var sh: float = maxf(fh * 0.85, 32.0)
@@ -5784,7 +5799,7 @@ func _draw_building(b: Dictionary) -> void:
 			next_name += "_%d" % next_lv
 		var next_art := _building_art(b, next_lv, G.tex(next_name), fw, fh)
 		if not next_art.is_empty():
-			_draw_bricks(next_art[0], next_art[1], next_art[2], Vector2(bx, by).round(), bflip, 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t)))
+			_draw_bricks(next_art[0], next_art[1], next_art[2], Vector2(bx, by).round(), bflip, 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t)),b.type=="clinic")
 		var scf: Texture2D = G.tex("b_scaffold")
 		var scw: float = maxf(int(b.sx) * T, 32)
 		var sch: float = maxf(fh * 0.8, 32.0)
@@ -5792,10 +5807,7 @@ func _draw_building(b: Dictionary) -> void:
 		if time_s - float(b.upg_stamp) < 0.45 and b.upg_stamp > 0.0:
 			var swing := sin(anim_t * 8.0)
 			var pivot := Vector2(bx, by - sch * 0.6)
-			var head := pivot + Vector2(13, -10).rotated(swing * 0.8)
-			draw_line(pivot, head, Color("a96638"), 4.0)
-			var crossbar := (head - pivot).normalized().orthogonal() * 7
-			draw_line(head - crossbar, head + crossbar, Color("ffe4ac"), 6.0)
+			Items.draw(self,"hammer",pivot,0.8+swing*0.65,WorkAnim.tool_size("hammer"))
 		_seconds_text(Vector2(bx - 14, by - 13), site_eta(b))
 		var up := 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t))
 		draw_rect(Rect2(bx - 16, by - 8, 32, 4), Color(0, 0, 0, 0.75))
@@ -5846,7 +5858,7 @@ func _draw_overlay() -> void:
 			PenArt.draw(self, Rect2(c.x*T, c.y*T, sx*T, sy*T), season()==3, false, Color(1, 1, 1, 0.6))
 		elif t == "farm":
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
-		elif t=="depot":
+		elif t in ["depot","clinic"]:
 			var yard:=_building_art({"type":t,"sx":sx,"sy":sy},level,tex,fw,tex.get_height())
 			_blit(yard[0],yard[1],yard[2],bc,grot>=2,Color(1,1,1,0.72))
 		elif G.painted(t):
