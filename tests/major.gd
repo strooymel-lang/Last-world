@@ -34,12 +34,15 @@ func _ready()->void:
 		verify(clip is AudioStreamWAV and clip.get_length()>1.0,"voice "+animal)
 	for profile in G.ART_LEVELS:
 		G.choose_profile(profile)
+		var village_art:=preload("res://scripts/skins.gd").atlas("village")
+		verify(village_art.get_size()==Vector2(324,96)*(G.texture_slot()+1),"mill/ram/stump tier")
 		var atlas:=preload("res://scripts/skins.gd").atlas("livestock")
 		verify(atlas.get_size()==Vector2(324,56)*[1,2,4][G.texture_slot()],"livestock")
 		verify(Engine.max_fps==(120 if profile==3 else 60),"preset")
 		for endless in [false,true]:
 			for level in 3:
 				run_case(endless,level,profile)
+	for mode in [false,true]: check_village(mode)
 	var village:=World.new()
 	add_child(village)
 	village.new_world(341,true)
@@ -218,4 +221,49 @@ func run_case(endless:bool,level:int,profile:int)->void:
 	verify(not w.reached_goal(),tag+" premature")
 	w._sim(0.02)
 	verify(w.won==(not endless) and w.frozen==(not endless),tag+" victory")
+	w.free()
+
+func check_village(mode:bool)->void:
+	var w:=World.new()
+	add_child(w)
+	w.new_world(516,mode,false,1)
+	verify(not G.PROF_ORDER.has("gatherer") and w.villagers.all(func(u):return u.prof!="gatherer"),"merged jobs")
+	var old:Dictionary=w.villagers[0].to_dict()
+	old.pr="gatherer"
+	old.sk.gatherer=8.0
+	old.locked=true
+	var miner:=Villager.from_dict(old,w)
+	verify(miner.prof=="miner" and miner.job_locked and miner.sk("miner")>=8,"old forest skill")
+	var gold:=w.get_stock("gold")
+	miner.carry={"gold":3,"berries":2}
+	miner._do_deliver()
+	verify(w.get_stock("gold")==gold+3 and miner.carry.is_empty(),"whole batch delivered")
+	miner.sample_stats(0)
+	miner.hp-=10
+	miner.energy-=2
+	for i in 30: miner.sample_stats(1.0/30)
+	verify(miner.stats_ready and miner.hp_change==-10 and miner.rates.z==-2,"actual changes")
+	var n:=w.villagers.size()
+	var b=w.place_building("barracks",w.spawn_cell+Vector2i(-5,10),true)
+	verify(not w.can_train("swordsman"),"unfinished barracks")
+	for rank in 3:
+		if rank==0: w.finish_building(b)
+		else: w.finish_upgrade(b)
+		w._recruit(b)
+		verify(w.villagers.size()==n+rank+1 and w.villagers.back().prof==G.RECRUITS[rank] and w.villagers.back().mounted==(rank==2),"one recruit per level")
+		for k in 3: verify(w.can_train(G.RECRUITS[k])==(k<=rank),"military unlock")
+	var f=w.place_building("farm",w.spawn_cell+Vector2i(7,5),true,2)
+	w.finish_building(f)
+	f.stage=1
+	f.grow=27
+	w.finish_upgrade(f)
+	w.finish_upgrade(f)
+	var restored:=World.new()
+	add_child(restored)
+	verify(restored.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))),"village reload")
+	if restored.buildings.has(b.id):
+		restored._recruit(restored.buildings[b.id])
+	verify(restored.villagers.size()==n+3 and restored.villagers.back().mounted,"no repeated recruit")
+	verify(restored.buildings[f.id].lvl==3 and restored.buildings[f.id].grow==27,"mill retains crops")
+	restored.free()
 	w.free()

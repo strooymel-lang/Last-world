@@ -516,7 +516,7 @@ func _hint_scan(dt: float) -> void:
 		var fem: bool = v.female
 		if v.hunger < 28.0:
 			if food_total() < 6:
-				if hint("food_" + str(v.id), "СРОЧНО НУЖНА ЕДА! %s голодает, а на складе пусто. Постройте ферму, отправьте охотников и собирателей, испеките хлеб на костре." % nm, 100.0):
+				if hint("food_" + str(v.id), "СРОЧНО НУЖНА ЕДА! %s голодает, а на складе пусто. Постройте ферму, отправьте охотников и добытчиков, испеките хлеб на костре." % nm, 100.0):
 					return
 			elif hint("hungry_" + str(v.id), "%s очень %s. Еда на складе есть: пусть сходит поесть (или приготовьте хлеб на костре)." % [nm, "голодна" if fem else "голоден"], 140.0):
 				return
@@ -1589,7 +1589,7 @@ func _start_settlement() -> void:
 	fire.done = true
 	fire.prog = 1.0
 	_make_light(fire)
-	var profs := ["builder", "gatherer", "miner", "hunter"]
+	var profs := ["builder", "miner", "miner", "hunter"]
 	for k in 4:
 		var c2 := spawn_cell + Vector2i(k - 2, 2)
 		add_villager(c2, profs[k])
@@ -1598,6 +1598,7 @@ func _start_settlement() -> void:
 
 
 func add_villager(c: Vector2i, prof: String) -> Villager:
+	if prof=="gatherer": prof="miner"
 	var v := Villager.new()
 	v.w = self
 	v.id = next_vid
@@ -1945,7 +1946,7 @@ func start_hall_upgrade(b: Dictionary) -> String:
 
 
 const UPG_TEX := ["house", "storage", "workshop", "barracks", "sawmill", "mine", "well", "tower", "townhall", "wall", "campfire"]
-const UPGRADABLE := ["house", "storage", "campfire", "well", "workshop", "sawmill", "tower", "wall", "barracks", "mine"]
+const UPGRADABLE := ["house", "storage", "campfire", "well", "workshop", "sawmill", "tower", "wall", "barracks", "mine", "farm"]
 var upg_cd := 30.0
 
 
@@ -2121,9 +2122,31 @@ func _draw_fireworks() -> void:
 			draw_circle(spark, 1.3, Color(1, 1, 0.9, color.a))
 
 
+func can_train(role:String)->bool:
+	if role=="guard" or role=="gatherer": return false
+	var rank:=G.RECRUITS.find(role)+1
+	return rank==0 or has_station("barracks",rank)
+
+func _recruit(b:Dictionary)->void:
+	if b.type!="barracks" or int(b.get("troop_level",0))>=int(b.lvl): return
+	b.troop_level=b.lvl
+	var cell:=spawn_cell
+	for c in [entrance(b)]+access_cells(b):
+		if walkable_px(center_of(c)) and not in_water_px(center_of(c)):
+			cell=c
+			break
+	var unit:=add_villager(cell,G.RECRUITS[int(b.lvl)-1])
+	unit.job_locked=true
+	if unit.prof=="spearman":
+		unit.mounted=true
+		unit.horse_name=Villager.HORSES[unit.id%Villager.HORSES.size()]
+		unit.hp=unit.hp_limit()
+	msg("В гарнизон прибыл %s — %s"%[unit.vname,"конный копейщик" if unit.mounted else G.PROF_NAME[unit.prof]])
+
 func finish_upgrade(b: Dictionary) -> void:
 	b.upg = 0.0
 	b.lvl = int(b.lvl) + 1
+	_recruit(b)
 	_celebrate(b)
 	msg("Улучшено: %s (уровень %d)" % [str(G.BUILD[b.type].name), int(b.lvl)])
 	if b.type == "barracks":
@@ -2239,7 +2262,9 @@ func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 
 
 func finish_building(b: Dictionary) -> void:
+	if b.done: return
 	b.done = true
+	_recruit(b)
 	if stronghold!=null: stronghold.data.built=int(stronghold.data.get("built",0))+1
 	b.prog = 1.0
 	b.lit_at = anim_t
@@ -3106,22 +3131,23 @@ func _auto_assign_jobs() -> void:
 			has_building_work = true
 	var desired := {
 		"builder": mini(3, maxi(1, int(ceil(float(population) * 0.15)))),
-		"miner": mini(4, int(ceil(float(population) * 0.20))) if population >= 4 else 0,
-		"gatherer": mini(6, maxi(1, int(ceil(float(population) * 0.30)))),
+		"miner": mini(10,maxi(1,ceili(population*0.5))),
 		"farmer": 1 if has_farm else 0,
 		"hunter": mini(4, int(ceil(float(population) * 0.20))) if population >= 5 else 0,
 		"explorer": mini(2, int(ceil(float(population) * 0.10))) if population >= 9 else 0,
-		"guard": 1 if has_barracks and population >= 6 else 0,
+		"swordsman": 1 if has_barracks and population >= 6 else 0,
 		"fisher": 1 if not bank_cells.is_empty() and population >= 8 else 0
 	}
 	if population >= 4 and has_building_work:
 		desired["builder"] = mini(3, int(desired["builder"]) + 1)
 	if food_total() < 25 and population >= 6:
-		desired["gatherer"] = mini(6, int(desired["gatherer"]) + 1)
+		desired["miner"] = mini(6, int(desired["miner"]) + 1)
 	if has_barracks and population >= 4:
 		desired["spearman"] = maxi(1, population / 5)
 		desired["archer"] = maxi(1,population/6)
 	if stronghold!=null: desired=stronghold.roles()
+	for role in G.RECRUITS:
+		if not can_train(role): desired.erase(role)
 	var counts := {}
 	for role in desired:
 		counts[role] = 0
@@ -3151,8 +3177,6 @@ func _auto_assign_jobs() -> void:
 					priority = 1.35
 				"miner":
 					priority = 1.25
-				"gatherer":
-					priority = 1.2 if food_total() < 25 else 0.95
 				"farmer":
 					priority = 1.1
 				"hunter":
@@ -3167,7 +3191,7 @@ func _auto_assign_jobs() -> void:
 			if score > best_score:
 				best_score = score
 				best_role = str(role)
-		if stronghold!=null and v.prof=="none" and best_role=="": best_role="gatherer"
+		if stronghold!=null and v.prof=="none" and best_role=="": best_role="miner"
 		if best_role != "" and v.prof != best_role:
 			if counts.has(v.prof):
 				counts[v.prof] = maxi(0, int(counts[v.prof]) - 1)
@@ -3246,6 +3270,7 @@ func _process(delta: float) -> void:
 	_talk_clock(delta)
 	anim_t += delta
 	if speed > 0.0 and not frozen:
+		mill_angle=fmod(mill_angle+delta*speed*0.72,TAU)
 		sim_acc+=minf(delta,0.1)
 		# При большой нагрузке шаг логики 1/30 с, отрисовка остаётся независимой.
 		var step:=1.0/24 if villagers.size()>=40 or animals.size()>=140 else 1.0/30
@@ -3352,13 +3377,16 @@ func _sim(dt: float) -> void:
 	target_count=-1
 	scanning_residents=true
 	var inspected=selected.get("ref")
+	if not inspected is Villager: stats_target=null
 	var checking_animal:=inspected is Animal
 	for v in villagers.duplicate():
+		v.tick(dt)
 		if is_same(v,inspected) and dt>0:
-			var old:=Vector4(v.hunger,v.thirst,v.energy,v.warmth)
-			v.tick(dt)
-			v.rates=(Vector4(v.hunger,v.thirst,v.energy,v.warmth)-old)/dt
-		else: v.tick(dt)
+			if stats_target!=v:
+				stats_target=v
+				v.stats_time=0
+				v.stats_ready=false
+			v.sample_stats(dt)
 		v.reveal_cd -= dt
 		if v.reveal_cd <= 0.0 and stronghold==null:
 			v.reveal_cd = 0.5
@@ -4651,8 +4679,8 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 		var bc := Vector2(sx * T + T * 0.5, sy * T + 30)
 		var tt := float(st.t)
 		if tt<=15.0:
-			draw_rect(Rect2(bc + Vector2(-5, -5), Vector2(10, 5)), Color(0.36, 0.24, 0.14))
-			draw_rect(Rect2(bc + Vector2(-5, -6), Vector2(10, 2)), Color(0.55, 0.4, 0.25))
+			var k:=Skins.scale()
+			_blit(Skins.atlas("village"),Rect2(Vector2(118,30)*k,Vector2(20,14)*k),Vector2(20,14),bc+Vector2(0,1))
 		if selected.get("kind","")=="remains" and is_same(selected.ref,st):
 			draw_arc(bc-Vector2(0,3),10,0,TAU,20,Color("f0c669"),1.5)
 		if tt > 15.0: _sapling(bc,mini(2,int((tt-15)/15)),int(st.v)<3)
@@ -5237,8 +5265,8 @@ func far_view() -> bool:
 
 func _draw_animal(a: Animal) -> void:
 	if a.kind in ["ram","goat"]:
-		var tex:=Skins.atlas("livestock")
-		var size:=Vector2(tex.get_width()/9,tex.get_height()/2)
+		var tex:=Skins.atlas("village" if a.kind=="ram" else "livestock")
+		var size:=Vector2(36,28)*Skins.scale() if a.kind=="ram" else Vector2(tex.get_width()/9,tex.get_height()/2)
 		var index:=1+int(a.frame)%8 if a.moving else 0
 		var frame:=Rect2(Vector2(index,1 if a.kind=="goat" else 0)*size,size)
 		var feet:=a.pos+Vector2(a.face*1.5*sin(a.attack_pose/0.18*PI),1)
@@ -5247,7 +5275,7 @@ func _draw_animal(a: Animal) -> void:
 			_swim_ripples(a.pos,a.swim,int(a.get_instance_id()%97),-32)
 			feet.y+=sin(anim_t*5)*1.2
 		else: _shadow(a.pos,9)
-		_blit(tex,frame,Vector2(32,25) if a.kind=="goat" else Vector2(36,28),feet,a.face==-1,Color(0.82,0.92,1.0) if swimming else Color.WHITE)
+		_blit(tex,frame,Vector2(32,25) if a.kind=="goat" else Vector2(31,24),feet,a.face==-1,Color(0.82,0.92,1.0) if swimming else Color.WHITE)
 		return
 	if a.kind in ["hen","rooster"]:
 		var side:=float(a.face)
@@ -5378,6 +5406,17 @@ func _plan_pen() -> void:
 						return
 
 
+var stats_target:Villager
+var mill_angle:=0.0
+
+func _windmill(base:Vector2)->void:
+	var tex:=Skins.atlas("village")
+	var k:=Skins.scale()
+	_blit(tex,Rect2(Vector2(0,30)*k,Vector2(52,60)*k),Vector2(38,44),base)
+	draw_set_transform(base-Vector2(0,23),mill_angle,Vector2.ONE)
+	draw_texture_rect_region(tex,Rect2(-20,-20,40,40),Rect2(Vector2(56,30)*k,Vector2(56,56)*k))
+	draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
+
 func _draw_farm(b: Dictionary) -> void:
 	var x := int(b.x) * T
 	var y := int(b.y) * T
@@ -5386,6 +5425,8 @@ func _draw_farm(b: Dictionary) -> void:
 	_farm_tex(x, y, int(b.sx), int(b.sy), frot, Color(1, 1, 1, 0.4 + 0.6 * p))
 	if b.done:
 		FarmArt.draw(self, b, _field_work(int(b.id),"farm_harvest") if int(b.stage)==2 else 0.0, _field_work(int(b.id),"farm_plant") if int(b.stage)==0 else 0.0)
+		if int(b.lvl)>=3: _windmill(Vector2(x+(74 if frot==2 else 22),y+34))
+		if float(b.get("upg",0))>0: _seconds_text(Vector2(x+8,y-12),float(b.upg))
 	if not b.done:
 		_seconds_text(Vector2(x + 8, y - 10), site_eta(b))
 		draw_rect(Rect2(x + 4, y - 6, int(b.sx) * T - 8, 4), Color(0, 0, 0, 0.7))
@@ -5971,6 +6012,7 @@ func load_dict(d: Dictionary) -> bool:
 			b.upg = b.up
 			b.upg_t = float(G.HALL_UP[int(b.lvl) + 1].time)
 			b.up = 0.0
+		if b.type=="barracks" and b.done: b.troop_level=b.lvl
 		if bd.has("delivered"): b["delivered"]=bd.delivered
 		if not b.done and bd.has("supply"):
 			b["supply"]=bd.supply

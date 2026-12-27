@@ -77,10 +77,10 @@ static func cards(game, section: int) -> Array:
 				var block := ""
 				var step := "Откройте «Жители», выберите человека и назначьте профессию."
 				if G.is_fighter(p):
-					need = "Казарма"
-					if not has_building(w, "barracks"):
-						block = "нет построенной казармы"
-						step = "Сначала постройте казарму через «Стройку»."
+					need = "Казарма ур. %d"%(G.RECRUITS.find(p)+1)
+					if not w.can_train(p):
+						block = "Нужна "+need
+						step = G.BUILD.barracks.desc
 				elif p == "farmer":
 					need = "Ферма"
 					if not has_building(w, "farm"):
@@ -121,8 +121,8 @@ static func cards(game, section: int) -> Array:
 				var s: Dictionary = G.WARRIOR[p]
 				out.append({"icon": "ch_guard_0", "person": true, "name": G.PROF_NAME[p],
 					"about": "%s. Урон %d, удар раз в %.1f с, дальность %d кл." % [G.PROF_DESC[p], int(s.dmg), s.cd, maxi(1, int(round(s.reach / 32.0)))],
-					"need": "Казарма", "block": "" if has_building(w, "barracks") else "нет построенной казармы",
-					"next": "Назначьте воина во вкладке «Жители»."})
+					"need": "Казарма ур. %d"%(G.RECRUITS.find(p)+1), "block": "" if w.can_train(p) else "Повысьте уровень казармы",
+					"next": "За уровень приходит один боец. Дополнительных бойцов назначайте через «Жители»."})
 			out.append({"icon": "i_iron", "name": "Ремонт брони", "about": "Воин сам идёт чинить броню, когда она сильно повреждена.",
 				"need": cost_text(Villager.ARMOR_COST), "where": sources(Villager.ARMOR_COST), "block": missing(w, Villager.ARMOR_COST), "next": "Держите запас на складе."})
 			out.append({"icon": "i_wood", "name": "Стрелы", "about": "Лучник носит до %d стрел и пополняет колчан сам." % Villager.ARROW_MAX,
@@ -146,10 +146,10 @@ static func cards(game, section: int) -> Array:
 		4:
 			out.append({"icon": "b_farm", "name": "Поле", "about": "Фермер сеет, растение растёт, затем урожай собирают.",
 				"need": cost_text(G.build_cost("farm")), "block": "" if has_building(w, "farm") else "фермы ещё нет",
-				"next": "Постройте ферму и назначьте фермера."})
+				"next": "Назначьте фермера. На 3-м уровне у посевов появится мельница."})
 			out.append({"icon": "b_pen", "name": "Загон и скот", "about": "Пастух приводит в загон овец и баранов, до %d голов. Охотник берёт оттуда лишних, когда мало еды." % w.PEN_ROOM,
 				"need": cost_text(G.build_cost("pen")), "block": "" if has_building(w, "pen") else "загона ещё нет",
-				"where": "Стройка: «Загон». Пастухом работает фермер или собиратель.", "next": "Постройте загон рядом с посёлком."})
+				"where": "Стройка: «Загон». Пастухом работает фермер или добытчик.", "next": "Постройте загон рядом с посёлком."})
 			out.append({"icon": "b_farm", "name": "Зима", "about": "На мёрзлой земле поля не растут. Теплица работает и зимой, расходуя дерево.",
 				"next": "Сделайте запас еды до холодов."})
 			out.append({"icon": "i_bread", "name": "Хлеб", "about": "Самая сытная еда, готовится у костра.",

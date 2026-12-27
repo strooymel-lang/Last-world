@@ -1410,9 +1410,9 @@ func _show_villager(v: Villager) -> void:
 		var b := _btn("Конный рыцарь" if p == "spearman" and v.mounted else G.PROF_NAME[p], _set_prof.bind(v, p), 200)
 		if p == v.prof:
 			b.disabled = true
-		if (p == "guard" or G.is_warrior(p)) and not world.has_station("barracks"):
+		if not world.can_train(p):
 			b.disabled = true
-			b.text = "%s (нужна казарма)" % G.PROF_NAME[p]
+			b.text = "%s · казарма %d" % [G.PROF_NAME[p],G.RECRUITS.find(p)+1]
 		grid.add_child(b)
 	box.add_child(_btn("К списку жителей", _show_villagers))
 	_refresh_detail()
@@ -1425,6 +1425,7 @@ func _toggle_job(v: Villager) -> void:
 
 
 func _set_prof(v: Villager, p: String) -> void:
+	if not world.can_train(p): return
 	if v.mounted and p != "spearman":
 		world.release_mount(v)
 	v.prof = p
@@ -1575,6 +1576,12 @@ func _repair_state(site:Dictionary)->String:
 	if not world.villagers.any(func(v):return v.alive and v.prof=="builder"): return "Нужен строитель"
 	return "В очереди на ремонт"
 
+func _change(amount:float,ready:bool)->String:
+	if not ready: return "…"
+	if absf(amount)<0.005: return "без изменений"
+	var value:=String.num(absf(amount),2).replace(".",",")
+	return ("убыло " if amount<0 else "прибыло ")+value
+
 func _person(v:Villager)->String:
 	var gear:=PackedStringArray()
 	for item in v.tools:
@@ -1582,7 +1589,10 @@ func _person(v:Villager)->String:
 	if gear.is_empty(): gear.append("Молот без износа" if v.prof=="builder" else ("Базовый инструмент без износа" if v.work_kind in ["gather","build","mend","upgrade","mine"] else "Нет инструментов"))
 	if G.is_fighter(v.prof): gear.append("Броня %d/100"%v.armor)
 	if v.prof=="archer": gear.append("Стрелы %d"%v.arrows)
-	var info:="%d л. · Здоровье %d/%d · Навык %.1f\nЗа секунду игры\nЕда %d (%+.3f) · Вода %d (%+.2f)\nЭнергия %d (%+.2f) · Тепло %d (%+.2f)\n%s\n%s"%[v.age,ceili(v.hp),v.hp_limit(),v.sk(v.prof),v.hunger,v.rates.x,v.thirst,v.rates.y,v.energy,v.rates.z,v.warmth,v.rates.w,", ".join(gear),v.status_text()]
+	var info:="За последнюю секунду игры" if v.stats_ready else "Измеряем изменения за секунду…"
+	for row in [["Здоровье",ceili(v.hp),v.hp_limit(),v.hp_change],["Сытость",v.hunger,100,v.rates.x],["Вода",v.thirst,100,v.rates.y],["Энергия",v.energy,100,v.rates.z],["Тепло",v.warmth,100,v.rates.w]]:
+		info+="\n%s %d из %d · %s"%[row[0],row[1],row[2],_change(row[3],v.stats_ready)]
+	info+="\n%s\n%d л. · Навык %.1f · %s"%[v.status_text(),v.age,v.sk(v.prof),", ".join(gear)]
 	if v.prof=="builder" and not v.tools.is_empty(): info+="\nМолот без износа"
 	if v.mounted: info+="\nБелый конь · скорость +38%% · %s"%("привал %d с"%ceili(v.saddle_rest) if v.saddle_rest>0 else "в седле")
 	return info
@@ -1793,7 +1803,7 @@ func _order(kind: String) -> void:
 		var o: Dictionary = s.ref
 		pos = world.center_of(Vector2i(o.x, o.y))
 		od = {"type": kind, "cell": Vector2i(o.x, o.y)}
-		prefer = "explorer" if kind == "loot" else ("miner" if o.t not in ["bush","mush","apple"] else "gatherer")
+		prefer = "explorer" if kind == "loot" else "miner"
 	var best: Villager = null
 	var bs := 1e9
 	for v in world.villagers:

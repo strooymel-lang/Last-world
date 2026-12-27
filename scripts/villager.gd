@@ -114,6 +114,28 @@ var gdata := {}
 var carry := {}
 var tools := {}
 var rates:=Vector4.ZERO
+var hp_change:=0.0
+var stats_time:=0.0
+var stats_base:=Vector4.ZERO
+var hp_base:=0.0
+var stats_ready:=false
+
+func sample_stats(dt:float)->void:
+	var current:=Vector4(hunger,thirst,energy,warmth)
+	if stats_time==0:
+		stats_base=current
+		hp_base=hp
+		stats_time=0.000001
+		return
+	stats_time+=dt
+	if stats_time>=1.0:
+		rates=current-stats_base
+		hp_change=hp-hp_base
+		stats_base=current
+		hp_base=hp
+		stats_ready=true
+		stats_time=maxf(0.000001,stats_time-1.0)
+
 const TOOL_LIFE:=100
 func remaining(item:String)->int:
 	if not tools.has(item): return 0
@@ -756,7 +778,7 @@ func think() -> void:
 			break
 		if _do_order():
 			return
-	if (carry_total() >= 6 or (prof=="hunter" and carry_total()>0)) and _deliver():
+	if (carry_total() >= 6 or (prof in ["hunter","miner"] and carry_total()>0)) and _deliver():
 		return
 	if prof=="builder" and not w.raid_on and (_job_build(true) or _job_mend()):
 		return
@@ -766,7 +788,6 @@ func think() -> void:
 		return
 	if carry_total() > 0 and _deliver():
 		return
-	if w.stronghold!=null and prof=="miner" and _job_gather(w.rank_needs(["berries","mushrooms","apples"])): return
 	act = "Ждёт работы"
 	timer = randf_range(1.5, 2.5)
 
@@ -892,6 +913,11 @@ func _flee(warn := true) -> bool:
 
 
 func _deliver() -> bool:
+	if prof=="miner":
+		var room:=false
+		for res in carry:
+			if w.get_stock(res)<w.stock_cap(): room=true
+		if not room: return false
 	var b = w.nearest_storage(pos)
 	if b == null:
 		return false
@@ -936,16 +962,17 @@ func _can_tame() -> bool:
 
 
 func _do_job() -> bool:
-	if prof in ["farmer","gatherer"] and _job_herd(): return true
+	if prof in ["farmer","miner"] and _job_herd(): return true
 	match prof:
 		"builder":
 			if _job_upgrade(true) or _job_build() or _job_upgrade():
 				return true
 			return false
 		"miner":
-			return _job_miner()
-		"gatherer":
-			return _job_gather(w.rank_needs(["berries", "mushrooms", "apples"]))
+			var food:=["berries","mushrooms","apples"]
+			var forage:bool=w.food_total()<maxi(25,w.villagers.size()*4) and (id%2==0 or w.short_of_food())
+			if forage and _job_gather(w.rank_needs(food)): return true
+			return _job_miner() or (not forage and _job_gather(w.rank_needs(food)))
 		"hunter":
 			if not w.short_of_food(): return false
 			var a = w.find_prey(pos)
@@ -1114,6 +1141,7 @@ func _ensure_contact() -> bool:
 
 func _job_gather(res_list: Array) -> bool:
 	for res in res_list:
+		if prof=="miner" and w.get_stock(res)>=w.stock_cap(): continue
 		var o = w.find_resource(res, pos, id)
 		if o != null:
 			var p = _resource_path(Vector2i(o.x, o.y))
@@ -1649,13 +1677,14 @@ func _end_farm() -> void:
 func _do_deliver() -> void:
 	for res in carry.keys():
 		var n: int = int(carry[res])
-		if res in ["gold","emerald"] and n>0:
+		if prof!="miner" and res in ["gold","emerald"] and n>0:
 			pocket[res]=int(pocket.get(res,0))+1
 			n-=1
 		var added: int = w.add_stock(str(res), n)
 		if added < n:
 			w.warn("Склад переполнен: нужен ещё склад!")
-	carry.clear()
+		if prof=="miner" and added<n: carry[res]=n-added
+		else: carry.erase(res)
 	var wants: Array = WANT_TOOLS.get(prof, [])
 	for t in wants:
 		if not tools.has(t) and w.take_stock(t, 1):
@@ -1918,7 +1947,11 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	v.saddle_distance=float(d.get("saddle_distance",0))
 	v.saddle_rest=float(d.get("saddle_rest",0))
 	v.mounted = v.prof == "spearman" and bool(d.get("mounted", false))
-	v.skills = d.sk
+	v.skills = d.sk.duplicate()
+	if v.prof=="gatherer": v.prof="miner"
+	if v.skills.has("gatherer"):
+		v.skills.miner=maxf(v.skills.get("miner",0),v.skills.gatherer)
+		v.skills.erase("gatherer")
 	v.pos = Vector2(float(d.x), float(d.y))
 	v.swim=clampf(float(d.get("swim",100)),0,100)
 	v.drowning=v.swim==0 and world.in_water_px(v.pos)

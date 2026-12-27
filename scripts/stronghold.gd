@@ -104,7 +104,7 @@ func start() -> void:
 		for y in [-13,13]: ready_build("tower",w.spawn_cell+Vector2i(x,y))
 	for x in [-9,9]: ready_build("campfire",w.spawn_cell+Vector2i(x,1))
 	_scatter([])
-	var jobs := ["builder","miner","farmer","gatherer","builder","farmer","archer","archer","spearman","swordsman"]
+	var jobs := ["builder","miner","farmer","miner","builder","farmer","archer","archer","spearman","swordsman"]
 	for i in jobs.size():
 		var v=w.add_villager(w.spawn_cell+Vector2i(i-5,1),jobs[i])
 		v.job_wait=180
@@ -169,7 +169,7 @@ func found_village() -> void:
 	_scatter(keep)
 	var fire=ready_build("campfire",w.spawn_cell)
 	fire.fuel=100.0
-	var jobs := ["builder","builder","gatherer","farmer","miner","miner"]
+	var jobs := ["builder","builder","miner","farmer","miner","miner"]
 	for i in jobs.size():
 		var v=w.add_villager(w.spawn_cell+Vector2i(i-3,1),jobs[i])
 		if v.prof=="miner": v.tools={"axe":true,"pickaxe":true}
@@ -426,7 +426,7 @@ func economy(seconds:float) -> void:
 func roles() -> Dictionary:
 	var n:int=w.villagers.size()
 	var armed:bool=w.has_station("barracks")
-	return {"hunter":1 if n>=11 else 0,"builder":maxi(2,n/5),"farmer":maxi(1,n/5),"miner":maxi(2 if data.get("growth",false) else 1,n/6),"gatherer":maxi(1,n/6),
+	return {"hunter":1 if n>=11 else 0,"builder":maxi(2,n/5),"farmer":maxi(1,n/5),"miner":maxi(2 if data.get("growth",false) else 1,n/6)+maxi(1,n/6),
 		"archer":maxi(2,n/5) if armed else 0,"spearman":maxi(1,n/6) if armed else 0,"swordsman":maxi(1,n/7) if armed else 0}
 
 const NAMES:={"bow":"Вражеский лучник","pike":"Вражеский копейщик","rider":"Чёрный всадник","giant":"Гном-разрушитель"}

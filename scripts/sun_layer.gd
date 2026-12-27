@@ -26,28 +26,28 @@ func _process(delta: float) -> void:
 			var mat := material as ShaderMaterial
 			mat.shader.code = MASK_SHADER.replace("shader_type canvas_item;", "shader_type canvas_item;\nrender_mode blend_add;")
 	_aim_mask()
-	# лучи неподвижны на экране: перерисовываем только при заметной смене яркости или размера
+	# лучи закреплены на карте: перерисовываем только при заметной смене яркости или размера
 	if absf(glow - drawn) > 0.01 or size != drawn_size: queue_redraw()
 
 func _draw() -> void:
 	drawn = glow
 	drawn_size = size
 	if glow <= 0.0 or mask_tex == null: return
-	var slant := size.y * 0.42
+	var height:=float(World.H*World.T)
+	var slant := height * 0.42
 	var bright := Color(TINT, PEAK * glow)
 	var faint := Color(TINT, PEAK * glow * 0.35)
 	var clear := Color(TINT, 0.0)
-	# три нешироких луча: площадь наложения бьёт по кадрам на отдалении
-	for i in 3:
-		var x := size.x * (0.12 + 0.27 * i)
+	for i in range(-ceili(slant/380),ceili(World.W*World.T/380.0)):
+		var x:=380.0*i+95.0
 		var top := 70.0 if i % 2 == 0 else 50.0
 		var low := top * 2.0
 		# яркая середина и мягкие края
 		var a := Vector2(x, 0)
 		var b := Vector2(x + top * 0.5, 0)
 		var c := Vector2(x + top, 0)
-		var d := Vector2(x + slant, size.y)
-		var e := Vector2(x + slant + low * 0.5, size.y)
-		var f := Vector2(x + slant + low, size.y)
+		var d := Vector2(x + slant, height)
+		var e := Vector2(x + slant + low * 0.5, height)
+		var f := Vector2(x + slant + low, height)
 		draw_polygon(PackedVector2Array([a, b, e, d]), PackedColorArray([clear, bright, faint, clear]))
 		draw_polygon(PackedVector2Array([b, c, f, e]), PackedColorArray([bright, clear, clear, faint]))

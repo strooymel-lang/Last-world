@@ -31,15 +31,16 @@ const RES_ORDER := ["wood", "plank", "stone", "iron", "coal", "crystal", "berrie
 const FOOD_VAL := {"bread": 38.0, "meat": 30.0, "fish": 24.0, "grain": 14.0, "berries": 12.0, "mushrooms": 10.0, "apples": 13.0}
 const FOOD_ORDER := ["bread", "meat", "fish", "grain", "apples", "berries", "mushrooms"]
 
-const PROF_ORDER := ["builder", "hunter", "farmer", "miner", "fisher", "explorer", "gatherer", "guard", "swordsman", "spearman", "archer", "none"]
+const RECRUITS := ["swordsman","archer","spearman"]
+const PROF_ORDER := ["builder", "hunter", "farmer", "miner", "fisher", "explorer", "swordsman", "archer", "spearman", "none"]
 const WANT_TOOLS_ALL := {"miner": ["axe", "pickaxe"], "guard": ["spear"]}
 const PROF_NAME := {
 	"builder": "Строитель", "hunter": "Охотник", "farmer": "Фермер", "miner": "Добытчик", "fisher": "Рыбак",
-	"explorer": "Исследователь", "gatherer": "Собиратель", "guard": "Стражник", "swordsman": "Мечник", "spearman": "Копейщик", "archer": "Лучник", "none": "Без работы",
+	"explorer": "Исследователь", "gatherer": "Добытчик", "guard": "Стражник", "swordsman": "Мечник", "spearman": "Копейщик", "archer": "Лучник", "none": "Без работы",
 }
 const PROF_DESC := {
 	"builder": "Возводит здания", "hunter": "Охотится с кинжалом на овец и баранов при нехватке еды", "farmer": "Сеет и собирает урожай",
-	"miner": "Рубит лес, добывает камень и руду", "fisher": "Ловит рыбу", "explorer": "Открывает новые земли, ищет руины и пещеры",
+	"miner": "Добывает древесину, камень и руду, собирает ягоды, яблоки и грибы. Относит добычу в общий запас.", "fisher": "Ловит рыбу", "explorer": "Открывает новые земли, ищет руины и пещеры",
 	"gatherer": "Собирает ягоды и грибы", "guard": "Охраняет посёлок (нужна казарма)", "none": "Отдыхает",
 	"swordsman": "Ближний бой, большой урон (нужна казарма)", "spearman": "Бьёт с расстояния копья (нужна казарма)",
 	"archer": "Стража · обороняет посёлок из лука (нужна казарма)",
@@ -112,13 +113,13 @@ const BUILD := {
 	"house": {"name": "Дом", "desc": "Тёплый сон для 2 жителей.", "cost": {"wood": 60, "stone": 18}, "time": 18.0, "size": [2, 2], "tex": "b_house", "solid": true},
 	"depot": {"name": "Стройдвор", "desc": "Выдаёт материалы строителям. Пока его нет, выдача у костра.", "cost": {"wood": 30, "stone": 9}, "time": 16.0, "size": [3, 2], "tex": "b_storage", "solid": true},
 	"storage": {"name": "Склад", "desc": "Увеличивает запас каждого ресурса на 360.", "cost": {"wood": 90, "stone": 24}, "time": 30.0, "size": [3, 2], "tex": "b_storage", "solid": true},
-	"farm": {"name": "Ферма", "desc": "Зерно. Нужен фермер.", "cost": {"wood": 45, "stone": 6}, "time": 20.0, "size": [3, 2], "tex": "b_farm", "solid": false},
+	"farm": {"name": "Ферма", "desc": "Фермер сеет зерно и собирает урожай. На 3-м уровне рядом с посевами появляется мельница.", "cost": {"wood": 45, "stone": 6}, "time": 20.0, "size": [3, 2], "tex": "b_farm", "solid": false},
 	"pen": {"name": "Загон", "desc": "Жители приводят сюда овец и баранов. До 6 голов. Хищники на скот в загоне не охотятся.", "cost": {"wood": 80}, "time": 16.0, "size": [4, 3], "tex": "b_pen", "solid": false},
 	"well": {"name": "Колодец", "desc": "Питьевая вода в посёлке.", "cost": {"stone": 36, "wood": 18}, "time": 12.0, "size": [1, 1], "tex": "b_well", "solid": true},
 	"workshop": {"name": "Мастерская", "desc": "Инструменты: топор, кирка, копьё.", "cost": {"wood": 75, "stone": 45, "iron": 9}, "time": 40.0, "size": [3, 2], "tex": "b_workshop", "solid": true},
 	"sawmill": {"name": "Лесопилка", "desc": "Распиливает брёвна на доски.", "cost": {"wood": 90, "stone": 18, "iron": 6}, "time": 35.0, "size": [3, 2], "tex": "b_sawmill", "solid": true},
 	"mine": {"name": "Шахта", "desc": "Камень, железо, уголь без истощения. Только на горной породе.", "cost": {"wood": 90, "stone": 30, "iron": 12}, "time": 45.0, "size": [2, 2], "tex": "b_mine", "solid": true},
-	"barracks": {"name": "Казарма", "desc": "Открывает стражников, мечников, копейщиков и лучников. Улучшения повышают силу и защиту воинов. На 3-м уровне копейщики смогут приручать коней.", "cost": {"wood": 120, "stone": 90, "iron": 18}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "solid": true},
+	"barracks": {"name": "Казарма", "desc": "Каждая казарма даёт по бойцу за уровень. 1 — мечник, 2 — лучник, 3 — конный копейщик. Улучшения усиливают воинов.", "cost": {"wood": 120, "stone": 90, "iron": 18}, "time": 60.0, "size": [3, 2], "tex": "b_barracks", "solid": true},
 	"gate": {"name":"Ворота","desc":"Соединяются с забором. Закрываются при тревоге.","cost":{"wood":30,"stone":12},"time":8.0,"size":[1,1],"tex":"b_gate","solid":false},
 	"wall": {"name": "Забор", "desc": "Частокол. Преграда для зверей.", "cost": {"wood": 12, "stone": 6}, "time": 4.0, "size": [1, 1], "tex": "b_wall", "solid": true},
 	"tower": {"name": "Смотровая башня", "desc": "Открывает обзор, стреляет по хищникам.", "cost": {"wood": 75, "stone": 45, "iron": 6}, "time": 40.0, "size": [1, 1], "tex": "b_tower", "solid": true},

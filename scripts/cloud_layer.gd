@@ -9,9 +9,9 @@ uniform vec2 half_view;
 uniform vec2 map_size;
 uniform float zoom;
 varying vec2 at;
-void vertex() { at = VERTEX; }
+void vertex() { at = VERTEX; VERTEX = (VERTEX - centre) * zoom + half_view; }
 void fragment() {
-	vec2 uv = (centre + (at - half_view) / zoom) / map_size;
+	vec2 uv = at / map_size;
 	float seen = 0.0;
 	if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
 		seen = clamp(texture(mask, uv).r * 255.0, 0.0, 1.0);
@@ -24,8 +24,6 @@ var camera: Camera2D
 var world
 var cover := 0.0
 var wind := 0.0
-var last_zoom:=0.0
-var refresh:=0.0
 var mask_age := 1.0
 var mask_data := PackedByteArray()
 var mask_tex: ImageTexture
@@ -50,15 +48,11 @@ func _process(delta:float) -> void:
 	if texture == null: texture = load("res://assets/clouds.webp")
 	cover = move_toward(cover, target, delta * 2.0)
 	wind += delta
-	refresh+=delta
 	if world != null:
 		mask_age += delta
 		if mask_tex == null or mask_age >= 0.25: _update_mask()
 		_aim_mask()
-	if refresh>=0.05 or cover==0 or camera.zoom.x!=last_zoom:
-		last_zoom=camera.zoom.x
-		refresh=0
-		queue_redraw()
+	queue_redraw()
 
 # Маска - тот же массив открытых клеток, что и у основной карты: открытие, загрузка и смена режима видны сразу.
 func _update_mask() -> void:
@@ -88,16 +82,16 @@ func _aim_mask() -> void:
 
 func _draw() -> void:
 	if cover <= 0.0 or texture == null: return
-	var focus := camera.get_screen_center_position()
-	var scale_factor:=pow(camera.zoom.x,0.35)
-	for i in (6 if G.texture_slot()==1 else 9):
-		var depth := 0.32 + 0.12 * (i % 4)
-		var span := size.x * (0.22 + 0.19 * depth)
-		var extent := Vector2(span, span * 0.5)*scale_factor
-		var period := size + Vector2(span,span*0.5)*1.1
-		var pos := Vector2(0.38197*i+0.17, 0.277*i+0.23)*period - focus*depth
-		pos += Vector2(14, 2)*wind*depth
-		pos = pos.posmodv(period) - (period-size+extent)*0.5
-		var dist := ((pos+extent*0.5)/size - Vector2(0.5,0.5)).length()
-		var alpha := cover * (0.07 + 0.23*smoothstep(0.14,0.48,dist))
-		draw_texture_rect_region(texture,Rect2(pos,extent),Rect2(0,192*(i%2),384,192),Color(1,1,1,alpha))
+	# Траектории в координатах мира. Перенос между краями происходит за границей карты.
+	var bounds:=Vector2(World.W,World.H)*World.T
+	var view:=size/camera.zoom
+	var visible_area:=Rect2(camera.get_screen_center_position()-view*0.5,view)
+	for i in (18 if G.texture_slot()==1 else 28):
+		var phase:=wind*0.15+i*2.4
+		var span:=510.0+80*(i%4)
+		var extent:=Vector2(span,span*0.5)*(1.0+0.035*sin(phase))
+		var x:=fposmod((i*0.38197+0.17)*(bounds.x+900)+wind*(7+i%5),bounds.x+900)-450
+		var y:=fposmod(i*0.277+0.23,1.0)*bounds.y+25*sin(phase*0.39)
+		var rect:=Rect2(Vector2(x,y)-extent*0.5,extent)
+		if not visible_area.intersects(rect): continue
+		draw_texture_rect_region(texture,rect,Rect2(0,192*(i%2),384,192),Color(1,1,1,cover*(0.16+0.04*cos(phase))))
