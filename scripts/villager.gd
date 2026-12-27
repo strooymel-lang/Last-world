@@ -97,6 +97,18 @@ func mount_break(dt:float)->bool:
 	return false
 
 var gait := 0.0
+var step_dir:=Vector2.RIGHT
+var step_span:=24.0
+var phase_delta:=0.0
+var step_weight:=0.0
+var pace:=0.0
+
+func _pace(target:float,delta:float,remaining:=INF)->float:
+	# Brake only at a destination, never at every intermediate tile.
+	var limit:=minf(target,sqrt(maxf(0.0,remaining)*820.0))
+	pace=move_toward(pace,limit,delta*(410.0 if pace>limit else 350.0))
+	return pace
+
 var travelling := false
 var facing := 1.0
 var skills := {}
@@ -398,6 +410,9 @@ func tick(dt: float) -> void:
 		_idle(0.2)
 	job_wait = maxf(0.0, job_wait - w.real_dt(dt))
 	var camped:=mount_break(dt)
+	if not travelling: pace=0.0
+	step_weight=move_toward(step_weight,0.0,dt*7.0)
+	phase_delta=0.0
 	travelling = false
 	say_t = maxf(0.0, say_t - (w.real_dt(dt) if state in ["talk","deal"] else dt))
 	chat_cd = maxf(0.0, chat_cd - dt)
@@ -550,6 +565,8 @@ func _move(dt: float) -> bool:
 		sp *= 1.25
 	if w.in_deep_px(pos):
 		sp *= 0.85 if state == "hunt" else 0.5
+	var last:bool=path_i==path.size()-1 and state=="walk"
+	if not mounted: sp=_pace(sp,dt,dist if last else INF)
 	var stp := sp * dt * (1.38 if mounted else 1.0)
 	var before := pos
 	if (path_i < path.size() - 1 or goal in ["gather","lane"]) and not w.walkable_px(tgt) and not guard_pass(tgt):
@@ -581,7 +598,11 @@ func _stride(delta: Vector2) -> void:
 	travelling = true
 	if absf(delta.x) > 0.01:
 		facing = signf(delta.x)
-	gait = fposmod(gait + delta.length() / (42.0 if mounted else 24.0), 1.0)
+	step_dir=delta.normalized()
+	step_span=42.0 if mounted else lerpf(11.0,24.0,absf(step_dir.x))
+	phase_delta=delta.length()/step_span
+	step_weight=1.0
+	gait = fposmod(gait + phase_delta, 1.0)
 	frame = gait * 4.0
 
 
@@ -1795,6 +1816,7 @@ func _steer(dv: Vector2, dt: float) -> bool:
 		sp *= 0.85
 	if w.in_deep_px(pos):
 		sp *= 0.85
+	if not mounted: sp=_pace(sp,dt)
 	var np := pos + dv.normalized() * sp * dt
 	if _can_step(np):
 		pos = np

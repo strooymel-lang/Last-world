@@ -4950,15 +4950,8 @@ func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 	# сбор руками: наклон к кусту и обратно
 	var phase := fposmod(v.frame/6.0,1.0)
 	var hit := smoothstep(0.18,0.46,phase)*(1-smoothstep(0.59,0.99,phase))
-	var tilt := hit*0.39
-	draw_set_transform(v.pos,side*tilt,Vector2.ONE)
-	if G.ultra != null:
-		G.ultra.person(self,v.prof,Vector2(0,2),0,0,side<0,false,province.skin(v,true))
-	else:
-		var body := province.skin(v)
-		draw_texture_rect_region(body,Rect2(-8,-21,-16 if side>0 else 16,24),Rect2(0,48,16,24))
-	draw_set_transform(Vector2.ZERO)
-
+	var reach:=v.pos+Vector2(side*(3.0+hit*4.5),-8+hit*(4.0 if obj.t!="apple" else -9.0))
+	resident_rig.draw(self,v,reach,side,hit*0.35)
 
 # Стройка, ремонт и улучшение: удары молотком по ближайшей стене.
 func _build_site(v: Villager) -> Dictionary:
@@ -5015,6 +5008,8 @@ func _draw_villager(v: Villager) -> void:
 	v.pos = feet
 
 
+var resident_rig:=preload("res://scripts/resident_rig.gd").new()
+
 func _draw_villager_art(v: Villager) -> void:
 	if v.post!=0 and v.state=="idle" and buildings.has(v.post): return
 	_shadow(v.pos + Vector2(0, 2), 14.0 if v.mounted else 7.0)
@@ -5044,14 +5039,11 @@ func _draw_villager_art(v: Villager) -> void:
 		var side := (-1.0 if v.dir==2 else 1.0) if v.dir>=2 else v.facing
 		var rider := _rider_art(v)
 		art.horse(self,v.pos,side,v.gait*TAU if v.travelling else 0.0,true,thrust,0.0,rider[0],rider[1],rider[2],rider[3])
-	elif v.travelling and v.state in ["walk","hunt"] and not in_water_px(v.pos):
-		if G.ultra != null:
-			var row := int(G.Ultra.ROLES.get(v.prof,5))*5 + (3 if v.dir==0 else (4 if v.dir==1 else 0))
-			art.walker(self,v,province.skin(v,true),Rect2(0,row*64,80,64),false,Color.WHITE,true)
+	elif not v.mounted and v.state!="sleep" and v.flip_t<=0 and not in_water_px(v.pos) and not (v.state=="rest" and v.prof=="spearman" and v.rest_pose>0):
+		if v.state=="work":
+			resident_rig.task(self,v)
 		else:
-			var body := province.skin(v)
-			var tint: Color = G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE
-			art.walker(self,v,body,Rect2(0,mini(sc.y,2)*24,16,24),v.dir>=2,tint,false)
+			resident_rig.draw(self,v)
 	elif G.ultra != null:
 		_draw_ultra_person(v,sc)
 	else:
@@ -5093,10 +5085,6 @@ func _draw_villager_art(v: Villager) -> void:
 		draw_arc(v.pos + Vector2(0, -6), 12.0, 0.0, TAU, 18, Color(1, 0.9, 0.3), 2.0)
 		draw_string_outline(font, v.pos + Vector2(-24, -54 if v.mounted else -40), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 		draw_string(font, v.pos + Vector2(-24, -54 if v.mounted else -40), v.vname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1))
-	if v.goal=="build" and v.state=="walk" and v.gdata.get("cargo",false):
-		var crate:=v.pos+Vector2(-6,-14)
-		draw_rect(Rect2(crate,Vector2(12,8)),Color("703f22"))
-		for i in 3: draw_line(crate+Vector2(1,i*3),crate+Vector2(11,i*3),Color("d89b55"),1.5)
 	_draw_emote(v)
 	if v.say_t>0 and not v.say.is_empty(): speech_queue.append(v)
 	# на отдалении значок нужды не различить, а стоит он как целый житель
@@ -6126,8 +6114,9 @@ func _combat_sprite(unit,human:bool)->void:
 	unit.pos.x+=offset*unit.recoil
 	if human: _draw_villager(unit)
 	else: _draw_animal(unit)
+	var displayed:Vector2=unit.pos
 	unit.pos=original
-	var p:=original+Vector2(0,-11)
+	var p:=displayed+Vector2(0,-11)
 	if offset>0.01:
 		var flash:=Color(1,0.84,0.55,offset*0.31)
 		draw_circle(p,7,Color(flash,flash.a*0.33))
@@ -6137,9 +6126,9 @@ func _combat_sprite(unit,human:bool)->void:
 	if human and unit.swing>0 and not unit.mounted and not unit.spartan:
 		var phase:float=1.0-unit.swing/0.28
 		var dir:Vector2=unit.aim
-		var hand:=p+dir*5
+		var hand:=displayed+preload("res://scripts/resident_rig.gd").attack_grip(unit)
 		if unit.prof=="hunter":
-			var hilt:=hand+dir*(sin(phase*PI)*4)
+			var hilt:=hand+dir*3.0
 			var side:=dir.orthogonal()
 			draw_line(hilt-dir*4,hilt,Color("764423"),2)
 			draw_line(hilt-side*2.8,hilt+side*2.8,Color("f4b750"),1.6)
@@ -6148,7 +6137,7 @@ func _combat_sprite(unit,human:bool)->void:
 			Items.draw(self,"bow",hand,dir.angle(),15.0)
 			if phase<0.45: Items.draw(self,"arrow",hand+dir*(7.0-phase*5.0),dir.angle()+PI/2,14.0)
 		elif unit.prof=="spearman" or unit.tools.has("spear"):
-			Items.draw(self,"spear",hand+dir*(sin(PI*phase)*9.0),dir.angle()+PI/2,28.0)
+			Items.draw(self,"spear",hand,dir.angle()+PI/2,28.0)
 		else:
 			var blade:=dir.rotated((phase-0.5)*2.5)
 			draw_line(hand,hand+blade*14,Color("c8dfe8"),2)

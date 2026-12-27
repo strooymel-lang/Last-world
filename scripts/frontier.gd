@@ -200,39 +200,6 @@ func horse(c: CanvasItem,p: Vector2,side: float,phase: float,rider: bool,attack:
 		c.draw_rect(Rect2(hand-Vector2(1,1),Vector2(3,3)),Color("e9b684"))
 	c.draw_set_transform(Vector2.ZERO)
 
-func walker(c: CanvasItem,v,tex: Texture2D,src: Rect2,flip: bool,tint: Color,hd: bool) -> void:
-	var a: float = v.gait*TAU
-	var lateral: bool = v.dir>=2
-	var lift := 1.3*absf(sin(a))
-	c.draw_set_transform(v.pos,0,Vector2(v.facing if lateral or hd else 1.0,1))
-	for i in 2:
-		var phase := fposmod(float(v.gait)+i*0.5,1.0)
-		var step := 6.0-24*phase if phase<0.5 else -6.0*cos((phase-0.5)*TAU)
-		var rise := maxf(0,-sin(phase*TAU))*3
-		var x := 2.3 if i else -2.3
-		var hip := Vector2(x*0.65,-8-lift)
-		var foot := Vector2(step+x*0.45 if lateral else x,1-rise if lateral else 1-rise+step*0.34*(1 if v.dir==0 else -1))
-		var knee := hip.lerp(foot,0.54)+Vector2(1.2+rise*0.45 if lateral else 0,0)
-		c.draw_line(hip,knee,Color("56392e") if i else Color("382932"),4.2)
-		c.draw_line(knee,foot,Color("34252a"),3.7)
-		c.draw_line(foot-Vector2(1,0),foot+Vector2(2 if lateral else 1,0),Color("211d28"),2.4)
-		c.draw_line(knee,knee+Vector2(0,1.3),Color("996641"),2.5)
-	var size := Vector2(35,28) if hd else Vector2(16,24)
-	var part := 0.72 if hd else 0.70
-	src.size.y *= part
-	var dest := Rect2(Vector2(-14 if hd else -8, -size.y+2-lift),Vector2(size.x,size.y*part))
-	if flip:
-		dest.size.x *= -1
-	c.draw_texture_rect_region(tex,dest,src,tint)
-	# в HD-кадре руки уже нарисованы, лишние палки поверх тела выглядели грязью
-	if lateral and not hd:
-		var elbow := Vector2(-3-2*cos(a),-10-lift)
-		var wrist := elbow+Vector2(1-3*cos(a),3-absf(cos(a)))
-		c.draw_line(Vector2(-3,-13-lift),elbow,Color("644536"),3.6)
-		c.draw_line(elbow,wrist,Color("b47547"),2.7)
-		c.draw_circle(wrist,1.6,Color("e7af77"))
-	c.draw_set_transform(Vector2.ZERO)
-
 func meadow(dark: bool) -> Texture2D:
 	var key := 301 if dark else 300
 	if textures.has(key):
