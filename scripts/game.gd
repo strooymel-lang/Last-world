@@ -1494,8 +1494,18 @@ func _show_request()->void:
 	box.add_child(_btn("Заменить заказ" if world.request_left>0 else "Отправить за ресурсами",func():
 		amount.apply()
 		world.request_goods(World.GATHERABLE[choice.selected],int(amount.value))
-		_show_inventory()))
+		if world.request_res=="wood":
+			_close_panel()
+			_toast("Золотые номера — очередь, бирюзовые — заняты" if not world.wood_plan.is_empty() else "Заказ принят. Свободных деревьев пока нет")
+		else: _show_inventory()))
 	if world.request_left>0:
+		if not world.wood_plan.is_empty():
+			box.add_child(_btn("Показать деревья на карте",func():
+				if world.wood_plan.is_empty(): return
+				var tree=world.objs[world.wood_plan.front()]
+				cam.position=world.center_of(Vector2i(tree.x,tree.y))
+				_clamp_cam()
+				_close_panel()))
 		box.add_child(_btn("Отменить заказ",func():
 			world.request_goods("",0)
 			_show_inventory()))
@@ -1610,6 +1620,7 @@ func _show_map() -> void:
 	hb.add_child(tr)
 	var lg := Label.new()
 	lg.text = "Коснитесь карты, чтобы перейти.\nЖёлтые точки — жители.\nФиолетовые — руины и пещеры.\nЧёрное — неизведанные земли."
+	if not world.wood_plan.is_empty(): lg.text+="\nБирюзовые точки — деревья по заказу."
 	lg.autowrap_mode = TextServer.AUTOWRAP_WORD
 	lg.custom_minimum_size.x = 300
 	hb.add_child(lg)
@@ -1833,6 +1844,10 @@ func _show_card() -> void:
 				if o.t == "apple":
 					card_box.add_child(_btn("Срубить яблоню · +4 дерева", _fell_apple.bind(o)))
 				body.text = "Запас: %d %s" % [floori(o.amt*2.5) if o.t=="tree" else (int(o.amt)*2 if o.t=="dead" else int(o.amt)), str(G.RES_NAME.get(oi.res, ""))]
+				if o.t in ["tree","dead"]:
+					var key:=int(o.y)*World.W+int(o.x)
+					var rank:int=world.wood_plan.find(key)
+					if rank>=0: body.text+=" · №%d · "%(rank+1)+("Добытчик назначен" if world.claimed.has(key) else "В очереди")
 				if o.t in World.MINERALS: body.text=_seam_info(o)
 				if o.t == "apple" and int(o.amt) <= 0:
 					body.text = "Плодов нет. Яблоки созревают осенью."

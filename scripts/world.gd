@@ -253,9 +253,83 @@ const MINERALS:=["rock","iron","coal","copper","gold","emerald","crystal"]
 var request_res := ""
 var request_left := 0
 
+var wood_plan:Array[int]=[]
+var wood_retry:=0.0
+
+func _plan_wood(origin:Vector2i)->void:
+	wood_plan.clear()
+	wood_retry=time_s+1.5
+	var need:=request_left
+	for v in villagers:
+		if not v.alive or v.prof!="miner": continue
+		need-=int(v.carry.get("wood",0))
+		if v.goal!="gather" or not v.gdata.has("cell"): continue
+		var c:Vector2i=v.gdata.cell
+		var obj=obj_at(c)
+		if obj!=null and obj.t in ["tree","dead"]:
+			wood_plan.append(c.y*W+c.x)
+			need-=wood_yield(obj)
+	if need<=0: return
+	var area:=Rect2i(origin-Vector2i(45,45),Vector2i(91,91)).intersection(Rect2i(0,0,W,H))
+	if stronghold!=null:
+		var edge:Vector2i=Vector2i.ONE*(stronghold.R-1)
+		area=area.intersection(Rect2i(spawn_cell-edge,edge*2+Vector2i.ONE))
+	var candidates:Array[int]=[]
+	for y in range(area.position.y,area.end.y):
+		for x in range(area.position.x,area.end.x):
+			var i:=y*W+x
+			var obj=objs[i]
+			if obj==null or revealed[i]==0 or obj.t not in ["tree","dead"] or obj.amt<=0: continue
+			if claimed.has(i) or i in wood_plan or float(avoid.get(i,0))>time_s: continue
+			candidates.append(origin.distance_squared_to(Vector2i(x,y))*W*H+i)
+	candidates.sort()
+	for key in candidates:
+		var i:=key%(W*H)
+		wood_plan.append(i)
+		need-=wood_yield(objs[i])
+		if need<=0: break
+
+static func wood_yield(obj)->int:
+	return floori(obj.amt*2.5) if obj.t=="tree" else int(obj.amt)*2
+
+func ordered_tree(pos:Vector2)->Variant:
+	var origin:=cell_of(pos)
+	for attempt in 2:
+		for i in wood_plan:
+			var obj=objs[i]
+			if claimed.has(i) or obj==null or float(avoid.get(i,0))>time_s: continue
+			if maxi(absi(obj.x-origin.x),absi(obj.y-origin.y))<=45: return obj
+		if attempt==1 or time_s<wood_retry: break
+		_plan_wood(origin)
+	return null
+
+func _draw_wood_plan(view:Rect2)->void:
+	var scale_factor:=clampf(1.0/camera.zoom.x,0.7,1.55)
+	for n in wood_plan.size():
+		var i:=wood_plan[n]
+		var obj=objs[i]
+		if obj==null or revealed[i]==0: continue
+		var base:=center_of(Vector2i(obj.x,obj.y))
+		if not view.has_point(base): continue
+		var tint:=Color("65ffd1") if claimed.has(i) else Color("ffce55")
+		var badge:=base-Vector2(0,22)
+		draw_arc(base,12,0,TAU,20,Color("261b19"),4.0*scale_factor)
+		draw_arc(base,12,0,TAU,20,tint,2.0*scale_factor)
+		draw_circle(badge,9*scale_factor,Color("261b19"))
+		draw_circle(badge,7.8*scale_factor,tint)
+		draw_string(font,badge+Vector2(-9,4)*scale_factor,str(n+1),HORIZONTAL_ALIGNMENT_CENTER,18*scale_factor,roundi(11*scale_factor),Color("281f1b"))
+
 func request_goods(res:String, amount:int)->void:
 	request_left = clampi(amount,0,100) if res in GATHERABLE else 0
 	request_res = res if request_left>0 else ""
+	wood_plan.clear()
+	if request_res=="wood":
+		var origin:=spawn_cell
+		for v in villagers:
+			if v.alive and v.prof=="miner":
+				origin=cell_of(v.pos)
+				break
+		_plan_wood(origin)
 
 # Из заказа вычитаем только принятый груз. Для распределения работ
 # дополнительно учитываем то, что уже несут и добывают другие шахтёры.
@@ -269,13 +343,14 @@ func request_needs_worker()->bool:
 		elif v.goal=="gather" and v.gdata.has("cell"):
 			var obj=obj_at(v.gdata.cell)
 			if obj!=null and G.OBJ[obj.t].res==request_res:
-				left-=floori(obj.amt*2.5) if obj.t=="tree" else mini(obj.amt,G.OBJ[obj.t].yield)
+				left-=wood_yield(obj) if obj.t in ["tree","dead"] else mini(obj.amt,G.OBJ[obj.t].yield)
 		if left<=0: return false
 	return left>0
 
 func delivered_goods(res:String, amount:int)->void:
 	if amount<=0 or res!=request_res: return
-	request_goods(res,request_left-amount)
+	request_left=maxi(0,request_left-amount)
+	if request_left==0: request_goods("",0)
 	if request_left==0: warn("Заказ выполнен · "+str(G.RES_NAME[res]))
 
 var hint_ver := 0
@@ -1736,6 +1811,7 @@ func remove_obj(c: Vector2i) -> void:
 	var i := c.y * W + c.x
 	var o = objs[i]
 	objs[i] = null
+	wood_plan.erase(i)
 	_trees_changed(i)
 	if o != null and (o.t == "ruin" or o.t == "cave"):
 		poi.erase(o)
@@ -4674,6 +4750,7 @@ func _draw() -> void:
 	_draw_fireworks()
 	_queue_building_bars(x0,x1,y0,y1)
 	_flush_bars()
+	if not wood_plan.is_empty(): _draw_wood_plan(Rect2(cp-vs*0.5,vs))
 	_draw_overlay()
 	if not speech_queue.is_empty():
 		var margin:=Vector2(6,84)/camera.zoom
@@ -5304,17 +5381,17 @@ func far_view() -> bool:
 
 func _draw_animal(a: Animal) -> void:
 	if a.kind in ["ram","goat"]:
-		var tex:=Skins.atlas("village" if a.kind=="ram" else "livestock")
-		var size:=Vector2(36,28)*Skins.scale() if a.kind=="ram" else Vector2(tex.get_width()/9,tex.get_height()/2)
+		var tex:=Skins.atlas("village" if a.kind=="ram" else "goat")
+		var size:=Vector2(36,28)*Skins.scale()
 		var index:=1+int(a.frame)%8 if a.moving else 0
-		var frame:=Rect2(Vector2(index,1 if a.kind=="goat" else 0)*size,size)
+		var frame:=Rect2(Vector2(index,0)*size,size)
 		var feet:=a.pos+Vector2(a.face*1.5*sin(a.attack_pose/0.18*PI),1)
 		var swimming:=in_water_px(a.pos)
 		if swimming:
 			_swim_ripples(a.pos,a.swim,int(a.get_instance_id()%97),-32)
 			feet.y+=sin(anim_t*5)*1.2
 		else: _shadow(a.pos,9)
-		_blit(tex,frame,Vector2(32,25) if a.kind=="goat" else Vector2(31,24),feet,a.face==-1,Color(0.82,0.92,1.0) if swimming else Color.WHITE)
+		_blit(tex,frame,Vector2(31,24),feet,a.face==-1,Color(0.82,0.92,1.0) if swimming else Color.WHITE)
 		return
 	if a.kind in ["hen","rooster"]:
 		var side:=float(a.face)
@@ -5515,9 +5592,9 @@ func _art_height(kind:String,level:int,base:int)->int:
 const YARDS:=[preload("res://assets/end60.webp"),preload("res://assets/end144.webp"),preload("res://assets/end306.webp")]
 
 func _building_art(b: Dictionary, level: int, tex: Texture2D, fw: int, fh: int) -> Array:
-	if b.type=="clinic":
-		# The original roof is 86 px high on a 64 px plot. Fit the entire SVG
-		# to the reserved cells for preview, brick placement and the finished clinic.
+	if b.type in ["clinic","glasshouse"]:
+		# Fit the whole roof
+		# to the reserved cells for preview, brick placement and the finished building.
 		var room:=Vector2(b.sx*T-4,b.sy*T-4)
 		var dims:=tex.get_size()
 		return [tex,Rect2(Vector2.ZERO,dims),dims*minf(room.x/dims.x,room.y/dims.y)]
@@ -5709,15 +5786,15 @@ func _draw_building(b: Dictionary) -> void:
 	var longitudinal: bool = b.sx < b.sy
 	if longitudinal:
 		fh += T
-	if b.type=="clinic": fh=ceili(_building_art(b,blv,tex,fw,fh)[2].y)
+	if b.type in ["clinic","glasshouse"]: fh=ceili(_building_art(b,blv,tex,fw,fh)[2].y)
 	if done:
 		var fr := 0
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		if b.type in ["wall","gate","depot","clinic"]:
+		if b.type in ["wall","gate","depot","clinic","glasshouse"]:
 			var piece := _building_art(b, blv, tex, fw, fh)
-			_blit(piece[0], piece[1], piece[2], Vector2(bx,by),b.type in ["depot","clinic"] and bflip)
+			_blit(piece[0], piece[1], piece[2], Vector2(bx,by),b.type in ["depot","clinic","glasshouse"] and bflip)
 		elif G.painted(b.type) and cf_lit:
 			tiers.paint(self,b.type,blv,Vector2(bx,by),bflip,longitudinal)
 			if b.type=="house" and G.settings.motion>1 and camera.zoom.x>=0.85:
@@ -5778,7 +5855,7 @@ func _draw_building(b: Dictionary) -> void:
 			# длинные повёрнутые здания растут целыми рядами
 			_long_building(tex_name,b.type,blv,tex,bc,bflip,floorf(p*14.0)/14.0,Color(1,1,1,0.95))
 		else:
-			_draw_bricks(art[0], art[1], art[2], bc, bflip, p,b.type=="clinic")
+			_draw_bricks(art[0], art[1], art[2], bc, bflip, p,b.type in ["clinic","glasshouse"])
 		var sc: Texture2D = G.tex("b_scaffold")
 		var sw: float = maxf(int(b.sx) * T, 32)
 		var sh: float = maxf(fh * 0.85, 32.0)
@@ -5799,7 +5876,7 @@ func _draw_building(b: Dictionary) -> void:
 			next_name += "_%d" % next_lv
 		var next_art := _building_art(b, next_lv, G.tex(next_name), fw, fh)
 		if not next_art.is_empty():
-			_draw_bricks(next_art[0], next_art[1], next_art[2], Vector2(bx, by).round(), bflip, 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t)),b.type=="clinic")
+			_draw_bricks(next_art[0], next_art[1], next_art[2], Vector2(bx, by).round(), bflip, 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t)),b.type in ["clinic","glasshouse"])
 		var scf: Texture2D = G.tex("b_scaffold")
 		var scw: float = maxf(int(b.sx) * T, 32)
 		var sch: float = maxf(fh * 0.8, 32.0)
@@ -5858,7 +5935,7 @@ func _draw_overlay() -> void:
 			PenArt.draw(self, Rect2(c.x*T, c.y*T, sx*T, sy*T), season()==3, false, Color(1, 1, 1, 0.6))
 		elif t == "farm":
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
-		elif t in ["depot","clinic"]:
+		elif t in ["depot","clinic","glasshouse"]:
 			var yard:=_building_art({"type":t,"sx":sx,"sy":sy},level,tex,fw,tex.get_height())
 			_blit(yard[0],yard[1],yard[2],bc,grot>=2,Color(1,1,1,0.72))
 		elif G.painted(t):
@@ -5985,6 +6062,8 @@ func make_minimap() -> Image:
 	for v in villagers:
 		var c4 := cell_of(v.pos)
 		img.set_pixel(c4.x, c4.y, Color(1, 1, 0.2))
+	for i in wood_plan:
+		if revealed[i]!=0: img.set_pixel(objs[i].x,objs[i].y,Color("65ffd1"))
 	return img
 
 
@@ -6012,7 +6091,7 @@ func to_dict() -> Dictionary:
 
 func load_dict(d: Dictionary) -> bool:
 	hint_log.clear()
-	request_goods(str(d.get("request_res","")),int(d.get("request_left",0)))
+	request_goods("",0)
 	drop_links()
 	crews.clear()
 	difficulty=clampi(int(d.get("difficulty",1)),0,2)
@@ -6153,6 +6232,7 @@ func load_dict(d: Dictionary) -> bool:
 			if worker.id==int(saved.get("carrier",0)):
 				worker.resume_cargo(site)
 				break
+	request_goods(str(d.get("request_res","")),int(d.get("request_left",0)))
 	return true
 
 func _combat_sprite(unit,human:bool)->void:

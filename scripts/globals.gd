@@ -357,6 +357,8 @@ func _refresh_item_icons() -> void:
 
 
 func tex(name: String) -> Texture2D:
+	if name in ["b_clinic","b_glasshouse"]:
+		name+="_%d"%texture_slot()
 	if name in ["b_gate","b_gate_open"]:
 		var gate_key:=name+str(art_slot())
 		if not _tex.has(gate_key): _tex[gate_key]=preload("res://scripts/gate_art.gd").make(art_slot(),name=="b_gate_open")
@@ -389,7 +391,7 @@ func tex(name: String) -> Texture2D:
 		_tex[name]=ImageTexture.create_from_image(img)
 		return _tex[name]
 	if name=="i_sword": return tex("i_spear")
-	var t = load("res://assets/%s.svg"%name) if name in ["b_clinic","b_glasshouse"] else load("res://assets/%s.png" % name)
+	var t = load("res://assets/%s.png" % name)
 	_tex[name] = t
 	return t
 

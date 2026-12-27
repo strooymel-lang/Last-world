@@ -1173,7 +1173,8 @@ func _ensure_contact() -> bool:
 func _job_gather(res_list: Array) -> bool:
 	for res in res_list:
 		if prof=="miner" and w.get_stock(res)>=w.stock_cap(): continue
-		var o = w.find_resource(res, pos, id)
+		var ordered:bool=prof=="miner" and res=="wood" and w.request_res=="wood"
+		var o = w.ordered_tree(pos) if ordered else w.find_resource(res, pos, id)
 		if o != null:
 			var p = _resource_path(Vector2i(o.x, o.y))
 			if p != null:
@@ -1182,6 +1183,7 @@ func _job_gather(res_list: Array) -> bool:
 				return _go(p, "gather", {"cell": Vector2i(o.x, o.y)})
 			# Не зацикливаться на ближайшей жиле, если она окружена препятствиями.
 			w.avoid[int(o.y)*World.W+int(o.x)]=w.time_s+5.0
+			if ordered: w._plan_wood(cell())
 	return false
 
 
@@ -1671,7 +1673,7 @@ func _finish_gather() -> void:
 	add_skill(prof, 0.06)
 	if int(o.amt) <= 0:
 		w.deplete_obj(o)
-	elif prof=="miner" and o.t=="tree" and state=="work" and work_kind=="gather":
+	elif prof=="miner" and (o.t=="tree" or (o.t=="dead" and w.request_res=="wood")) and state=="work" and work_kind=="gather":
 		_begin_gather()
 		return
 	_idle(0.15)

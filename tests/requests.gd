@@ -15,6 +15,10 @@ static func run(root)->void:
 	v.carry={}
 	w.stock.wood=0
 	w.request_goods("wood",150)
+	root.check("Первая метка на ближайшем дереве",w.wood_plan.front()==c.y*World.W+c.x)
+	var total:=0
+	for i in w.wood_plan: total+=World.wood_yield(w.objs[i])
+	root.check("Достаточно деревьев без лишнего",total>=100 and total-World.wood_yield(w.objs[w.wood_plan.back()])<100)
 	root.check("Заказ ограничен сотней",w.request_left==100)
 	root.check("Приоритет заказанного дерева",v._do_job() and v.goal=="gather" and v.gdata.cell==c)
 	w.request_goods("wood",10)
@@ -25,11 +29,13 @@ static func run(root)->void:
 		if v.state!="work": break
 		v._work(15)
 	root.check("Рубит до пня и несёт 15 дров",w.obj_at(c)==null and v.carry.get("wood",0)==15 and w.request_left==100)
+	root.check("Срубленное дерево без метки",not w.wood_plan.has(c.y*World.W+c.x))
 	w.stock.wood=w.stock_cap()-3
 	v._do_deliver()
 	root.check("Зачтена только сданная часть груза",w.request_left==97 and v.carry.get("wood",0)==12)
 	var snapshot:=w.to_dict()
 	w.request_goods("iron",2)
+	root.check("Метки сняты",w.wood_plan.is_empty())
 	w.stock.wood=0
 	v._do_deliver()
 	root.check("Дрова не засчитаны за руду",w.request_left==2)
