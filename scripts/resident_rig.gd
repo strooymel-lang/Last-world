@@ -42,12 +42,19 @@ func link(c,col:int,a:Vector2,b:Vector2,width:float,light:float)->void:
 	part(c,col,(a+b)*0.5,d.angle()-PI/2,Vector2(width,(d.length()+2.3)*1.34),light)
 
 func leg(c,hip:Vector2,ankle:Vector2,bend:float,toe:float,light:float)->void:
+	if small:   # на отдалении колено не различить: одна деталь вместо двух
+		link(c,1,hip,ankle,11.4,light)
+		part(c,10 if front_boot else 3,ankle,toe,Vector2(9,6.4),light)
+		return
 	var knee:=joint(hip,ankle,4.55,bend)
 	link(c,1,hip,knee,11.8,light)
 	link(c,2,knee,ankle,11.1,light)
 	part(c,10 if front_boot else 3,ankle,toe,Vector2(9,6.4),light)
 
 func arm(c,shoulder:Vector2,hand:Vector2,bend:float,light:float)->void:
+	if small:
+		link(c,4,shoulder,hand,9.8,light)
+		return
 	var elbow:=joint(shoulder,hand,3.85,bend)
 	link(c,4,shoulder,elbow,10.4,light)
 	link(c,5,elbow,hand,9.0,light)

@@ -3665,7 +3665,9 @@ func _sim(dt: float) -> void:
 			var seen:=near_view.has_point(a.pos)
 			if not seen or (distant and a.pen==0):
 				var calm:=a.state=="idle" or a.state=="wander" or a.kind=="bird" or a.kind=="fish" or a.kind=="dolphin"
-				var wait:float=(0.12 if calm else 0.0) if seen else (0.4 if calm else 0.2)
+				var wait:float=(0.12 if calm else 0.08) if seen else (0.4 if calm else 0.2)
+				# у каждого зверя свой ритм, чтобы сотни зверей не думали в один и тот же шаг (рывки)
+				wait*=0.85+0.04*float(a.get_instance_id()%8)
 				if elapsed<wait:
 					a.lod_dt=elapsed
 					continue
@@ -4370,9 +4372,9 @@ func _spr(tex: Texture2D, src: Rect2, bc: Vector2, flip: bool = false, mod: Colo
 
 func _shadow(p: Vector2, r: float) -> void:
 	if far_view(): return
-	draw_set_transform(p, 0.0, Vector2(1, 0.4))
-	draw_circle(Vector2.ZERO, r, Color(0, 0, 0, 0.32))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# готовый круг из текстуры: draw_circle строил многоугольник и рвал пакеты отрисовки
+	disc_tex_ready()
+	draw_texture_rect(disc_tex, Rect2(p - Vector2(r, r * 0.4), Vector2(r * 2.0, r * 0.8)), false, Color(0, 0, 0, 0.32))
 
 
 func _ground_sprite(canvas:Node2D,tex:Texture2D,src:Rect2,p:Vector2,flip:bool,col:Color)->void:
@@ -4963,7 +4965,7 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 # Круг одной общей картинкой: в отличие от draw_circle такие круги собираются в один вызов отрисовки.
 static var disc_tex: Texture2D
 
-func disc(at:Vector2,r:float,color:Color,canvas:CanvasItem=null)->void:
+func disc_tex_ready()->void:
 	if disc_tex==null:
 		var img:=Image.create(32,32,false,Image.FORMAT_RGBA8)
 		for y in 32:
@@ -4972,6 +4974,9 @@ func disc(at:Vector2,r:float,color:Color,canvas:CanvasItem=null)->void:
 				img.set_pixel(x,y,Color(1,1,1,clampf(16.0-d,0.0,1.0)))
 		img.generate_mipmaps()
 		disc_tex=ImageTexture.create_from_image(img)
+
+func disc(at:Vector2,r:float,color:Color,canvas:CanvasItem=null)->void:
+	disc_tex_ready()
 	(canvas if canvas!=null else self).draw_texture_rect(disc_tex,Rect2(at-Vector2(r,r),Vector2(r*2,r*2)),false,color)
 
 # Прощание: тот же человек в той же одежде и в том же наборе графики плавно тает, поднимаясь.
