@@ -2000,6 +2000,29 @@ func tower_center(b: Dictionary) -> Vector2:
 	return Vector2((int(b.x) + 0.5) * T, (int(b.y) - 1) * T)
 
 
+# Площадка каменной вышки в долях высоты картинки (ячейка 192): где стоят ноги и какую полосу занимает передний парапет.
+const DECK_FEET := 68.0 / 192.0
+const DECK_RAIL := [60.0 / 192.0, 90.0 / 192.0]
+
+func tower_deck(b: Dictionary) -> Dictionary:
+	if not G.painted("tower"):
+		return {"feet": tower_center(b) + Vector2(0, 4), "scale": 1.0}
+	var level := clampi(int(b.get("lvl", 1)), 1, 3)
+	var dims: Vector2 = tiers.size("tower", level)
+	var base := Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy)) * T - 2)
+	return {"feet": base - Vector2(0, (1.0 - DECK_FEET) * dims.y), "scale": 0.85, "level": level, "base": base, "dims": dims}
+
+# Передний парапет рисуется после стражника, чтобы он стоял за зубцами, а не поверх башни.
+func tower_deck_front(b: Dictionary, deck: Dictionary) -> void:
+	if not deck.has("level"): return
+	var art: Texture2D = tiers.tex("tower", deck.level)
+	var dims: Vector2 = deck.dims
+	var src := Rect2(0, art.get_height() * DECK_RAIL[0], art.get_width(), art.get_height() * (DECK_RAIL[1] - DECK_RAIL[0]))
+	var at: Vector2 = deck.base + Vector2(-dims.x * 0.5, -dims.y * (1.0 - DECK_RAIL[0]))
+	var size := Vector2(dims.x, dims.y * (DECK_RAIL[1] - DECK_RAIL[0]))
+	if int(b.get("rot", 0)) >= 2 and not fixed_roof("tower"): size.x = -size.x
+	draw_texture_rect_region(art, Rect2(at, size), src)
+
 func _draw_range(c: Vector2, r: float, col: Color) -> void:
 	draw_circle(c, r, Color(col.r, col.g, col.b, 0.10))
 	draw_arc(c, r, 0.0, TAU, 72, Color(col.r, col.g, col.b, 0.85), 2.0)
@@ -3406,6 +3429,9 @@ func _purge_chat(delta: float) -> void:
 
 
 var alarm_gates:=[]
+var door_open:={}      # id ворот -> насколько открыты створки (только вид, не сохраняется)
+var door_scan:=0.0
+var door_list:=[]
 var gate_alarm:=false
 var gate_raid:=false
 var gate_hold:=0.0
@@ -3446,6 +3472,45 @@ func _watch_gates(delta:float)->void:
 		sync_gates()
 		if gate_alarm and not was and not alarm_gates.is_empty(): msg("Враг у города: ворота закрыты!")
 
+const DOOR_SPEED := 2.4
+
+# Створки: открыты в мирное время и пока в проёме идёт свой житель, иначе закрываются.
+func _swing_doors(delta: float) -> void:
+	door_scan -= delta
+	if door_scan <= 0.0 or door_list.any(func(g): return not buildings.has(g.id)):
+		door_scan = 0.5
+		door_list = buildings.values().filter(func(g): return g.type == "gate")
+	for gate in door_list:
+		var goal := 0.0 if gate_alarm else 1.0
+		if gate_alarm:
+			var mid := center_of(Vector2i(gate.x, gate.y))
+			for v in villagers:
+				if v.alive and not v.inside and v.pos.distance_squared_to(mid) < 26.0 * 26.0 and v.guard_pass(mid):
+					goal = 1.0
+					break
+		var now: float = door_open.get(gate.id, goal)
+		door_open[gate.id] = move_toward(now, goal, delta * DOOR_SPEED)
+
+func _draw_gate(b: Dictionary, level: int, feet: Vector2) -> void:
+	var sheet := Skins.atlas("walls")
+	var open: float = door_open.get(b.id, 0.0 if gate_alarm else 1.0)
+	var size := Vector2(36, 54)
+	var at := feet - Vector2(size.x * 0.5, size.y)
+	if open >= 0.999:
+		draw_texture_rect_region(sheet, Rect2(at, size), Skins.gate_region(level, true))
+		return
+	if open <= 0.001:
+		draw_texture_rect_region(sheet, Rect2(at, size), Skins.gate_region(level, false))
+		return
+	# открытый проём снизу, поверх него две створки, сжимающиеся к своим петлям
+	draw_texture_rect_region(sheet, Rect2(at, size), Skins.gate_region(level, true))
+	var closed := Skins.gate_region(level, false)
+	var k := closed.size.x / size.x
+	var width := 11.0 * (1.0 - open * 0.85)
+	var shade := Color.WHITE.darkened(open * 0.35)
+	draw_texture_rect_region(sheet, Rect2(at + Vector2(7, 10), Vector2(width, 42)), Rect2(closed.position + Vector2(7, 10) * k, Vector2(11, 42) * k), shade)
+	draw_texture_rect_region(sheet, Rect2(at + Vector2(29 - width, 10), Vector2(width, 42)), Rect2(closed.position + Vector2(18, 10) * k, Vector2(11, 42) * k), shade)
+
 var sim_acc:=0.0
 var blend:=1.0
 var light_acc:=0.0
@@ -3468,6 +3533,7 @@ func _process(delta: float) -> void:
 		blend=1.0
 		sim_acc=0.0
 	_watch_gates(delta)
+	_swing_doors(delta)
 	light_acc+=delta
 	_update_visuals(delta)
 	_refresh_ground()
@@ -5894,7 +5960,9 @@ func _draw_building(b: Dictionary) -> void:
 		var cf_lit: bool = b.type != "campfire" or campfire_lit(b)
 		if b.type == "campfire" and cf_lit:
 			fr = int(anim_t * (4.0 + 2.0 * int(G.settings.motion)) + int(b.id)) % 3
-		if b.type in ["wall","gate","depot","clinic","glasshouse"]:
+		if b.type == "gate":
+			_draw_gate(b, blv, Vector2(bx, by))
+		elif b.type in ["wall","depot","clinic","glasshouse"]:
 			var piece := _building_art(b, blv, tex, fw, fh)
 			_blit(piece[0], piece[1], piece[2], Vector2(bx,by),b.type in ["depot","clinic","glasshouse"] and bflip)
 		elif G.painted(b.type) and cf_lit:

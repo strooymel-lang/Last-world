@@ -704,14 +704,22 @@ func staffed(b)->bool:
 func draw_post(b,p:Vector2)->void:
 	if b.type=="tower":
 		var top:Vector2=w.tower_center(b)
-		w.draw_rect(Rect2(top.x+7,top.y-26,6,16),Color("e29c47" if b.x<w.spawn_cell.x else "53b9ce"))
+		# вымпел различает тяжёлые (запад) и скорострельные (восток) вышки
+		var deck:Dictionary=w.tower_deck(b)
+		var pole:Vector2=top+Vector2(9,-24)
+		if deck.has("level"): pole=deck.base+Vector2(-deck.dims.x*0.29,-deck.dims.y*0.78)   # на левом зубце, в стороне от флага на картинке
+		w.draw_line(pole+Vector2(0,4),pole+Vector2(0,-9),Color("3b2a22"),1.5)
+		var sway:float=sin(w.anim_t*3.0+b.id)*1.0
+		w.draw_colored_polygon(PackedVector2Array([pole+Vector2(1,-9),pole+Vector2(10,-6+sway),pole+Vector2(1,-3)]),Color("e29c47" if b.x<w.spawn_cell.x else "53b9ce"))
 		for v in w.villagers:
 			if v.post!=b.id or not v.alive or v.state!="idle": continue
-			var feet:=top+Vector2(0,4)
+			w.draw_set_transform(deck.feet,0.0,Vector2.ONE*float(deck.scale))
 			if G.ultra!=null:
-				G.ultra.person(w,v.prof,feet,0,0,false,false,w.province.skin(v,true))
+				G.ultra.person(w,v.prof,Vector2.ZERO,0,0,false,false,w.province.skin(v,true))
 			else:
-				w._spr(w.province.skin(v),Rect2(0,0,16,24),feet,false,G.WARRIOR.archer.tint)
+				w._spr(w.province.skin(v),Rect2(0,0,16,24),Vector2.ZERO,false,G.WARRIOR.archer.tint)
+			w.draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
+			w.tower_deck_front(b,deck)
 			w.health_strip(top-Vector2(0,28),v.hp,v.hp_limit(),w.raid_on,false,v)
 			if v.heal_time>0: w.healing_glow(top-Vector2(0,34),v.heal_time)
 			break
