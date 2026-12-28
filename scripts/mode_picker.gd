@@ -101,7 +101,7 @@ func _paint_card(card:Button,i:int) -> void:
 		var goal: int=G.VICTORY_DAYS[difficulty.selected]
 		var caption:="Выжить %d дней"%goal if i==0 else "Без ограничения дней"
 		card.draw_rect(Rect2(36*k,425*k,352*k,72*k),Color("20150ffa"))
-		card.draw_rect(Rect2(36*k,425*k,352*k,72*k),rim,2*k)
+		card.draw_rect(Rect2(36*k,425*k,352*k,72*k),rim,false,2*k)
 		card.draw_string(ThemeDB.fallback_font,Vector2(36,471)*k,caption,HORIZONTAL_ALIGNMENT_CENTER,352*k,maxi(12,int(27*k)),rim)
 
 func _draw() -> void:

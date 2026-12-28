@@ -303,6 +303,30 @@ func check_village(mode:bool)->void:
 	miner.carry={"gold":3,"berries":2}
 	miner._do_deliver()
 	verify(w.get_stock("gold")==gold+3 and miner.carry.is_empty(),"whole batch delivered")
+	var cell:=miner.cell()
+	if w.obj_at(cell)!=null: w.remove_obj(cell)
+	w._put(cell.x,cell.y,"apple",0)
+	var apple=w.obj_at(cell)
+	apple.amt=4
+	miner.order={"type":"gather","cell":cell}
+	verify(miner._do_order() and miner.state=="walk" and apple.amt==4,"apple order needs travel")
+	if not miner.path.is_empty():
+		miner.pos=miner.path[-1]
+		miner._arrive()
+		verify(miner.state=="work" and miner._at_resource(),"apple contact")
+		miner._work(miner.timer*0.5)
+		verify(apple.amt==4 and miner.carry.is_empty(),"no advance fruit")
+		miner.interrupt()
+		verify(apple.amt==4 and miner.carry.is_empty(),"interrupted harvest")
+		for batch in 2:
+			miner._begin_gather()
+			miner._work(miner.timer)
+		verify(miner.carry.get("apples",0)==4 and apple.amt==0 and w.obj_at(cell)==apple,"fruit leaves tree intact")
+		miner.order={"type":"gather","cell":cell,"fell":true}
+		verify(miner._do_order() and w.obj_at(cell)!=null,"felling needs travel")
+		miner._arrive()
+		miner._work(miner.timer)
+		verify(w.obj_at(cell)==null and miner.carry.get("wood",0)==4,"wood after axe work")
 	miner.sample_stats(0)
 	miner.hp-=10
 	miner.energy-=2

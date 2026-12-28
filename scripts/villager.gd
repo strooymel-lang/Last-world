@@ -963,17 +963,18 @@ func _do_order() -> bool:
 	if t == "gather" or t == "loot":
 		var c: Vector2i = order.cell
 		var o = w.obj_at(c)
-		if o == null or int(o.amt) <= 0:
+		var fell:=bool(order.get("fell",false))
+		if not _available(o,fell):
 			order = {}
 			return false
-		var p = _resource_path(c) if t == "gather" else w.path_any(pos, w.target_cells(c))
+		var p = _resource_path(c,fell) if t == "gather" else w.path_any(pos, w.target_cells(c))
 		if p == null:
 			order = {}
 			bubble("Не дойти туда")
 			return false
 		w.claim_obj(o, self)
 		act = "Выполняет приказ"
-		return _go(p, "loot" if t == "loot" else "gather", {"cell": c})
+		return _go(p, "loot" if t == "loot" else "gather", {"cell": c,"fell":fell})
 	if t == "hunt":
 		var a = order.get("animal")
 		order = {}
@@ -1116,9 +1117,15 @@ func _job_mend() -> bool:
 
 
 # Place the feet by the visible base of the object. Never swing across a corner.
-func _resource_path(c: Vector2i) -> Variant:
+func _available(o, fell:bool)->bool:
+	if o==null: return false
+	if fell: return o.t=="apple" and int(o.amt)==0
+	return int(o.amt)>0
+
+
+func _resource_path(c: Vector2i, fell:=false) -> Variant:
 	var o = w.obj_at(c)
-	if o == null or int(o.amt)<=0:
+	if not _available(o,fell):
 		return null
 	var center: Vector2 = w.center_of(c)
 	if not G.OBJ[o.t].solid:
@@ -1150,7 +1157,7 @@ func _rock_offset(direction: Vector2i) -> Vector2:
 func _at_resource() -> bool:
 	var c: Vector2i = gdata.cell
 	var o = w.obj_at(c)
-	if o == null or int(o.amt)<=0 or not w.walkable_px(pos):
+	if not _available(o,gdata.get("fell",false)) or not w.walkable_px(pos):
 		return false
 	var delta: Vector2 = pos-w.center_of(c)
 	if G.OBJ[o.t].solid:
@@ -1162,7 +1169,7 @@ func _at_resource() -> bool:
 func _ensure_contact() -> bool:
 	if _at_resource():
 		return true
-	var p = _resource_path(gdata.cell)
+	var p = _resource_path(gdata.cell,gdata.get("fell",false))
 	if p == null:
 		_blocked()
 	else:
@@ -1450,9 +1457,6 @@ func _begin_gather() -> void:
 		return
 	var c: Vector2i = gdata.cell
 	var o = w.obj_at(c)
-	if o == null or int(o.amt) <= 0:
-		_idle(0.2)
-		return
 	var info: Dictionary = G.OBJ[o.t]
 	var dur: float = float(info.time) / (1.0 + sk(prof) * 0.05)
 	if info.res == "wood" and tools.has("axe"):
@@ -1464,7 +1468,9 @@ func _begin_gather() -> void:
 	if absf(dx)>1:
 		dir = 3 if dx>0 else 2
 	frame = 0
-	_begin_work("gather", dur, "Добывает: " + str(info.name))
+	var label:="Добывает: "+str(info.name)
+	if o.t=="apple": label="Рубит яблоню" if gdata.get("fell",false) else "Срывает яблоки"
+	_begin_work("gather", dur, label)
 	snd_t = 0.46
 
 
@@ -1546,7 +1552,7 @@ func _work(dt: float) -> void:
 					_idle(0.3)
 					return
 			if contact:
-				if work_kind=="mine" or w.obj_at(gdata.cell).t not in ["bush","mush","apple"]:
+				if work_kind=="mine" or gdata.get("fell",false) or w.obj_at(gdata.cell).t not in ["bush","mush","apple"]:
 					w.sfx_at(pos, "chop" if (work_kind == "gather" and _gather_is_wood()) else "mine")
 	timer -= dt
 	if timer <= 0.0:
@@ -1555,7 +1561,7 @@ func _work(dt: float) -> void:
 
 func _gather_is_wood() -> bool:
 	var o = w.obj_at(gdata.cell)
-	return o != null and G.OBJ[o.t].res == "wood"
+	return o != null and (gdata.get("fell",false) or G.OBJ[o.t].res == "wood")
 
 
 func _finish_work() -> void:
@@ -1642,8 +1648,12 @@ func _finish_gather() -> void:
 		return
 	var c: Vector2i = gdata.cell
 	var o = w.obj_at(c)
-	if o == null or int(o.amt) <= 0:
-		_idle(0.2)
+	if gdata.get("fell",false):
+		w.remove_obj(c)
+		w.sfx_at(pos,"treefall")
+		carry.wood=int(carry.get("wood",0))+4
+		order={}
+		_idle(0.15)
 		return
 	var info: Dictionary = G.OBJ[o.t]
 	var res: String = str(info.res)
@@ -1654,7 +1664,7 @@ func _finish_gather() -> void:
 	if (res == "stone" or res == "iron" or res == "coal" or res == "crystal" or res in w.province.MONEY) and tools.has("pickaxe"):
 		use_tool("pickaxe")
 		y += 1
-	if res!="berries" and randf() < sk(prof) * 0.03:
+	if res not in ["berries","apples"] and randf() < sk(prof) * 0.03:
 		y += 1
 	if res=="berries": o.amt=mini(1,int(o.amt))
 	y = mini(y, int(o.amt))

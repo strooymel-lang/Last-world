@@ -4,6 +4,8 @@ const TITLES := ["Стройка у леса", "Ночная стража", "Б�
 const Flight = preload("res://scripts/flight.gd")
 const SHOT := 9.0
 const DRAGON:=preload("res://assets/lobby_red.webp")
+const SEASONS:=preload("res://assets/seasons_film.webp")
+var cast:=preload("res://scripts/ultra.gd").new()
 var c: Control
 var t := 0.0
 var shot := 0
@@ -31,46 +33,44 @@ func _sprite(name: String, x: float, y: float, w := 0, h := 0, frame := 0, row :
 func _person(job: String, x: float, y: float, row: int, moving := true, right := false) -> void:
 	c.draw_circle(Vector2(x, y), 5, Color(0, 0, 0, 0.28))
 	var frame := int(t * 8) % 4 if moving else 0
-	_sprite("ch_"+job,x,y,16,24,frame,row,Color.WHITE,not right)
+	cast.person(c,job.get_slice("_",0),Vector2(x,y+2),1 if row==3 and moving else 0,frame,not right)
 
 
 func _light(x: float, y: float, radius: float, tint: Color) -> void:
 	c.draw_texture_rect(G.tex("glow"), Rect2(x - radius, y - radius, radius * 2, radius * 2), false, tint)
 
 
-func _land() -> void:
-	var tone: Color = [Color("ffdfa9"), Color("606ba0"), Color("d29878"), Color("82b5aa")][shot]
-	var grass := G.tex("t_grass")
-	var dirt := G.tex("t_dirt")
-	for j in range(-5, 5):
-		for i in range(-15, 10):
-			if origin.x + (i+1)*32*scale < 0 or origin.x + i*32*scale > c.size.x:
-				continue
-			var path := absf(j - sin(i * 0.55)) < 0.9
-			c.draw_texture_rect_region(dirt if path else grass, Rect2(i * 32, j * 32, 32, 32), Rect2(posmod(i * 13 + j * 3, 4) * 32, 0, 32, 32), tone)
-	for i in range(-13, 9):
-		var px := i * 33
-		_sprite("o_pine", px, -54 + 11 * sin(i * 1.8), 40, 64, posmod(i, 3), 0, tone)
-		if i % 3 == 0:
-			_sprite("o_oak", px + 15, -38, 48, 64, posmod(i + 1, 3), 0, tone)
-	for i in range(-7, 6):
-		_sprite("d_flowers", i * 36, 50 + 14 * sin(i), 16, 16, posmod(i, 4), 0, tone)
-
+# Keep the road and the actors in one coordinate system even on wide phones.
+func _land(s:Vector2,u:float)->void:
+	var tile:=SEASONS.get_size()/2
+	var src:=Rect2(Vector2(shot%2,shot/2)*tile+Vector2.ONE*4,tile-Vector2.ONE*8)
+	var width:=maxf(s.x,s.y*tile.aspect())*(1.015+0.035*u)
+	var size:=Vector2(width,width/tile.aspect())
+	var road:=0.812 if shot<2 else 0.72
+	var anchor:=Vector2(0.71,road)
+	var offset:=(s-size)*Vector2(0.7,road)
+	origin=offset+size*anchor
+	scale=width/675.0
+	c.draw_texture_rect_region(SEASONS,Rect2(offset,size),src,Color("aebbe2") if shot==1 else Color.WHITE)
+	c.draw_set_transform(origin,0,Vector2.ONE*scale)
+	if shot==1:
+		_light(70,-132,43+sin(9*t)*4,Color(1,0.59,0.24,0.6))
+	for i in 36:
+		var f:=fposmod(t*(0.09+i%5*0.017)+i*0.618,1)
+		var x:=float(i*137%680)-470+sin(t+i)*12
+		var tint:Color=[Color("ffdbde"),Color.WHITE,Color("fff69b"),Color("ff9d39")][shot]
+		tint.a=sin(f*PI)*0.82
+		c.draw_circle(Vector2(x,60-(1-f)*370),0.9+i%3*0.4,tint)
 
 func _build() -> void:
-	_sprite("b_house", -122, -9)
-	_sprite("b_tower", 120, -14)
-	_sprite("b_farm", -100, 85)
-	var p := smoothstep(0.4, 6.6, t)
-	var h := 72.0 * p
-	c.draw_texture_rect_region(G.tex("b_storage"), Rect2(-48, 8 - h, 96, h), Rect2(0, 72 - h, 96, h))
-	if t < 6.7:
-		c.draw_texture_rect(G.tex("b_scaffold"), Rect2(-50, -52, 100, 60), false, Color(1,1,1,1.0 - smoothstep(6.2,6.7,t)))
+	var p:=smoothstep(0.4,6.6,t)
+	cast.sprite(c,6,Vector2(0,6),Vector2(49,45),false,Color.WHITE,p)
+	if t<6.7:
 		for i in 4:
 			var ph := fmod(t * 1.8 + i * 0.25, 1.0)
 			c.draw_circle(Vector2(-35 + ph * 13, 10 - 10 * sin(ph * PI)), 1.2, Color(1,0.75,0.39,1.0-ph))
-	_person("builder_0", -39, 20, 3 if p < 1 else 0, p < 1)
-	_person("builder_1", 37, 18, 3 if p < 1 else 0, p < 1)
+	_person("builder_0", -26, 10, 3 if p < 1 else 0, p < 1, true)
+	_person("builder_1", 26, 10, 3 if p < 1 else 0, p < 1, false)
 	var x := lerpf(-135, -6, smoothstep(0.0, 5.7, t))
 	_person("miner_1", x, 38, 2, t < 5.7, true)
 	if t < 5.7:
@@ -84,11 +84,7 @@ func _build() -> void:
 
 
 func _raid() -> void:
-	_sprite("b_house", -129, -12, 0, 0, 0, 0, Color("b1a2bc"))
-	_sprite("b_tower", -75, 0)
-	for i in range(-6, 0):
-		_sprite("b_wall_m10", i * 32 - 5, 55)
-	_person("guard_1", -44, 22, 2, false, true)
+	_person("archer_1", -44, 8, 2, false, true)
 	_person("guard_0", -72, 12, 2, false, true)
 	_light(-70, -66, 55, Color(1,0.49,0.12,0.5))
 	for i in 4:
@@ -96,7 +92,7 @@ func _raid() -> void:
 		if elapsed < 0.0:
 			continue
 		var x := 181.0 - minf(3.0, elapsed) * 51 + maxf(0, elapsed - 3.0) * 75
-		var y := 10.0 + (i % 3) * 17.0
+		var y := 1.0 + (i % 3) * 8.0
 		_sprite("a_wolf", x, y, 32, 22, int(t*10)%4, 0, Color.WHITE, elapsed < 3.0)
 		var u := (elapsed - 2.35) / 0.65
 		if u >= 0 and u <= 1:
@@ -110,27 +106,21 @@ func _raid() -> void:
 
 
 func _joke() -> void:
-	_sprite("b_house", -89, -17)
-	_sprite("b_well", 85, -22)
-	_sprite("b_storage", 145, 25)
-	_sprite("b_campfire", 0, 39, 32, 32, int(t*8)%3)
+	cast.sprite(c,8,Vector2(0,32),Vector2(30,29+sin(t*9)*1.4))
 	_light(0, 25, 70 + sin(t*9)*4, Color(1,0.51,0.18,0.48))
 	for i in 2:
 		var x := -30 if i == 0 else 30
 		var jump := absf(sin(t * 10)) * 4 if t > 6.6 else sin(t*4+i)*0.8
 		_person("fisher_1" if i == 0 else "farmer_0", x, 22 - jump, 2, false, i == 0)
-	_person("gatherer_2", -130 + t*13, 72, 2, true, true)
+	_person("gatherer_2", -130 + t*13, 12, 2, true, true)
 
 
 func _explore() -> void:
-	_sprite("o_ruin", 75, -6, 64, 56, 0)
-	_sprite("o_cave", 126, 26)
-	_sprite("o_crystal", 52, 18, 32, 32, 1)
 	var x := lerpf(-110, 24, smoothstep(0.1, 6.2, t))
 	_person("explorer_2", x, 22, 2, t < 6.2, true)
 	_person("hunter_1", x-28, 39, 2, t < 6.2, true)
 	_light(x + 6, 8, 40, Color(1,0.68,0.29,0.45))
-	_light(52, 3, 25 + 40*smoothstep(5,7,t), Color(0.25,1,0.93,0.55))
+	_light(52, -12, 25 + 40*smoothstep(5,7,t), Color(0.25,1,0.93,0.55))
 	for i in 13:
 		var phase := fmod(t * 0.45 + i * 0.31, 1.0)
 		c.draw_circle(Vector2(52+sin(i*13.0+t)*16, 4-phase*46), 0.85, Color(0.6,1,1,sin(phase*PI)))
@@ -143,19 +133,13 @@ func paint(canvas: Control, clock: float) -> void:
 	t = fmod(clock, SHOT)
 	var s := c.size
 	var u := t / SHOT
-	scale = maxf(s.y / 222, s.x / 550) * (1.0 + 0.09 * u)
-	origin = Vector2(s.x * 0.715, s.y * 0.54) + Vector2((0.5-u) * (160 if shot == 3 else 60), 9*sin(u*PI))
-	c.draw_set_transform(origin,0,Vector2.ONE*scale)
-	_land()
+	_land(s,u)
 	_dragon(clock)
 	match shot:
 		0: _build()
 		1: _raid()
 		2: _joke()
 		3: _explore()
-	for i in range(-12, 8):
-		if i < -2 or i > 2:
-			_sprite("o_pine", i*32 + (0.5-u)*16, 128+sin(i)*16,40,64,posmod(i,3),0,Color("535668"))
 	c.draw_set_transform(Vector2.ZERO)
 	if shot == 2 and t > 0.5 and t < 8.5:
 		var n := int((t-0.5)/2.0)
@@ -183,7 +167,7 @@ func paint(canvas: Control, clock: float) -> void:
 # Pure menu scenery, no gameplay nodes or timers.
 func _dragon(clock:float)->void:
 	var phase:=fposmod(clock,18.0)/18.0
-	var p:=Vector2(240-500*phase,-66+9*sin(TAU*phase*2))
+	var p:=Vector2(260-810*phase,-176+9*sin(TAU*phase*2))
 	var beat:=sin(clock*4.3)
 	var shoulder:=p+Vector2(-13,0)
 	for far in [true,false]:

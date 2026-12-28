@@ -1841,8 +1841,8 @@ func _show_card() -> void:
 				if int(o.amt) > 0:
 					card_box.add_child(_btn("Отправить исследовать", _order.bind("loot")))
 			else:
-				if o.t == "apple":
-					card_box.add_child(_btn("Срубить яблоню · +4 дерева", _fell_apple.bind(o)))
+				if o.t == "apple" and int(o.amt)==0:
+					card_box.add_child(_btn("Срубить яблоню · +4 дерева", _order.bind("fell")))
 				body.text = "Запас: %d %s" % [floori(o.amt*2.5) if o.t=="tree" else (int(o.amt)*2 if o.t=="dead" else int(o.amt)), str(G.RES_NAME.get(oi.res, ""))]
 				if o.t in ["tree","dead"]:
 					var key:=int(o.y)*World.W+int(o.x)
@@ -1852,18 +1852,8 @@ func _show_card() -> void:
 				if o.t == "apple" and int(o.amt) <= 0:
 					body.text = "Плодов нет. Яблоки созревают осенью."
 				if int(o.amt) > 0:
-					card_box.add_child(_btn("Добыть", _order.bind("gather")))
+					card_box.add_child(_btn("Собрать яблоки" if o.t=="apple" else "Добыть", _order.bind("gather")))
 
-
-# Яблоню можно убрать, чтобы освободить место под постройку.
-func _fell_apple(o: Dictionary) -> void:
-	var cell := Vector2i(o.x, o.y)
-	if not is_same(world.obj_at(cell), o): return
-	world.remove_obj(cell)
-	world.add_stock("wood", 4)
-	world.selected = {}
-	card.visible = false
-	_update_hud()
 
 func _clear_remains(item: Dictionary) -> void:
 	if world.clear_remains(item):
@@ -1896,6 +1886,16 @@ func _order(kind: String) -> void:
 		var o: Dictionary = s.ref
 		pos = world.center_of(Vector2i(o.x, o.y))
 		od = {"type": kind, "cell": Vector2i(o.x, o.y)}
+		if o.t=="apple":
+			var key:=int(o.y)*World.W+int(o.x)
+			if not is_same(world.obj_at(od.cell),o) or (int(o.amt)==0)!=(kind=="fell"):
+				_toast("Состояние яблони изменилось")
+				return
+			od={"type":"gather","cell":od.cell,"fell":kind=="fell"}
+			kind="gather"
+			if world.claimed.has(key) or world.villagers.any(func(u):return u.order==od or u.order_q.has(od)):
+				_toast("Житель уже назначен")
+				return
 		prefer = "explorer" if kind == "loot" else "miner"
 	var best: Villager = null
 	var bs := 1e9

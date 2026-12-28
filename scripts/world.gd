@@ -1856,6 +1856,10 @@ func remove_obj(c: Vector2i) -> void:
 
 
 func deplete_obj(o: Dictionary) -> void:
+	if o.t=="apple":
+		o.amt=0
+		_trees_changed(int(o.y)*W+int(o.x))
+		return
 	if o.t in MINERALS:
 		mined_cells[int(o.y)*W+int(o.x)]=true
 	if o.t == "bush" or o.t == "mush":
@@ -5082,8 +5086,18 @@ func _draw_ultra_person(v: Villager, sc: Vector2i) -> void:
 func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 	var base := center_of(v.gdata.cell)+Vector2(0,14)
 	var side := -1.0 if base.x<v.pos.x else 1.0
-	var gather: bool = obj.t in ["bush","mush","apple"]
-	var wood: bool = obj.t in ["tree","dead"]
+	if obj.t=="apple" and not v.gdata.get("fell",false):
+		var cycle:=fposmod((1-clampf(v.timer/v.work_tot,0,1))*mini(2,int(obj.amt)),1)
+		var lift:=smoothstep(0.04,0.48,cycle)*(1-smoothstep(0.56,0.96,cycle))
+		var hand:=v.pos+Vector2(side*(3+6*lift),-9-12*lift)
+		resident_rig.draw(self,v,hand,side,lift*0.32)
+		if cycle>0.48:
+			draw_circle(hand,2.3,Color("962321"))
+			draw_circle(hand-Vector2(0.4,0.5),1.6,Color("f45632"))
+			draw_line(hand+Vector2(0,-2),hand+Vector2(1.5,-3),Color("97bc44"),1.3)
+		return
+	var gather: bool = obj.t in ["bush","mush"]
+	var wood: bool = obj.t in ["tree","dead","apple"]
 	if not gather:
 		var point := base+Vector2(-side*2,-11)
 		if not wood:
@@ -5094,7 +5108,7 @@ func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 	# сбор руками: наклон к кусту и обратно
 	var phase := fposmod(v.frame/6.0,1.0)
 	var hit := smoothstep(0.18,0.46,phase)*(1-smoothstep(0.59,0.99,phase))
-	var reach:=v.pos+Vector2(side*(3.0+hit*4.5),-8+hit*(4.0 if obj.t!="apple" else -9.0))
+	var reach:=v.pos+Vector2(side*(3.0+hit*4.5),-8+hit*4.0)
 	resident_rig.draw(self,v,reach,side,hit*0.35)
 
 # Стройка, ремонт и улучшение: удары молотком по ближайшей стене.
@@ -5431,9 +5445,23 @@ func far_view() -> bool:
 	return camera != null and camera.zoom.x < 0.8
 
 
+const FARM_WALK:=preload("res://assets/farm_walk.png")
+
 func _draw_animal(a: Animal) -> void:
-	if a.kind in ["ram","goat"]:
-		var tex:=Skins.atlas("village" if a.kind=="ram" else "goat")
+	if a.kind in ["goat","rooster","hen"]:
+		var row:=0 if a.kind=="goat" else (1 if a.kind=="rooster" else 2)
+		var frame:=int(a.frame*0.5)%4 if a.moving else 1
+		var size:=Vector2(34,29) if row==0 else Vector2.ONE*(20 if row==1 else 18)
+		var feet:=a.pos+Vector2(a.face*1.5*sin(a.attack_pose/0.18*PI),size.y*0.08)
+		var wet:=in_water_px(a.pos)
+		if wet:
+			_swim_ripples(a.pos,a.swim,int(a.get_instance_id()%97),-32)
+			feet.y+=sin(anim_t*5)*1.2
+		else: _shadow(a.pos,9 if row==0 else 5)
+		_blit(FARM_WALK,Rect2(frame*128,row*128,128,128),size,feet,a.face==-1,Color("cceaff") if wet else Color.WHITE)
+		return
+	if a.kind=="ram":
+		var tex:=Skins.atlas("village")
 		var size:=Vector2(36,28)*Skins.scale()
 		var index:=1+int(a.frame)%8 if a.moving else 0
 		var frame:=Rect2(Vector2(index,0)*size,size)
@@ -5444,21 +5472,6 @@ func _draw_animal(a: Animal) -> void:
 			feet.y+=sin(anim_t*5)*1.2
 		else: _shadow(a.pos,9)
 		_blit(tex,frame,Vector2(31,24),feet,a.face==-1,Color(0.82,0.92,1.0) if swimming else Color.WHITE)
-		return
-	if a.kind in ["hen","rooster"]:
-		var side:=float(a.face)
-		var bob:=sin(a.frame*2) if a.moving else 0.0
-		var feet:Vector2=a.pos
-		_shadow(feet,6)
-		for x in [-2,2]: draw_line(feet+Vector2(x,-5),feet+Vector2(x+bob,0),Color("d8a14e"),1)
-		var body:=feet+Vector2(0,-6+bob)
-		var head:=body+Vector2(side*4,-4)
-		disc(body,4.5,Color("a9502a" if a.kind=="rooster" else "ebd2a1"))
-		disc(head,2.8,Color("e5b070"))
-		disc(head+Vector2(0,-3),1.8,Color("b82921"))
-		disc(head+Vector2(side,0),0.7,Color.BLACK)
-		draw_line(head+Vector2(side*2,1),head+Vector2(side*4,1),Color("f6bf44"),1.4)
-		if a.kind=="rooster": draw_line(body-Vector2(side*3,0),body-Vector2(side*7,5),Color("24433f"),3)
 		return
 	if a.kind in province.EXTRA:
 		province.draw_creature(a)
