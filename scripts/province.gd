@@ -473,6 +473,22 @@ func restock()->void:
 				w.spawn_animal(kind,p)
 				break
 
+# A coprime stride visits all 16 sectors. Avoidance changes only the short leg.
+func _bird_route(a,dt:float)->void:
+	a.flight_left-=dt
+	if a.flight_left<=0 or a.pos.distance_squared_to(a.flight_goal)<64*64:
+		if a.flight_sector<0:
+			a.flight_sector=posmod(int(a.home.x/32)*7+int(a.home.y/32)*11,16)
+		a.flight_sector=(a.flight_sector+5)%16
+		var region:=Vector2(a.flight_sector%4,a.flight_sector/4)
+		var extent:=Vector2(w.W*32,w.H*32)*0.25
+		var offset:=Vector2(fposmod(a.home.x*0.43,0.76),fposmod(a.home.y*0.61,0.76))
+		a.flight_goal=(region+Vector2(0.12,0.12)+offset)*extent
+		a.flight_left=clampf(a.pos.distance_to(a.flight_goal)/44.0+8.0,18.0,90.0)
+	if a.timer<=0 or a.pos.distance_squared_to(a.target)<16:
+		a.target=a.flight_goal
+		a.timer=3.0
+
 func behave(a,dt:float)->void:
 	a.atk_cd=maxf(0,a.atk_cd-dt)
 	if a.kind=="bandit":
@@ -493,7 +509,9 @@ func behave(a,dt:float)->void:
 		a.perch=0.0
 	a.timer-=dt
 	a.frame+=dt*4
-	if a.timer<=0 or a.pos.distance_to(a.target)<4:
+	if a.kind=="bird":
+		_bird_route(a,dt)
+	elif a.timer<=0 or a.pos.distance_to(a.target)<4:
 		a.target=a.home+Vector2.from_angle(w.rng.randf()*TAU)*w.rng.randf_range(48,180)
 		a.timer=w.rng.randf_range(1.6,4.5)
 	if a.kind=="bird":
@@ -520,6 +538,7 @@ func behave(a,dt:float)->void:
 				var avoid:=direction.rotated(0.76*turn)
 				if sky_clear(a.pos+avoid*40):
 					a.target=a.pos+avoid*62
+					a.timer=1.4
 					direction=avoid
 					break
 		if not sky_clear(a.pos+direction*20):

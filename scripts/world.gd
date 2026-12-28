@@ -246,6 +246,7 @@ var hint_unread := 0
 var hint_log: Array = []
 const GATHERABLE := ["wood","stone","iron","coal","copper","gold","emerald","crystal","berries","mushrooms","apples"]
 const GATHER_ART:=preload("res://assets/gather_atlas.webp")
+const SEAM_ART:=[preload("res://assets/seams_0.png"),preload("res://assets/seams_1.png"),preload("res://assets/seams_2.png")]
 const DEPOSITS:=["rock","iron","coal","copper","gold","emerald"]
 var mined_cells:={}
 const MINERALS:=["rock","iron","coal","copper","gold","emerald","crystal"]
@@ -4899,11 +4900,11 @@ func _obj_art(o: Dictionary) -> Dictionary:
 		var tier:=G.texture_slot()
 		var stage:=clampi((50-int(o.amt))/10,0,4)
 		var width:=float(44+2*tier)-stage*3.5
-		if tier==0:
-			a={"tex":NATURE6,"snow":null,"fw":80,"fh":72,"fr":NATURE_COL[t],"row":0,"size":Vector2(width,width*0.9),"drop":3.0}
-		else:
-			var variant:=int(o.get("v",0))
-			a={"tex":GATHER_ART,"snow":null,"fw":200,"fh":200,"fr":idx%3,"row":idx/3,"size":Vector2(width,width*(0.88+0.04*(variant%3))),"drop":4.0,"mirror":variant%2==1}
+		var span:=40*(tier+1)
+		var variant:=int(o.get("v",0))
+		a={"tex":SEAM_ART[tier],"snow":null,"fw":span,"fh":span,
+			"fr":idx/3,"row":idx%3,"size":Vector2(width,width),
+			"drop":4.0,"mirror":variant%2==1}
 	elif NATURE_COL.has(t):
 		var col:int=NATURE_COL[t]+(1 if t=="bush" and int(o.amt)<=0 else 0)
 		a = {"tex": NATURE6, "snow": NATURE6 if t=="bush" else null, "fw": 80, "fh": 72, "fr": col, "row": G.texture_slot(), "snow_fr": col+2, "size": Vector2(40,36), "drop": 3.0}
@@ -5145,7 +5146,13 @@ func _draw_villager_art(v: Villager) -> void:
 		WorkAnim.draw(self,v,wall,"hammer",Color("e0cfa8"))
 	elif v.mounted and v.saddle_rest>0:
 		sleeping_horse(v.pos+Vector2(-9,0),-1)
-		_spr(province.skin(v),Rect2(0,0,16,24),v.pos+Vector2(12,1),false,Color("b98be1"))
+		# Reuse the seated rider's full character sheet when dismounted.
+		var feet:=v.pos+Vector2(14,1)
+		_shadow(feet,6.0)
+		if G.ultra!=null:
+			G.ultra.person(self,v.prof,feet,0,0,true,false,province.skin(v,true))
+		else:
+			_spr(province.skin(v),Rect2(0,48,16,24),feet,false,G.WARRIOR[v.prof].tint if G.is_warrior(v.prof) else Color.WHITE)
 	elif v.mounted and v.state != "sleep" and not in_water_px(v.pos):
 		var thrust := sin(clampf((1.0-v.atk_cd)*3.0,0,1)*PI) if v.state=="hunt" else 0.0
 		var side := (-1.0 if v.dir==2 else 1.0) if v.dir>=2 else v.facing
@@ -5706,7 +5713,6 @@ func _draw_campfire(b: Dictionary) -> void:
 		draw_texture_rect(G.tex("glow"),Rect2(heart-Vector2.ONE*warm,Vector2.ONE*warm*2),false,Color(1,0.55,0.14,0.22))
 		var tier:=G.texture_slot()
 		draw_texture_rect_region(FIRE_BASE,Rect2(at-Vector2(20,18.5)*size,Vector2(40,28)*size),Rect2(tier*80,0,80,56))
-		if level==3: draw_arc(at,17.0*size,0.15,PI-0.15,12,Color("c2a15a"),1.6)
 		_draw_flame(at,size,int(b.id))
 		smoke_at(at-Vector2(0,19)*size,Color("98908a"),0.6)
 		if tier>0 and G.settings.motion>0 and close:

@@ -42,6 +42,11 @@ func _ready()->void:
 				for stage in 3:
 					var spr:=river.growth_art(kind,stage/3.0)
 					verify(spr.row==G.texture_slot()*4+q and spr.fr==kind*3+stage and spr.tex.get_size()==Vector2(768,768),"plant stages")
+		var tier:=G.texture_slot()
+		verify(G.tex("b_glasshouse").get_size()==Vector2(96,64)*(tier+1),"greenhouse tier")
+		for idx in World.DEPOSITS.size():
+			var mineral=river._obj_art({"t":World.DEPOSITS[idx],"amt":50,"v":1})
+			verify(mineral.tex==World.SEAM_ART[tier] and mineral.tex.get_size()==Vector2(2,3)*mineral.fw and mineral.fr*3+mineral.row==idx,"deposit sprite")
 		var village_art:=preload("res://scripts/skins.gd").atlas("village")
 		verify(village_art.get_size()==Vector2(324,96)*(G.texture_slot()+1),"mill/ram/stump tier")
 		var atlas:=preload("res://scripts/skins.gd").atlas("livestock")
@@ -51,7 +56,9 @@ func _ready()->void:
 			for level in 3:
 				run_case(endless,level,profile)
 	river.free()
-	for mode in [false,true]: check_village(mode)
+	for mode in [false,true]:
+		check_village(mode)
+		check_map_flight(mode)
 	var village:=World.new()
 	add_child(village)
 	village.new_world(341,true)
@@ -299,4 +306,25 @@ func check_village(mode:bool)->void:
 	verify(restored.villagers.size()==n+3 and restored.villagers.back().mounted,"no repeated recruit")
 	verify(restored.buildings[f.id].lvl==3 and restored.buildings[f.id].grow==27,"mill retains crops")
 	restored.free()
+	w.free()
+
+func check_map_flight(endless:bool)->void:
+	var w:=World.new()
+	add_child(w)
+	w.new_world(341,endless)
+	var birds:=w.animals.filter(func(a):return a.kind=="bird")
+	var regions:={}
+	var travelled:=0
+	var safe:=true
+	for bird in birds:
+		var origin:Vector2=bird.pos
+		var away:=false
+		for step in 420:
+			bird.tick(0.4)
+			if not w.province.sky_clear(bird.pos): safe=false
+			if bird.pos.distance_to(origin)>World.T*15: away=true
+			if step>=80: regions[Vector2i(bird.pos/960.0)]=true
+		if away: travelled+=1
+	print("FLIGHT ",endless," sectors ",regions.size()," travelled ",travelled," birds ",birds.size())
+	verify(birds.size()==24 and regions.size()==16 and travelled>=20 and safe,"map-wide flight "+str(endless))
 	w.free()
