@@ -453,7 +453,7 @@ func open_water(pos:Vector2)->bool:
 
 func restock()->void:
 	if w==null: return
-	var targets:={"bird":20,"fish":22,"dolphin":4,"shark":5}
+	var targets:={"bird":24,"fish":22,"dolphin":4,"shark":5}
 	for a in w.animals:
 		if a.alive and targets.has(a.kind): targets[a.kind]-=1
 	for kind in targets:
@@ -482,16 +482,21 @@ func behave(a,dt:float)->void:
 		if not a.step_requested: a.gait_velocity=Vector2.ZERO
 		a.moving=before.distance_squared_to(a.pos)>0.00001
 		return
+	# Не выбираем случайный маршрут каждый тик на ветке.
+	if a.kind=="bird" and a.perch>0:
+		var branch:Vector2i=w.cell_of(a.pos)
+		var obj=w.objs[branch.y*w.W+branch.x] if w.in_map(branch) else null
+		a.timer=0
+		if obj!=null and obj.t=="tree":
+			a.perch=maxf(0,a.perch-dt)
+			return
+		a.perch=0.0
 	a.timer-=dt
 	a.frame+=dt*4
 	if a.timer<=0 or a.pos.distance_to(a.target)<4:
 		a.target=a.home+Vector2.from_angle(w.rng.randf()*TAU)*w.rng.randf_range(48,180)
 		a.timer=w.rng.randf_range(1.6,4.5)
 	if a.kind=="bird":
-		if a.perch>0:
-			a.perch=maxf(0,a.perch-dt)
-			a.timer=0
-			return
 		var direction:Vector2=a.pos.direction_to(a.target)
 		if not sky_clear(a.pos):
 			for cell in w.land_cells_near(a.pos,5,50):

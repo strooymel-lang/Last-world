@@ -77,7 +77,19 @@ static func wildlife(root) -> void:
 	for a in w.animals: have[a.kind] = int(have.get(a.kind, 0)) + 1
 	print("GROWTH звери: %s" % str(have))
 	root.check("Наземных зверей примерно вчетверо больше", int(have.get("deer", 0)) >= 80 and int(have.get("wolf", 0)) >= 36 and int(have.get("sheep", 0)) >= 44)
-	root.check("Птиц до 20, рыбы столько же", int(have.get("fish", 0)) <= 22 and int(have.get("bird", 0)) <= 20)
+	root.check("24 птицы, морские без изменений", have.get("bird",0)==24 and have.get("fish",0)==22 and have.get("dolphin",0)==4 and have.get("shark",0)==5)
+	var bird=w.animals.filter(func(a):return a.kind=="bird")[0]
+	var tree=w.objs.filter(func(o):return o!=null and o.t=="tree")[0]
+	var old:Vector2=bird.pos
+	bird.pos=w.center_of(Vector2i(tree.x,tree.y))
+	bird.perch=2.5
+	var state=w.rng.state
+	w.province.behave(bird,0.5)
+	root.check("На ветке без лишнего поиска пути",bird.perch==2.0 and w.rng.state==state)
+	bird.pos=w.center_of(w.spawn_cell)
+	w.province.behave(bird,0.1)
+	root.check("Нет ветки — птица взлетает",bird.perch==0.0)
+	bird.pos=old
 	# восполнение после гибели: постепенно и не выше лимита
 	for a in w.animals:
 		if a.kind == "deer": a.alive = false
