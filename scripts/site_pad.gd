@@ -75,6 +75,14 @@ func activate(i:int)->void:
 		_: game._nudge(DIRS[i])
 	sync()
 
+# Только что открытая рамка не принимает касание по ✓: второй тап по карточке не должен строить.
+func arm()->void:
+	var confirm:=keys[7]
+	confirm.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	if is_inside_tree():
+		get_tree().create_timer(0.4).timeout.connect(func():
+			if is_instance_valid(confirm): confirm.mouse_filter=Control.MOUSE_FILTER_STOP)
+
 func sync()->void:
 	var g:Dictionary=game.world.ghost
 	visible=not g.is_empty() and not game.holder.visible

@@ -397,7 +397,7 @@ func economy(seconds:float) -> void:
 	data.age+=seconds
 	data.celebrate=maxf(0,data.get("celebrate",0)-seconds)
 	data.audit=float(data.get("audit",0))-seconds
-	if data.audit<=0:
+	if data.audit<=0 and w.ghost.is_empty():
 		data.audit=1
 		raise_fence()
 		medals()
@@ -433,6 +433,8 @@ func economy(seconds:float) -> void:
 			w.add_stock(want,4)
 			w.msg("Обменяли 10 ед. "+G.RES_NAME[surplus]+" на 4 ед. "+G.RES_NAME[want])
 	if data.plan>0: return
+	# пока игрок выбирает место, совет ничего не закладывает и не тратит
+	if not w.ghost.is_empty(): return
 	# растущее поселение не останавливает стройку из-за ремонта, на который пока не хватает
 	if not data.get("growth",false) and w.auto_build and not data.get("gaps",[]).is_empty() or w.auto_build and w.buildings.values().any(func(b):return b.get("wounds",0)>0 or (not b.done and b.get("restoring",false))):
 		data.plan=2

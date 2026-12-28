@@ -372,6 +372,21 @@ func check_village(mode:bool)->void:
 	verify(restored.villagers.size()==n+3 and restored.villagers.back().mounted,"no repeated recruit")
 	verify(restored.buildings[f.id].lvl==3 and restored.buildings[f.id].grow==27,"mill retains crops")
 	restored.free()
+	# пока открыт предпросмотр, самостоятельные жители не строят и не тратят запасы
+	w.auto_build=true
+	for k in w.stock: w.stock[k]=500
+	w.ghost={"type":"house","cell":w.spawn_cell+Vector2i(6,-6),"ok":false,"rot":0}
+	var sites:=w.buildings.size()
+	var spent:=w.stock.duplicate()
+	if w.stronghold!=null:
+		w.stronghold.data.plan=0
+		w.stronghold.data.trade=999
+		w.craft_queue.clear()
+		w.stronghold.economy(1.0)
+	w._plan_pen()
+	if w.buildings.size()!=sites or w.stock!=spent: print("preview diff ",mode," ",w.buildings.size()-sites," ",spent," ",w.stock)
+	verify(w.buildings.size()==sites and w.stock==spent,"preview pauses planners")
+	w.ghost={}
 	w.free()
 
 func check_map_flight(endless:bool)->void:

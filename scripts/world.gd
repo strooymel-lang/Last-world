@@ -3692,7 +3692,7 @@ func _sim(dt: float) -> void:
 	# ратуша развивается автоматически, когда поселение доросло и накопило ресурсы.
 	# Это открывает следующие уровни для домов и остальных построек.
 	var sites:=buildings.values()
-	if auto_build:
+	if auto_build and ghost.is_empty():
 		for hall in sites:
 			if hall.type == "townhall" and hall.done and float(hall.upg) <= 0.0:
 				if int(hall.get("lvl", 1)) < 3:
@@ -5680,7 +5680,7 @@ func find_stray(from: Vector2) -> Variant:
 
 # В обычном мире жители сами закладывают загон, только когда им разрешено строить самим.
 func _plan_pen() -> void:
-	if stronghold != null or not auto_build or raid_on or villagers.size() < 5 or not can_afford("pen"): return
+	if stronghold != null or not auto_build or not ghost.is_empty() or raid_on or villagers.size() < 5 or not can_afford("pen"): return
 	if buildings.values().any(func(b): return b.type == "pen") or restore_queue().size() > 0: return
 	for ring in range(4, 13):
 		for offset in range(-ring, ring + 1):

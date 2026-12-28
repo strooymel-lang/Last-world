@@ -1214,6 +1214,7 @@ func _start_build(t: String) -> void:
 	var c := world.cell_of(cam.position)
 	world.ghost = {"type": t, "cell": c - Vector2i(int(info.size[0]) / 2, int(info.size[1]) / 2), "ok": false, "rot": 0}
 	site_pad.sync()
+	site_pad.arm()
 	card.visible = false
 	build_label.text = "  %s   ·   %s  " % [info.name, _cost_text(G.build_cost(t))]
 
@@ -1225,6 +1226,7 @@ func _start_move(b: Dictionary) -> void:
 	world.ghost = {"type": build_type, "cell": Vector2i(int(b.x), int(b.y)), "ok": false, "rot": build_rot, "move": int(b.id)}
 	world.selected = {}
 	site_pad.sync()
+	site_pad.arm()
 	card.visible = false
 	build_label.text = "  %s   ·   Перенос бесплатно  " % str(G.BUILD[b.type].name)
 
