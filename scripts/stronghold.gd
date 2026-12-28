@@ -644,31 +644,52 @@ func intercept(v)->bool:
 	var foe=w.spread_foe(v,true)
 	return foe!=null and v._start_hunt(foe)
 
+# Melee guards take the first places. Archers without a tower fill the gaps.
+func gate_rank(v)->int:
+	var rank:=0
+	var before:=true
+	for other in w.villagers:
+		if other==v:
+			if v.prof!="archer": break
+			before=false
+			continue
+		if not other.alive or not G.is_fighter(other.prof): continue
+		if other.prof!="archer":
+			rank+=1
+		elif before and v.prof=="archer" and other.post==0 and not (other.goal=="post" and int(other.gdata.get("tower",0))!=0):
+			rank+=1
+	return rank
+
+func gate_position(gates:Array,rank:int)->Vector2i:
+	var site:Vector2i=gates[rank%gates.size()]
+	var normal:=flank(w.center_of(site))
+	var across:=Vector2i(-normal.y,normal.x)
+	var side:=-1 if (rank/gates.size())%2==0 else 1
+	var depth:=1+rank/(2*gates.size())
+	for shift in [normal*depth,normal,normal*2]:
+		var cell:Vector2i=site-shift+across*side
+		if territory(cell) and w.walkable_px(w.center_of(cell)): return cell
+	return site-normal
+
 func station(v)->bool:
 	v.post=0
 	var c:=gate()+Vector2i(-1 if v.prof=="spearman" else 1,-1)
 	var id:=0
-	var gates:=[]
-	for b in w.buildings.values():
-		if b.done and b.type=="gate": gates.append(Vector2i(b.x,b.y))
-	if not gates.is_empty():
-		var rank:=0
-		for other in w.villagers:
-			if other==v: break
-			if other.alive and G.is_fighter(other.prof) and other.prof!="archer": rank+=1
-		var site:Vector2i=gates[rank%gates.size()]
-		var normal:=flank(w.center_of(site))
-		c=site-normal+Vector2i(-normal.y,normal.x)*(-1 if (rank/gates.size())%2==0 else 1)
-		if not w.walkable_px(w.center_of(c)): c=site-normal
 	if v.prof=="archer":
 		for b in w.buildings.values():
 			if b.type!="tower" or not b.done: continue
 			if w.villagers.any(func(g):return g!=v and (g.post==b.id or (g.goal=="post" and g.gdata.get("tower")==b.id))): continue
-			c=Vector2i(b.x,b.y)-flank(w.center_of(Vector2i(b.x,b.y)))
-			if not w.walkable_px(w.center_of(c)): continue
+			var perch:=Vector2i(b.x,b.y)-flank(w.center_of(Vector2i(b.x,b.y)))
+			if not w.walkable_px(w.center_of(perch)): continue
+			c=perch
 			id=b.id
 			break
-		if id==0: c=gate()+Vector2i(0,-2)
+	if id==0:
+		var gates:=[]
+		for b in w.buildings.values():
+			if b.done and b.type=="gate": gates.append(Vector2i(b.x,b.y))
+		if not gates.is_empty(): c=gate_position(gates,gate_rank(v))
+		elif v.prof=="archer": c=gate()+Vector2i(0,-2)
 	if w.cell_of(v.pos)==c:
 		v.post=id
 		v.act="На вышке" if id else "Охраняет ворота"
@@ -686,7 +707,11 @@ func draw_post(b,p:Vector2)->void:
 		w.draw_rect(Rect2(top.x+7,top.y-26,6,16),Color("e29c47" if b.x<w.spawn_cell.x else "53b9ce"))
 		for v in w.villagers:
 			if v.post!=b.id or not v.alive or v.state!="idle": continue
-			w.draw_texture_rect_region(G.tex("ch_guard_0"),Rect2(top.x-8,top.y-20,16,24),Rect2(0,0,16,24))
+			var feet:=top+Vector2(0,4)
+			if G.ultra!=null:
+				G.ultra.person(w,v.prof,feet,0,0,false,false,w.province.skin(v,true))
+			else:
+				w._spr(w.province.skin(v),Rect2(0,0,16,24),feet,false,G.WARRIOR.archer.tint)
 			w.health_strip(top-Vector2(0,28),v.hp,v.hp_limit(),w.raid_on,false,v)
 			if v.heal_time>0: w.healing_glow(top-Vector2(0,34),v.heal_time)
 			break

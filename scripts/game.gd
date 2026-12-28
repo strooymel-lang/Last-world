@@ -951,7 +951,7 @@ func _build_chat(page:=0) -> void:
 	var box := _open_panel("Чат посёлка", "chat")
 	world.chat_unread = 0
 	var note := Label.new()
-	note.text = "До 80 записей. Беседы сгруппированы по участникам. События видны две минуты."
+	note.text = "До 80 записей. Беседы сохраняются вместе с миром. События видны две минуты."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 13)
 	note.modulate = Color(0.7, 0.7, 0.72)
@@ -2078,12 +2078,14 @@ func _process(delta: float) -> void:
 		fx_ctl.queue_redraw()
 
 
-func _fit_status(label:Label,compact:String)->void:
+func _fit_status(label:Label,compact:String,shortest:String)->void:
 	var font:=label.get_theme_font("font")
 	var width:=maxf(label.size.x-6,1)
 	var px:=16
 	if font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>width: label.text=compact
 	while px>11 and font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>width: px-=1
+	if font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>width:
+		label.text=shortest
 	if label.get_theme_font_size("font_size")!=px: label.add_theme_font_size_override("font_size",px)
 
 func _rescue()->void:
@@ -2152,8 +2154,8 @@ func _update_hud() -> void:
 		lbl_pop.text += " · "+world.wave_title(active)
 	btn_hints.text = "Советы (%d)" % mini(world.hint_unread, 99) if world.hint_unread > 0 else "Советы"
 	btn_chat.text = "Чат (%d)" % mini(world.chat_unread, 99) if world.chat_unread > 0 else "Чат"
-	_fit_status(lbl_time,"Д%d %02d:%02d %s %d° %d FPS"%[world.day_num(),int(h),int(fmod(h,1)*60),World.SEASON_NAME[world.season()],roundi(world.ambient_temp()),Engine.get_frames_per_second()])
-	_fit_status(lbl_pop,lbl_pop.text.replace("Жителей: ","Жит. ").replace("Волна №","№").replace("Врагов: ","Вр. "))
+	_fit_status(lbl_time,"Д%d %02d:%02d %s %d° %d FPS"%[world.day_num(),int(h),int(fmod(h,1)*60),World.SEASON_NAME[world.season()],roundi(world.ambient_temp()),Engine.get_frames_per_second()],"%02d:%02d  %d FPS"%[int(h),int(fmod(h,1)*60),Engine.get_frames_per_second()])
+	_fit_status(lbl_pop,lbl_pop.text.replace("Жителей: ","Жит. ").replace("Волна №","№").replace("Врагов: ","Вр. "),"№%d · Врагов: %d"%[world.raid_wave,active] if world.raid_on else "Жителей: %d"%world.villagers.size())
 	if build_type != "" and not world.ghost.is_empty():
 		var ok: bool = bool(world.ghost.get("ok", false))
 		build_label.modulate = Color(1, 1, 1) if ok else Color(1, 0.75, 0.7)

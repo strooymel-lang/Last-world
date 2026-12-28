@@ -91,6 +91,22 @@ func _ready()->void:
 	for i in 30: village.stronghold.raise_fence()
 	var gates:=village.buildings.values().filter(func(b):return b.type=="gate")
 	verify(gates.size()==4 and gates.all(func(b):return village.stronghold._beside_fence(Vector2i(b.x,b.y))),"four connected gates")
+	var posts:={}
+	var watch=village.stronghold
+	var cells:=gates.map(func(b):return Vector2i(b.x,b.y))
+	while village.villagers.size()<9: village.add_villager(village.spawn_cell,"none")
+	for i in 9:
+		var unit:Villager=village.villagers[i]
+		unit.prof="archer" if i%2==0 else "spearman"
+		unit.post=123 if i==0 else 0
+	for i in range(1,9):
+		var unit:Villager=village.villagers[i]
+		var rank:int=watch.gate_rank(unit)
+		var dest:Vector2i=watch.gate_position(cells,rank)
+		verify(rank==(i/2 if i%2 else 3+i/2) and not posts.has(dest) and watch.territory(dest) and village.walkable_px(village.center_of(dest)),"mixed gate duty "+str(i))
+		posts[dest]=true
+	for gate_cell in cells:
+		verify(posts.keys().filter(func(cell):return cell.distance_to(gate_cell)<2.5).size()==2,"two guards at "+str(gate_cell))
 	village.free()
 	var fort:=World.new()
 	add_child(fort)
@@ -168,10 +184,17 @@ func run_case(endless:bool,level:int,profile:int)->void:
 	var n:=w.raiders_alive()
 	verify(w.diamond().get_width()==[12,24,36][G.texture_slot()],tag+" gem")
 	verify(n==[12,15,18][level] and w.wave_title().ends_with(str(n)),tag+" raid")
-	var d:Dictionary=JSON.parse_string(JSON.stringify(w.to_dict()))
+	w.add_chat("Беседа №7 · Лев и Юра","Лев — Привет!\nЮра — Привет!")
+	w.chat_log.back().dialogue=7
+	w.dialogue_id=7
+	w.add_chat("","Временное событие")
+	var snapshot:=w.to_dict()
+	w.chat_log[-2].t+="!"
+	var d:Dictionary=JSON.parse_string(JSON.stringify(snapshot))
 	var other:=World.new()
 	add_child(other)
 	verify(G.valid_world(d) and other.load_dict(d) and other.difficulty==level and other.raid_on and other.raiders_alive()==n,tag+" load")
+	verify(other.chat_log.size()==1 and other.dialogue_id==7 and other.chat_log[0].t=="Лев — Привет!\nЮра — Привет!" and other.chat_unread==0,tag+" saved conversation")
 	var rider:Villager=other.villagers[0]
 	verify(rider.horse_name=="Бриз" and rider.pocket.medicine==4,tag+" inventory")
 	rider._needs(0.25)
@@ -200,7 +223,9 @@ func run_case(endless:bool,level:int,profile:int)->void:
 			rider._needs(multiplier/60.0)
 		verify(is_equal_approx(rider.hp,77.0),tag+" dry x"+str(multiplier))
 	d.erase("difficulty")
-	verify(other.load_dict(d) and other.difficulty==1,tag+" legacy")
+	d.erase("dialogue_id")
+	d.erase("dialogues")
+	verify(other.load_dict(d) and other.difficulty==1 and other.dialogue_id==0 and other.chat_log.is_empty(),tag+" legacy")
 	other.free()
 	var hall:Dictionary={}
 	for cell in w.land_cells_near(w.center_of(w.spawn_cell),20,200):

@@ -551,6 +551,7 @@ func seasonal_tree(v:int)->Texture2D:
 	return leaf_cache[key]
 
 var stones:=[]
+const CHAT_LIMIT := 80
 var dialogue_id:=0
 var chat_log: Array = []
 var chat_unread := 0
@@ -657,10 +658,39 @@ func _hint_scan(dt: float) -> void:
 				return
 
 
+# Only spoken lines belong to the save. Event timestamps use process uptime.
+func _saved_dialogues() -> Array:
+	var rows := []
+	for m in chat_log:
+		if m.has("dialogue"):
+			rows.append([m.dialogue,m.d,m.h,m.w,m.t])
+	return rows
+
+
+func _restore_dialogues(data:Dictionary) -> void:
+	conversation.clear()
+	chat_log.clear()
+	chat_ver+=1
+	chat_unread=0
+	chat_purge_t=3.0
+	dialogue_id=0
+	var rows=data.get("dialogues",[])
+	if not rows is Array: return
+	for row in rows.slice(maxi(0,rows.size()-CHAT_LIMIT)):
+		if not row is Array or row.size()!=5: continue
+		if not (typeof(row[0]) in [TYPE_INT,TYPE_FLOAT] and typeof(row[1]) in [TYPE_INT,TYPE_FLOAT] and typeof(row[2]) in [TYPE_INT,TYPE_FLOAT]): continue
+		if not row[3] is String or not row[4] is String or row[4].is_empty(): continue
+		if int(row[0])<=dialogue_id or int(row[1])<1 or float(row[2])<0 or float(row[2])>=24: continue
+		dialogue_id=int(row[0])
+		chat_log.append({"dialogue":dialogue_id,"d":int(row[1]),"h":float(row[2]),"w":row[3],"t":row[4],"ms":0})
+	if typeof(data.get("dialogue_id")) in [TYPE_INT,TYPE_FLOAT]:
+		dialogue_id=maxi(dialogue_id,int(data.dialogue_id))
+
+
 func add_chat(who: String, text: String) -> void:
 	chat_ver += 1
 	chat_log.append({"d": day_num(), "h": hour(), "w": who, "t": text, "ms": Time.get_ticks_msec()})
-	if chat_log.size() > 80:
+	if chat_log.size() > CHAT_LIMIT:
 		chat_log.pop_front()
 	chat_unread = mini(chat_log.size(),chat_unread+1)
 
@@ -1127,6 +1157,7 @@ func _notification(what: int) -> void:
 
 func new_world(sd: int, endless := false, garrisoned := false, level := 1) -> void:
 	hint_log.clear()
+	_restore_dialogues({})
 	request_goods("",0)
 	difficulty=clampi(level,0,2)
 	won=false
@@ -6102,7 +6133,8 @@ func to_dict() -> Dictionary:
 	var al: Array = []
 	for a:Animal in animals:
 		if a.alive: al.append(a.to_dict())
-	return {"ore_version":1,"mined_cells":mined_cells.keys(),"request_res":request_res,"request_left":request_left,"difficulty":difficulty,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
+	return {"dialogues":_saved_dialogues(),"dialogue_id":dialogue_id,
+		"ore_version":1,"mined_cells":mined_cells.keys(),"request_res":request_res,"request_left":request_left,"difficulty":difficulty,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
 		"stumps": stumps.map(func(st): return [st.x, st.y, st.v, st.t]), "event_t": event_t, "spawn": [spawn_cell.x, spawn_cell.y], "dead": dead_count,
@@ -6111,6 +6143,7 @@ func to_dict() -> Dictionary:
 
 func load_dict(d: Dictionary) -> bool:
 	hint_log.clear()
+	_restore_dialogues(d)
 	request_goods("",0)
 	drop_links()
 	crews.clear()
