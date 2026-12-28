@@ -13,6 +13,7 @@ var tier:int
 var small:bool
 var front_boot:=false
 var cinema:=false
+var beam_load:=false   # в заставке строитель несёт балку, а не ящик
 var second_grip:=Vector2.INF
 
 # The planted foot travels exactly opposite to the body. The free foot starts
@@ -176,9 +177,14 @@ func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 	head(c,v,neck,tilt*0.43+gesture*0.07,back,front)
 	if carrying:
 		c.draw_set_transform(at(box),tilt*side*0.5)
-		c.draw_rect(Rect2(-5.5,-3.5,11,7),Color("482a20"))
-		for j in 3: c.draw_rect(Rect2(-5,-3+j*2,10,1.65),Color("c1864e"))
-		for x in [-4,3]: c.draw_rect(Rect2(x,-3,1.3,6),Color("6d432b"))
+		if beam_load:
+			c.draw_rect(Rect2(-19,-1,38,6),Color("3b211d"))
+			c.draw_rect(Rect2(-18,0,36,4),Color("a96635"))
+			c.draw_rect(Rect2(-18,0,36,1.2),Color("d5955d"))
+		else:
+			c.draw_rect(Rect2(-5.5,-3.5,11,7),Color("482a20"))
+			for j in 3: c.draw_rect(Rect2(-5,-3+j*2,10,1.65),Color("c1864e"))
+			for x in [-4,3]: c.draw_rect(Rect2(x,-3,1.3,6),Color("6d432b"))
 		part(c,6,far_hand,0,Vector2(8,8))
 	arm(c,shoulders-Vector2(1.2 if working or attacking else 2.95,0),hand,-0.93,1.0)
 	c.draw_set_transform(Vector2.ZERO)

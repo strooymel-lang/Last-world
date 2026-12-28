@@ -1,6 +1,6 @@
 extends RefCounted
 # Небольшая постановка на игровых спрайтах, без запуска симуляции и чтения сохранения.
-const TITLES := ["Стройка у леса", "Ночная стража", "Байки рыбака", "Тропа к руинам", "Легенда у костра", "Ответ руин"]
+const TITLES := ["Стройка у леса", "Ночная стража", "Байки рыбака", "Тропа к руинам", "Легенда у костра", "Ответ руин", "Праздник урожая"]
 const Flight = preload("res://scripts/flight.gd")
 const SHOT := 9.0
 const DRAGON:=preload("res://assets/wyvern.webp")
@@ -42,7 +42,12 @@ func draw_set_transform(p:Vector2,angle:=0.0,stretch:=Vector2.ONE)->void:
 func draw_texture_rect_region(tex:Texture2D,dest:Rect2,src:Rect2,tint:=Color.WHITE)->void:
 	c.draw_texture_rect_region(tex,dest,src,tint)
 
-func _person(job:String,x:float,y:float,row:int,moving:=true,right:=false,grip:=Vector2.INF,lean:=0.0,travel:=0.0)->void:
+func draw_rect(r:Rect2,col:Color)->void:
+	c.draw_rect(r,col)
+
+func _person(job:String,x:float,y:float,row:int,moving:=true,right:=false,grip:=Vector2.INF,lean:=0.0,travel:=0.0,carry:=false)->void:
+	actor.goal="build" if carry else ""
+	actor.gdata={"cargo":carry}
 	actor.prof=job.get_slice("_",0)
 	actor.id=row
 	actor.pos=Vector2(x,y)
@@ -66,22 +71,23 @@ func _light(x: float, y: float, radius: float, tint: Color) -> void:
 func _land(s:Vector2,u:float)->void:
 	var backdrop:Texture2D=SEASONS if shot<4 else LEGENDS
 	var tile:=backdrop.get_size()/Vector2(2 if shot<4 else 1,2)
-	var grid:=Vector2(shot%2,shot/2) if shot<4 else Vector2(0,shot-4)
+	var grid:=Vector2(shot%2,shot/2) if shot<4 else Vector2(0,shot-4 if shot<6 else 0)
 	var src:=Rect2(grid*tile,tile).grow(-5)
 	var size:=s*(1.0+0.025*u)
 	var offset:=(s-size)*Vector2(0.71,0.71)
 	origin=offset+size*Vector2(0.71,0.74 if shot!=4 else 0.71)
 	scale=minf(size.x/675.0,size.y/316.0)
-	c.draw_texture_rect_region(backdrop,Rect2(offset,size),src)
+	c.draw_texture_rect_region(backdrop,Rect2(offset,Vector2(-size.x,size.y) if shot==6 else size),src)
 	# The only flight is over the open spring sky. Fade before the left village.
 	if shot==0: _dragon(t)
 	draw_set_transform(Vector2.ZERO)
 	for i in 36:
 		var f:=fposmod(t*(0.09+i%5*0.017)+i*0.618,1)
 		var x:=float(i*137%680)-470+sin(t+i)*12
-		var tint:Color=[Color("ffdbde"),Color.WHITE,Color("fff69b"),Color("ff9d39"),Color("ffc960"),Color("78daff")][shot]
+		var tint:Color=[Color("ffdbde"),Color.WHITE,Color("fff69b"),Color("ff9d39"),Color("ffc960"),Color("78daff"),Color("ffcf6b")][shot]
+		if shot==6: tint=[Color("ff6f61"),Color("ffd766"),Color("7fd6ff"),Color("a5e26b")][i%4]
 		tint.a=sin(f*PI)*0.82
-		c.draw_circle(Vector2(x,60-(f if shot>=4 else 1-f)*370),0.9+i%3*0.4,tint)
+		c.draw_circle(Vector2(x,60-(f if shot==4 or shot==5 else 1-f)*370),0.9+i%3*0.4,tint)
 
 func _beam(a:Vector2,b:Vector2,width:float,ink:=Color("a96635"))->void:
 	c.draw_line(a,b,Color("3b211d"),width+1.6)
@@ -140,8 +146,10 @@ func _build()->void:
 		var arrival:=smoothstep(0.2,2.35,t) if i==1 else 1.0
 		var feet:=site+Vector2(-sign_x*(60+76*(1-arrival)),2)
 		if arrival<1:
-			_person("builder",feet.x,feet.y,i,t>0.2,false,Vector2.INF,0,76*arrival)
-			_beam(feet+Vector2(-22,-12),feet+Vector2(19,-15),4)
+			# балка лежит в руках, а не висит поверх тела
+			rig.beam_load=true
+			_person("builder",feet.x,feet.y,i,t>0.2,false,Vector2.INF,0,76*arrival,true)
+			rig.beam_load=false
 		elif t<7.65:
 			var cycle:=fposmod(t*1.55+i*0.5,1)
 			var hit:=preload("res://scripts/work_anim.gd").swing(cycle)
@@ -197,9 +205,13 @@ func _joke() -> void:
 	for i in 70:
 		var p:=Vector2(96-i*9,-19)
 		_beam(p,p+Vector2(2,18),8,Color("995933" if i%2 else "b37842"))
-	_person("farmer",47,-12,0,false,true)
-	var grip:=Vector2(87+4*reach,-26+6*reach)
-	_person("fisher",83,-8,0,false,true,grip,0.24*reach-0.09)
+	# после шутки все трое смеются и подпрыгивают
+	var since:=_laugh_age()
+	_person("miner",10,-9+_hop(2,since),3,false,true)
+	_person("farmer",47,-12+_hop(0,since),0,false,true)
+	var lift:=_hop(1,since)
+	var grip:=Vector2(87+4*reach,-26+6*reach+lift)
+	_person("fisher",83,-8+lift,0,false,true,grip,0.24*reach-0.09)
 	var tip:=grip+Vector2.from_angle(lerpf(-1.86,-0.34,reach)+0.05*sin(4*t))*36
 	var bob:=tip.lerp(Vector2(143,26+sin(5*t)*1.5),reach)+Vector2(0,(1-reach)*19-sin(PI*reach)*19)
 	c.draw_line(grip,tip,Color("522e19"),2.6)
@@ -217,7 +229,77 @@ func _joke() -> void:
 		c.draw_line(fish,fish+Vector2(3*sin(24*t),8),Color("9fe4ee"),3)
 		for i in 5:
 			c.draw_circle(Vector2(143+(i-2)*8*pull,26-20*sin(PI*pull)+i*pull),1.5,Color(0.7,1,1,1-pull))
+	if since>=0:
+		var heads:=[Vector2(2,-34),Vector2(38,-34),Vector2(96,-34)]
+		for i in 3: _cheer(heads[i],since,i)
+		c.draw_set_transform(Vector2.ZERO)
+		for i in 3:
+			var age:=fposmod(since*1.2+i*0.37,1.0)
+			var at:Vector2=origin+(Vector2(-44+i*9,-6-i*7-age*16))*scale
+			c.draw_string_outline(font,at,"ха-ха!" if i%2==0 else "хи!",HORIZONTAL_ALIGNMENT_LEFT,-1,17,5,Color(0.08,0.05,0.04,sin(age*PI)))
+			c.draw_string(font,at,"ха-ха!" if i%2==0 else "хи!",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Color(1,0.9,0.55,sin(age*PI)))
+		c.draw_set_transform(origin,0,Vector2.ONE*scale)
 
+
+# сколько секунд длится текущий приступ смеха; -1, когда никто не смеётся
+func _laugh_age()->float:
+	for window in [[3.5,4.45],[7.5,8.9]]:
+		if t>=window[0] and t<window[1]: return t-float(window[0])
+	return -1.0
+
+func _hop(i:int,since:float)->float:
+	return 0.0 if since<0 else -absf(sin(since*PI*2.7+i*0.9))*7.0
+
+# всплывающий смеющийся смайлик: рисуется фигурами, чтобы не зависеть от шрифта телефона
+func _cheer(head:Vector2,since:float,i:int)->void:
+	var age:=fposmod(since*1.1+i*0.31,1.0)
+	var alpha:=sin(age*PI)
+	var p:=head+Vector2(sin(i*2.1+since*4.0)*3.0,-age*9.0)
+	var ink:=Color(0.23,0.11,0.05,alpha)
+	c.draw_circle(p,6.2,ink)
+	c.draw_circle(p,5.2,Color(1,0.83,0.22,alpha))
+	for side in [-2.0,2.0]: c.draw_arc(p+Vector2(side,-0.9),1.3,PI,TAU,8,ink,0.9)
+	var mouth:=PackedVector2Array()
+	for k in 7: mouth.append(p+Vector2(cos(PI*k/6.0)*3.2,0.9+sin(PI*k/6.0)*2.8))
+	c.draw_colored_polygon(mouth,ink)
+
+# Седьмая сцена: урожай несут в общую кучу и празднуют.
+func _harvest()->void:
+	var pile:=Vector2(8,2)
+	var placed:=0
+	var party:=t-4.3
+	for i in 3:
+		var from_x:=170.0 if i%2==0 else -176.0
+		var stop:=pile.x+(30.0 if i%2==0 else -30.0)+(i/2)*26.0*signf(from_x)
+		var arrive:=2.2+i*0.75
+		var k:=clampf((t-0.1)/(arrive-0.1),0,1)
+		var x:=lerpf(from_x+i*14.0*signf(from_x),stop,k)
+		var carrying:=k<1
+		if not carrying: placed+=1
+		var y:=3.0+i*3.0+(_hop(i,party) if party>=0 else 0.0)
+		_person(["farmer","builder","miner"][i],x,y,i,carrying,from_x<0,Vector2.INF,0,absf(x-from_x),carrying)
+	_person("fisher",58,-6+(_hop(3,party) if party>=0 else 0.0),3,false,false)
+	for n in placed*2:
+		var p:=pile+Vector2(-12+(n%3)*9+(n/3)*4.5,-6-(n/3)*6)
+		c.draw_rect(Rect2(p,Vector2(9,7)),Color("482a20"))
+		c.draw_rect(Rect2(p+Vector2.ONE,Vector2(7,5)),Color("c1864e"))
+		c.draw_circle(p+Vector2(3,0),1.8,Color("e8b53c" if n%2 else "c9442e"))
+		c.draw_circle(p+Vector2(6,0),1.8,Color("e8b53c" if n%2 else "c9442e"))
+	if party>=0:
+		var heads:=[Vector2(38,-38),Vector2(-22,-35),Vector2(64,-32),Vector2(58,-42)]
+		for i in 4: _cheer(heads[i],party,i)
+		for burst in 4:
+			var age:=party-burst*0.9
+			if age<=0 or age>1.1: continue
+			var at:=Vector2([-90,70,-20,120][burst],[-128,-146,-168,-120][burst])
+			var ink:Color=[Color("ff7a5c"),Color("ffd766"),Color("7fd6ff"),Color("b9f27c")][burst]
+			ink.a=1.0-pow(age/1.1,2.0)
+			_light(at.x,at.y,52,Color(ink,0.75*ink.a))
+			for ray in 18:
+				var dir:=Vector2.from_angle(TAU*ray/18.0)
+				var tip:=at+dir*(10+44*sqrt(age)*(1.0 if ray%2==0 else 0.62))+Vector2(0,age*age*14)
+				c.draw_line(tip-dir*9,tip,ink,2.4)
+				c.draw_circle(tip,2.0,Color(1,0.97,0.85,ink.a))
 
 func _explore() -> void:
 	var k:=smoothstep(0.1,6.2,t)
@@ -294,6 +376,7 @@ func paint(canvas: Control, clock: float) -> void:
 		3: _explore()
 		4: _legend()
 		5: _answer()
+		6: _harvest()
 	c.draw_set_transform(Vector2.ZERO)
 	if (shot==2 and t>0.5 and t<8.5) or (shot==4 and t>1.8 and t<7.8):
 		var n := int((t-0.5)/2.0)

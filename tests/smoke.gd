@@ -1691,8 +1691,9 @@ func _ready() -> void:
 	add_child(menu)
 	menu.set_process(false)
 	g.choose_profile(3)
-	for shot in 6:
-		menu.t = 9.0 * shot + 3.0
+	check("семь сцен в главном меню",menu.film.TITLES.size()==7)
+	for shot in 7:
+		menu.t = 9.0 * shot + (8.0 if shot==2 else 6.0)
 		menu.queue_redraw()
 		await get_tree().process_frame
 		await get_tree().process_frame
