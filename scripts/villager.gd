@@ -1402,8 +1402,6 @@ func _arrive() -> void:
 				_idle(0.3)
 			elif str(gdata.act) == "plant" and int(fb.stage) == 0:
 				_begin_work("farm_plant", 5.0, "Сажает зерно")
-			elif str(gdata.act) == "harvest" and int(fb.stage) == 2:
-				_begin_work("farm_harvest", 6.5, "Собирает урожай")
 			else:
 				_end_farm()
 				_idle(0.3)
@@ -1615,22 +1613,11 @@ func _finish_work() -> void:
 			_idle(0.2)
 		"farm_plant":
 			var pb = w.get_building(int(gdata.bid))
-			if pb != null:
+			if pb != null and pb.done and pb.type=="farm" and pb.stage==0:
 				pb.stage = 1
 				pb.grow = 0.0
 				pb.hay = false
 			add_skill(prof, 0.08)
-			_end_farm()
-			_idle(0.2)
-		"farm_harvest":
-			var hb = w.get_building(int(gdata.bid))
-			if hb != null and hb.done and hb.type=="farm" and int(hb.stage)==2:
-				var n3:int=w.province.harvest(hb)
-				carry["grain"] = int(carry.get("grain", 0)) + n3
-				hb.stage = 0
-				hb.hay = true
-				w.fx_text(pos, "+%d Зерно" % n3, Color(0.95, 0.85, 0.4))
-			add_skill(prof, 0.12)
 			_end_farm()
 			_idle(0.2)
 		"loot":

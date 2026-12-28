@@ -60,11 +60,13 @@ static func run(root)->void:
 			v.skills.farmer=20.0
 			field.stage=2
 			w.weather="rain"
-			for i in 2:
-				v.gdata={"bid":field.id}
-				v.work_kind="farm_harvest"
-				v._finish_work()
-			root.check("Один урожай даже при повторном завершении",v.carry.get("grain",0)==8 and field.stage==0)
+			var job=w.find_farm_job(v.pos)
+			root.check("Фермер оставляет спелый урожай игроку",job==null or job.act=="plant")
+			var original=w.get_stock("grain")
+			w.stock.grain=w.stock_cap()-1
+			root.check("Переполненный склад не уничтожает урожай",w.collect_grain(field)==-1 and field.stage==2)
+			w.stock.grain=original
+			root.check("Ручной сбор один раз",w.collect_grain(field)==8 and w.collect_grain(field)==0 and field.stage==0 and w.get_stock("grain")==original+8)
 		w.time_s=9.1*G.DAY_LEN
 		w._winter_visitor()
 		w._winter_visitor()

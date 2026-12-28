@@ -2793,21 +2793,29 @@ func find_mine(pos: Vector2) -> Variant:
 	return best
 
 
+func collect_grain(field:Dictionary)->int:
+	if not is_same(buildings.get(field.get("id")),field) or field.type!="farm" or not field.done or int(field.stage)!=2:
+		return 0
+	var quantity:int=province.grain_yield(field)
+	if stock_cap()-get_stock("grain")<quantity: return -1
+	field.stage=0
+	field.grow=0.0
+	field.hay=true
+	field.tender=0
+	add_stock("grain",province.harvest(field))
+	fx_text(province.middle(field),"+%d зерна"%quantity,Color("ffe28b"))
+	return quantity
+
+
 func find_farm_job(pos: Vector2) -> Variant:
 	var best = null
-	var bd := 1e9
+	var bd := INF
 	for b in buildings.values():
-		if b.done and b.type == "farm" and int(b.tender) == 0:
-			var a := ""
-			if int(b.stage) == 0:
-				a = "plant"
-			elif int(b.stage) == 2:
-				a = "harvest"
-			if a != "":
-				var d := pos.distance_to(Vector2(int(b.x) * T, int(b.y) * T))
-				if d < bd:
-					bd = d
-					best = {"b": b, "act": a}
+		if b.done and b.type=="farm" and int(b.stage)==0 and int(b.tender)==0:
+			var d:=pos.distance_squared_to(Vector2(b.x*T,b.y*T))
+			if d<bd:
+				bd=d
+				best={"b":b,"act":"plant"}
 	return best
 
 
@@ -5612,7 +5620,7 @@ func _draw_farm(b: Dictionary) -> void:
 	var p := 1.0 if b.done else float(b.prog)
 	_farm_tex(x, y, int(b.sx), int(b.sy), frot, Color(1, 1, 1, 0.4 + 0.6 * p))
 	if b.done:
-		FarmArt.draw(self, b, _field_work(int(b.id),"farm_harvest") if int(b.stage)==2 else 0.0, _field_work(int(b.id),"farm_plant") if int(b.stage)==0 else 0.0)
+		FarmArt.draw(self, b, 0.0, _field_work(int(b.id),"farm_plant") if int(b.stage)==0 else 0.0)
 		if int(b.lvl)>=3: _windmill(mill_base(b))
 		if float(b.get("upg",0))>0: _seconds_text(Vector2(x+8,y-12),float(b.upg))
 	if not b.done:

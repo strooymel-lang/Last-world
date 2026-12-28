@@ -667,6 +667,9 @@ func _build_overlay() -> void:
 
 # =================================================================== построение интерфейса
 var scatter_btn:Button
+var grain_btn:Button
+var grain_field:Dictionary={}
+var card_stage:=-1
 var golden:Button
 var fortbar:HBoxContainer
 func _build_ui() -> void:
@@ -712,6 +715,10 @@ func _build_ui() -> void:
 	root.add_child(scatter_btn)
 	_style_scatter()
 	scatter_btn.hide()
+	grain_btn=_btn("Собрать зерно",func():_collect_grain(grain_field),0,"BtnGo")
+	grain_btn.add_theme_font_size_override("font_size",17)
+	root.add_child(grain_btn)
+	grain_btn.hide()
 	if world.stronghold!=null:
 		fortbar=HBoxContainer.new()
 		root.add_child(fortbar)
@@ -1770,6 +1777,9 @@ func _show_card() -> void:
 				else:
 					card_box.add_child(_btn("Восстановить · %d дер."%cost,_repair.bind(b),0,"BtnBuild"))
 			if b.done and b.type == "farm":
+				card_stage=int(b.stage)
+				if card_stage==2:
+					card_box.add_child(_btn("Собрать зерно",_collect_grain.bind(b),0,"BtnGo"))
 				txt += "\n" + ["Поле пустое — нужен фермер", "Растёт: %d%%" % int(float(b.grow) / 60.0 * 100.0), "Урожай созрел!"][int(b.stage)]
 			elif b.done and b.type == "house":
 				var n := 0
@@ -1967,6 +1977,55 @@ func _crow_field() -> Variant:
 	var picked: bool = world.selected.get("kind","") == "building" and is_same(world.selected.get("ref"), field)
 	return field if picked or area.grow(96).has_point(center) else null
 
+func _collect_grain(field:Dictionary)->void:
+	var amount:int=world.collect_grain(field)
+	if amount<0:
+		_toast("Освободите место на складе для всего урожая")
+		return
+	grain_field={}
+	grain_btn.hide()
+	if amount>0:
+		_update_hud()
+		if card.visible and is_same(world.selected.get("ref"),field): _show_card()
+
+
+# Search at HUD frequency. Track the button with the camera between searches.
+func _find_grain()->void:
+	if grain_btn.button_pressed: return
+	grain_field={}
+	var center:=cam.get_screen_center_position()
+	var distance:=INF
+	for id in world.buildings:
+		var b:Dictionary=world.buildings[id]
+		if b.type!="farm" or not b.done or b.stage!=2: continue
+		var area:=Rect2(b.x*32,b.y*32,b.sx*32,b.sy*32)
+		if not area.grow(96).has_point(center): continue
+		var d:=center.distance_squared_to(area.get_center())
+		if d<distance:
+			distance=d
+			grain_field=b
+
+
+func _place_grain()->void:
+	if grain_field.is_empty():
+		if grain_btn.visible: grain_btn.hide()
+		return
+	var b:=grain_field
+	if b.stage!=2 or not is_same(world.buildings.get(b.id),b) or card.visible or scatter_btn.visible or build_type!="" or panel_kind!="":
+		grain_btn.hide()
+		return
+	var screen:Vector2=get_viewport().get_canvas_transform()*world.province.middle(b)
+	if not Rect2(Vector2.ZERO,root.size).has_point(screen):
+		grain_btn.hide()
+		return
+	grain_btn.show()
+	var extent:=grain_btn.get_combined_minimum_size()
+	grain_btn.size=extent
+	var low:=Vector2(10,139 if world.stronghold!=null else 85)
+	var at:=screen-Vector2(extent.x*0.5,extent.y+24*cam.zoom.y)
+	grain_btn.position=at.clamp(low,(root.size-extent-Vector2(10,90)).max(low))
+
+
 func _place_scatter() -> void:
 	if scatter_btn == null:
 		return
@@ -1986,6 +2045,8 @@ func _process(delta: float) -> void:
 	if save_worker!=null and not save_worker.is_alive(): _join_save()
 	if over: return
 	_place_scatter()
+	if ui_t<=delta: _find_grain()
+	_place_grain()
 	if golden!=null and world.stronghold.release_time>0: golden.queue_redraw()
 	if build_type!="":
 		if world.ghost.has("move") and not world.buildings.has(world.ghost.move): _end_build()
@@ -2020,6 +2081,8 @@ func _process(delta: float) -> void:
 			if not world.buildings.has(site.id):
 				world.selected={}
 				card.visible=false
+			elif site.type=="farm" and site.done and int(site.stage)!=card_stage:
+				_show_card()
 			elif card_damage!=ceili(site.get("wounds",0)) or repair_status!=_repair_state(site) or (not site.done or float(site.upg)>0) != (crew_label != null):
 				_show_card()
 			elif crew_label != null:

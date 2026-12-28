@@ -1691,7 +1691,7 @@ func _ready() -> void:
 	add_child(menu)
 	menu.set_process(false)
 	g.choose_profile(3)
-	for shot in 4:
+	for shot in 6:
 		menu.t = 9.0 * shot + 3.0
 		menu.queue_redraw()
 		await get_tree().process_frame

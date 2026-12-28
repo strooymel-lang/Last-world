@@ -144,7 +144,7 @@ static func cards(game, section: int) -> Array:
 				out.append({"icon": "i_" + res, "name": "%s · на складах %d" % [G.RES_NAME[res], w.get_stock(res)],
 					"about": "Нужно для: " + (", ".join(uses) if not uses.is_empty() else "снаряжения и торговли"), "where": source(res)})
 		4:
-			out.append({"icon": "b_farm", "name": "Поле", "about": "Фермер сеет, растение растёт, затем урожай собирают.",
+			out.append({"icon": "b_farm", "name": "Поле", "about": "Фермер сеет. Разгоняйте ворон и нажмите «Собрать зерно» у спелого поля. Зерно поступит на склад.",
 				"need": cost_text(G.build_cost("farm")), "block": "" if has_building(w, "farm") else "фермы ещё нет",
 				"next": "Назначьте фермера. На 3-м уровне у посевов появится мельница."})
 			out.append({"icon": "b_pen", "name": "Загон и скот", "about": "Пастух приводит в загон овец и баранов, до %d голов. Охотник берёт оттуда лишних, когда мало еды." % w.PEN_ROOM,

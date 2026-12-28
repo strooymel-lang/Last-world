@@ -598,9 +598,12 @@ func scatter()->void:
 		bird.time=0.0
 	data.next_flock=65
 
+func grain_yield(b)->int:
+	return 8-clampi(int(data.losses.get(str(b.id),0)),0,2)
+
 func harvest(b)->int:
 	var key:=str(b.id)
-	var total:=8-clampi(int(data.losses.get(key,0)),0,2)
+	var total:=grain_yield(b)
 	data.losses.erase(key)
 	if crows_here() and int(data.crows[0].field)==b.id: scatter()
 	return total
