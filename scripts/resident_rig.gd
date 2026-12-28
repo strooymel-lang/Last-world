@@ -12,6 +12,8 @@ var row:int
 var tier:int
 var small:bool
 var front_boot:=false
+var cinema:=false
+var second_grip:=Vector2.INF
 
 # The planted foot travels exactly opposite to the body. The free foot starts
 # and lands with the same ground velocity and clears the floor between contacts.
@@ -101,7 +103,7 @@ func task(c,v)->void:
 func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 	origin=v.pos
 	row=TRADE.get(v.prof,9)
-	tier=G.texture_slot()
+	tier=2 if cinema else G.texture_slot()
 	small=c.far_view()
 	var working:=grip!=Vector2.INF
 	var attacking:bool=v.swing>0 and not working
@@ -120,7 +122,7 @@ func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 	var a:=phase*TAU
 	var beat:=cos(a)*weight
 	var bob:=sin(a)*sin(a)*weight*(0.92+0.72*run)*lerpf(0.5,1.0,profile)
-	var amount:=0.6 if G.settings.motion==0 else 1.0
+	var amount:=0.6 if not cinema and G.settings.motion==0 else 1.0
 	var breath:float=sin(c.time_s*(2.5+(v.id%5)*0.09)+v.id*2.73)*0.28*(1-weight)*amount
 	var carrying:bool=v.goal=="build" and v.state=="walk" and v.gdata.get("cargo",false)
 	var talk:bool=v.state=="talk" and v.say_t>0
@@ -138,7 +140,7 @@ func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 	var box:=pelvis+Vector2(4.4*profile,-2.4)
 	if working:
 		hand=Vector2((grip.x-origin.x)*side,grip.y-origin.y)
-		far_hand=hand+Vector2(0.8,-1.1)
+		far_hand=hand+Vector2(0.8,-1.1) if second_grip==Vector2.INF else Vector2((second_grip.x-origin.x)*side,second_grip.y-origin.y)
 	elif attacking:
 		var reach:=attack_grip(v)
 		hand=Vector2(reach.x*side,reach.y)
@@ -173,6 +175,6 @@ func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 		part(c,6,far_hand,0,Vector2(8,8))
 	arm(c,shoulders-Vector2(1.2 if working or attacking else 2.95,0),hand,-0.93,1.0)
 	c.draw_set_transform(Vector2.ZERO)
-	if not working and not carrying and not attacking and v.prof in ["spearman","archer"]:
+	if not cinema and not working and not carrying and not attacking and v.prof in ["spearman","archer"]:
 		var spear:bool=v.prof=="spearman"
 		Items.draw(c,"spear" if spear else "bow",at(hand),side*(0.19+beat*0.09),26 if spear else 15,Color.WHITE,side<0)

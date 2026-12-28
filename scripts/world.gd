@@ -2243,9 +2243,6 @@ func _draw_fireworks() -> void:
 	if gem_until>anim_t:
 		var left:=gem_until-anim_t
 		draw_texture_rect(diamond(),Rect2(center_of(spawn_cell)-Vector2(13,82-left*14),Vector2(26,26)),false,Color(1,1,1,minf(1,left*2)))
-	for rock in stones:
-		var u:float=rock[2]/0.32
-		draw_circle(rock[0].lerp(rock[1],u)-Vector2(0,16*sin(PI*u)),2.5,Color("b4a591"))
 	for f in fireworks:
 		var t := float(f.age)
 		if t < 0.0:
@@ -3127,7 +3124,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 	if att != null and not att.raider:
 		wild_attack_cd = 2.5
 	# Мирный житель отвечает только тому, кто ударил его в упор, без погони.
-	if att!=null and att.alive and v.hp>0 and not G.is_fighter(v.prof) and v.atk_cd<=0 and v.pos.distance_squared_to(att.pos)<=34*34 and att.kind not in ["bird","shark"]:
+	if att!=null and att.alive and v.hp>0 and not G.is_fighter(v.prof) and v.atk_cd<=0 and v.toss<0 and v.pos.distance_squared_to(att.pos)<=34*34 and att.kind not in ["bird","shark"]:
 		v.atk_cd=2.0
 		v.swing=0.24
 		v.aim=v.pos.direction_to(att.pos)
@@ -3176,6 +3173,22 @@ func _launch_arrow(start: Vector2, target, damage: float, owner = null) -> void:
 	sfx_at(start,"bow")
 
 
+func _advance_stones(dt:float)->void:
+	for i in range(stones.size()-1,-1,-1):
+		var rock:Dictionary=stones[i]
+		rock.elapsed+=dt
+		if rock.elapsed<rock.duration: continue
+		stones.remove_at(i)
+		var victim:Animal=rock.target
+		if not victim.alive or not victim.hostile(): continue
+		if (victim.pos+Vector2(0,-7)).distance_squared_to(rock.b)<=16*16:
+			hit_animal(victim,7.0,rock.owner if rock.owner.alive else null,false,true)
+
+func _pebble(p:Vector2)->void:
+	draw_circle(p,3.1,Color("392d2a"))
+	draw_circle(p,2.35,Color("90857c"))
+	draw_circle(p+Vector2(-0.6,-0.9),1.22,Color("f2dfc2"))
+
 func _advance_arrows(dt: float, count := -1) -> void:
 	if count < 0:
 		count = shots.size()
@@ -3202,8 +3215,8 @@ func _advance_arrows(dt: float, count := -1) -> void:
 			hit_animal(target,s.damage,s.owner if s.owner != null and s.owner.alive else null,true)
 
 
-func hit_animal(a, dmg: float, by, arrow:=false) -> void:
-	if by!=null and by.prof=="hunter" and (not a.livestock() or by.pos.distance_to(a.pos)>19 or not short_of_food()): return
+func hit_animal(a, dmg: float, by, arrow:=false, stone:=false) -> void:
+	if not stone and by!=null and by.prof=="hunter" and (not a.livestock() or by.pos.distance_to(a.pos)>19 or not short_of_food()): return
 	if by!=null and by.prof=="archer" and a.livestock(): return
 	if a.kind=="bird" and (by==null or by.prof!="archer"): return
 	var was: bool = a.alive
@@ -3507,9 +3520,7 @@ func _sim(dt: float) -> void:
 	for i in range(wrecks.size()-1,-1,-1):
 		wrecks[i].age+=dt
 		if wrecks[i].age>=6 or bgrid[wrecks[i].cell]!=0: wrecks.remove_at(i)
-	for i in range(stones.size()-1,-1,-1):
-		stones[i][2]+=dt
-		if stones[i][2]>=0.32: stones.remove_at(i)
+	_advance_stones(dt)
 	var in_flight := shots.size()
 	var old_season:=season()
 	time_s += dt
@@ -5197,7 +5208,11 @@ func _draw_villager_art(v: Villager) -> void:
 	var sc := v.sprite_cell()
 	if G.settings.motion == 0:
 		sc.x = sc.x & 2
-	if v.spartan:
+	if v.toss>=0:
+		var grip:=v.stone_hand(v.toss)
+		resident_rig.draw(self,v,grip,v.toss_side,-0.22*sin(v.toss*TAU/Villager.RECOVER))
+		if v.toss<Villager.RELEASE: _pebble(grip)
+	elif v.spartan:
 		draw_set_transform(v.pos,0,Vector2(1.55,1.55))
 		draw_rect(Rect2(-9,-17,13,15),Color("911931"))
 		draw_texture_rect_region(G.tex("ch_guard_0"),Rect2(-8,-24,16,24),Rect2(sc.x*16,mini(2,sc.y)*24,16,24),Color("ffd16c"))
@@ -5986,6 +6001,8 @@ func _draw_building(b: Dictionary) -> void:
 
 func _draw_overlay() -> void:
 	if stronghold!=null: stronghold.draw_rain()
+	for rock in stones:
+		_pebble(Flight.point(rock.a,rock.b,rock.elapsed,rock.duration))
 	for s in shots:
 		Flight.draw(self,s.a,s.b,s.elapsed,s.duration)
 	for f in fxs:

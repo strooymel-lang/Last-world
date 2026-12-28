@@ -57,6 +57,7 @@ func _ready()->void:
 				run_case(endless,level,profile)
 	river.free()
 	for mode in [false,true]:
+		check_stones(mode)
 		check_village(mode)
 		check_map_flight(mode)
 	var village:=World.new()
@@ -392,4 +393,47 @@ func check_map_flight(endless:bool)->void:
 		if away: travelled+=1
 	print("FLIGHT ",endless," sectors ",regions.size()," travelled ",travelled," birds ",birds.size())
 	verify(birds.size()==24 and regions.size()==16 and travelled>=20 and safe,"map-wide flight "+str(endless))
+	w.free()
+
+func check_stones(mode:bool)->void:
+	var w:=World.new()
+	add_child(w)
+	w.new_world(516,mode,false,1)
+	var v:Villager=w.villagers[0]
+	v.prof="farmer"
+	v.inside=false
+	v.state="idle"
+	v.pos=w.center_of(w.spawn_cell)
+	var a:=w.spawn_animal("wolf",v.pos+Vector2(66,0))
+	a.raider=true
+	a.hp=30
+	w.raid_on=true
+	verify(v._raid_think() and v.toss==0,"civilian windup")
+	v.advance_throw(0.28)
+	verify(w.stones.is_empty() and a.hp==30,"no early damage")
+	v.advance_throw(0.1)
+	verify(w.stones.size()==1 and a.hp==30,"stone release")
+	w._advance_stones(0.12)
+	verify(a.hp==30,"no damage during flight")
+	w._advance_stones(0.3)
+	w._advance_stones(0.3)
+	v.advance_throw(0.35)
+	verify(a.hp==23 and w.stones.is_empty() and not v.ready_stone(a),"single seven HP hit and cooldown")
+	v.stone_cd=0
+	v.prof="hunter"
+	verify(v.ready_stone(a),"hunter defends")
+	v.advance_throw(0.4)
+	a.pos.y+=45
+	w._advance_stones(0.5)
+	verify(a.hp==23 and w.stones.is_empty(),"dodge")
+	v.advance_throw(0.3)
+	v.stone_cd=0
+	v.prof="guard"
+	verify(not v.ready_stone(a),"guard retains weapon")
+	v.prof="farmer"
+	verify(not v.ready_stone(w.spawn_animal("sheep",v.pos)),"no civilian hunting")
+	v.ready_stone(a)
+	a.alive=false
+	v.advance_throw(0.4)
+	verify(v.toss<0 and w.stones.is_empty(),"cancel dead target")
 	w.free()

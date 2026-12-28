@@ -59,6 +59,48 @@ var horse_name:=""
 var dry_time:=0.0
 var medicine_cd:=0.0
 var stone_cd:=0.0
+const RELEASE:=0.36
+const RECOVER:=0.57
+var toss:=-1.0
+var toss_target:WeakRef
+var toss_side:=1.0
+
+func ready_stone(enemy)->bool:
+	if stone_cd>0 or toss>=0 or G.is_fighter(prof) or spartan or inside or drowning or state=="sleep" or hp<=0 or not alive: return false
+	if enemy==null or not enemy.alive or not enemy.hostile() or enemy.kind in ["bird","shark"] or pos.distance_squared_to(enemy.pos)>92*92: return false
+	if w.in_water_px(pos): return false
+	toss_target=weakref(enemy)
+	toss_side=1.0 if enemy.pos.x>=pos.x else -1.0
+	dir=3 if toss_side>0 else 2
+	joy_t=0
+	flip_t=0
+	toss=0
+	stone_cd=8.0
+	step_weight=0
+	travelling=false
+	return true
+
+func stone_hand(at:float)->Vector2:
+	var lift:=smoothstep(0,0.23,at)
+	var push:=smoothstep(0.23,RELEASE,at)
+	var back:=smoothstep(RELEASE,RECOVER,at)
+	return pos+Vector2(toss_side*(3-9*lift+15*push-6*back),-9-10*lift+5*push+6*back)
+
+func advance_throw(dt:float)->bool:
+	if toss<0: return false
+	var target=toss_target.get_ref()
+	if inside or hp<=0 or not alive or state=="sleep" or G.is_fighter(prof) or (toss<RELEASE and (target==null or not target.alive or not target.hostile())):
+		toss=-1
+		return false
+	var previous:=toss
+	toss+=dt
+	if previous<RELEASE and toss>=RELEASE:
+		var start:=stone_hand(RELEASE)
+		var duration:=clampf(pos.distance_to(target.pos)/245.0,0.22,0.39)
+		var end:Vector2=target.pos+Vector2(0,-7)+target.velocity*duration
+		w.stones.append({"a":start,"b":end,"elapsed":0.0,"duration":duration,"owner":self,"target":target})
+	if toss>=RECOVER: toss=-1
+	return true
 var rest_pose:=0
 var flip_t:=0.0
 var hug_t:=0.0
@@ -404,7 +446,9 @@ func tick(dt: float) -> void:
 	if not alive:
 		return
 	_swim_tick(dt)
-	if drowning: return
+	if drowning:
+		toss=-1
+		return
 	if goal in ["pickup","build"] and state=="walk":
 		var site=w.get_building(int(gdata.get("bid",0)))
 		if site==null or site.done or prof!="builder":
@@ -422,6 +466,7 @@ func tick(dt: float) -> void:
 	atk_cd = maxf(0.0, atk_cd - dt)
 	_mood_tick(dt)
 	_needs(dt)
+	if toss>=0 and advance_throw(dt): return
 	heat_retry=maxf(0,heat_retry-dt)
 	if warmth<28 and heat_retry<=0 and not w.raid_on and not inside and goal not in ["warm","fire","shore","drink","eat_storage","return_guard"] and state not in ["sleep","hunt"] and work_kind!="warm" and order.is_empty():
 		heat_retry=8
@@ -711,10 +756,9 @@ func _raid_think() -> bool:
 			bubble(["За дом!", "Не отдадим!", "Держимся вместе!", "Бей их!"][randi() % 4], 2.0, false)
 		return true
 	var hb = w.get_building(home) if home != 0 else null
-	if hb!=null and hb.done and not G.is_fighter(prof) and thr!=null and stone_cd<=0 and pos.distance_to(thr.pos)<92 and cell() in w.access_cells(hb):
-		stone_cd=8.0
-		w.stones.append([pos-Vector2(0,10),thr.pos,0.0])
-		w.hit_animal(thr,5.0,self)
+	if ready_stone(thr):
+		_take_cover()
+		return true
 	var tb = hb
 	if tb == null:
 		tb = w.nearest_building_of(pos, ["house", "townhall", "barracks", "tower", "storage", "campfire"])
@@ -781,7 +825,7 @@ func think() -> void:
 		if fighter and hp > 60.0:
 			if _start_hunt(thr):
 				return
-		elif _flee():
+		elif ready_stone(thr) or _flee():
 			return
 	var night: bool = w.is_night()
 	if thirst < 35.0 and _seek_water():

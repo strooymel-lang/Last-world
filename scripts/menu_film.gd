@@ -4,12 +4,18 @@ const TITLES := ["Стройка у леса", "Ночная стража", "Б�
 const Flight = preload("res://scripts/flight.gd")
 const SHOT := 9.0
 const DRAGON:=preload("res://assets/wyvern.webp")
-const LEGENDS:=preload("res://assets/legends.webp")
+const LEGENDS:=preload("res://assets/dusk.webp")
 const FIRST_SHOT:=2.35
 const INTERVAL:=1.35
 const BOW_TIP:=Vector2(-31,-4)
-const SEASONS:=preload("res://assets/seasons_film.webp")
-var cast:=preload("res://scripts/ultra.gd").new()
+const SEASONS:=preload("res://assets/horizons.webp")
+const Gear:=preload("res://scripts/items.gd")
+const Fauna:=preload("res://scripts/fauna_table.gd")
+const Wolves:=preload("res://assets/fauna_2.png")
+var rig:=preload("res://scripts/resident_rig.gd").new()
+var actor:=Villager.new()
+var time_s:=0.0
+var blend:=1.0
 var c: Control
 var t := 0.0
 var shot := 0
@@ -20,24 +26,36 @@ var bubble := StyleBoxFlat.new()
 
 
 func _init() -> void:
+	rig.cinema=true
 	bubble.bg_color = Color("151620f5")
 	bubble.border_color = Color("d1a359")
 	bubble.set_border_width_all(2)
 	bubble.set_corner_radius_all(12)
 
 
-func _sprite(name: String, x: float, y: float, w := 0, h := 0, frame := 0, row := 0, tint := Color.WHITE, flip := false) -> void:
-	var tex: Texture2D = G.tex(name)
-	if w == 0:
-		w = tex.get_width()
-		h = tex.get_height()
-	c.draw_texture_rect_region(tex, Rect2(round(x - w * 0.5), round(y - h), -w if flip else w, h), Rect2(frame * w, row * h, w, h), tint)
+# Preserve the camera while the gameplay rig positions individual limbs.
+func far_view()->bool: return false
 
+func draw_set_transform(p:Vector2,angle:=0.0,stretch:=Vector2.ONE)->void:
+	c.draw_set_transform(origin+p*scale,angle,stretch*scale)
 
-func _person(job: String, x: float, y: float, row: int, moving := true, right := false) -> void:
-	c.draw_circle(Vector2(x, y), 5, Color(0, 0, 0, 0.28))
-	var frame := int(t * 8) % 4 if moving else 0
-	cast.person(c,job.get_slice("_",0),Vector2(x,y+2),1 if row==3 and moving else 0,frame,not right)
+func draw_texture_rect_region(tex:Texture2D,dest:Rect2,src:Rect2,tint:=Color.WHITE)->void:
+	c.draw_texture_rect_region(tex,dest,src,tint)
+
+func _person(job:String,x:float,y:float,row:int,moving:=true,right:=false,grip:=Vector2.INF,lean:=0.0,travel:=0.0)->void:
+	actor.prof=job.get_slice("_",0)
+	actor.id=row
+	actor.pos=Vector2(x,y)
+	actor.facing=1 if right else -1
+	actor.dir=3 if right else 2
+	actor.step_dir=Vector2(actor.facing,0)
+	actor.travelling=moving
+	actor.gait=fposmod((travel if travel>0 else x*actor.facing)/actor.step_span,1)
+	actor.state="walk" if moving else ("talk" if shot in [2,4] else "idle")
+	actor.say_t=1
+	actor.female=actor.prof=="farmer"
+	c.draw_texture_rect(G.tex("glow"),Rect2(x-12,y-4,24,9),false,Color(0.08,0.04,0.02,0.75))
+	rig.draw(self,actor,grip,actor.facing,lean)
 
 
 func _light(x: float, y: float, radius: float, tint: Color) -> void:
@@ -46,26 +64,18 @@ func _light(x: float, y: float, radius: float, tint: Color) -> void:
 
 # Keep the road and the actors in one coordinate system even on wide phones.
 func _land(s:Vector2,u:float)->void:
-	var tile:=SEASONS.get_size()/2
-	var src:=Rect2(Vector2(shot%2,shot/2)*tile+Vector2.ONE*4,tile-Vector2.ONE*8)
-	var backdrop:Texture2D=SEASONS
-	if shot>=4:
-		backdrop=LEGENDS
-		tile=LEGENDS.get_size()*Vector2(0.59,0.5)
-		src=Rect2(Vector2(LEGENDS.get_width()*0.31,(shot-4)*tile.y+4),tile-Vector2(0,8))
-	var width:=maxf(s.x,s.y*tile.aspect())*(1.015+0.035*u)
-	var size:=Vector2(width,width/tile.aspect())
-	var road:=0.812 if shot<2 else 0.72
-	if shot>=4: road=0.81
-	var anchor:=Vector2(0.71,road)
-	var offset:=(s-size)*Vector2(0.7,road)
-	if shot==0: offset.y=0.0
-	origin=offset+size*anchor
-	scale=width/675.0
-	c.draw_texture_rect_region(backdrop,Rect2(offset,size),src,Color("aebbe2") if shot==1 else Color.WHITE)
-	c.draw_set_transform(origin,0,Vector2.ONE*scale)
-	if shot==1:
-		_light(70,-132,43+sin(9*t)*4,Color(1,0.59,0.24,0.6))
+	var backdrop:Texture2D=SEASONS if shot<4 else LEGENDS
+	var tile:=backdrop.get_size()/Vector2(2 if shot<4 else 1,2)
+	var grid:=Vector2(shot%2,shot/2) if shot<4 else Vector2(0,shot-4)
+	var src:=Rect2(grid*tile,tile).grow(-5)
+	var size:=s*(1.0+0.025*u)
+	var offset:=(s-size)*Vector2(0.71,0.71)
+	origin=offset+size*Vector2(0.71,0.74 if shot!=4 else 0.71)
+	scale=minf(size.x/675.0,size.y/316.0)
+	c.draw_texture_rect_region(backdrop,Rect2(offset,size),src)
+	# The only flight is over the open spring sky. Fade before the left village.
+	if shot==0: _dragon(t)
+	draw_set_transform(Vector2.ZERO)
 	for i in 36:
 		var f:=fposmod(t*(0.09+i%5*0.017)+i*0.618,1)
 		var x:=float(i*137%680)-470+sin(t+i)*12
@@ -73,43 +83,93 @@ func _land(s:Vector2,u:float)->void:
 		tint.a=sin(f*PI)*0.82
 		c.draw_circle(Vector2(x,60-(f if shot>=4 else 1-f)*370),0.9+i%3*0.4,tint)
 
-func _build() -> void:
-	# Timber frame, path and dock measured in the same coordinates as _land.
-	var site:=Vector2(-16,-146)
-	var arrival:=smoothstep(0.3,3.7,t)
-	var carrier:=Vector2(-43,-68).lerp(Vector2(20,-153),arrival)+Vector2(-10*sin(PI*arrival),0)
-	var progress:=smoothstep(1.1,7.3,t)
-	if progress>0:
-		var roof:=preload("res://assets/hamlet.webp")
-		var fraction:=ceilf(progress*24)/24
-		c.draw_texture_rect_region(roof,Rect2(site.x-68,site.y-132*fraction,136,132*fraction),Rect2(0,192*(1-fraction),192,192*fraction))
-	for j in 2:
-		var feet:=Vector2(-35,-142) if j==0 else carrier
-		var walking:=j==1 and arrival<1
-		var working:=not walking and progress<1
-		var cycle:=fposmod(t*1.55+j*0.47,1)
-		var frame:=int(cycle*4) if working else (int(t*8)%4 if walking and t>0.3 else 0)
-		c.draw_circle(feet,5,Color(0,0,0,0.3))
-		cast.person(c,"builder",feet,2 if walking else (1 if working else 0),frame,j==1)
-		if working and cycle>0.51:
-			var f:=(cycle-0.51)/0.49
-			for i in 4:
-				var chip:=feet+Vector2((12 if j==0 else -12)+(i-1.5)*7*f,-11-9*sin(f*PI)+i*3*f)
-				c.draw_circle(chip,1.4,Color(1,0.77,0.38,1-f))
-	if progress==1:
-		_light(-16,-185,34,Color(1,0.72,0.25,smoothstep(7.3,8.1,t)*0.6))
+func _beam(a:Vector2,b:Vector2,width:float,ink:=Color("a96635"))->void:
+	c.draw_line(a,b,Color("3b211d"),width+1.6)
+	c.draw_line(a,b,ink,width)
+	c.draw_line(a+Vector2.UP,b+Vector2.UP,ink.lightened(0.32),1.1)
+
+func _build()->void:
+	# Independent stones, posts, infill, rafters and overlapping courses of tiles.
+	var site:=Vector2(14,3)
+	c.draw_texture_rect(G.tex("glow"),Rect2(-68,-27,165,53),false,Color(0.1,0.06,0.02,0.64))
+	for i in 10:
+		var f:=smoothstep(0.05*i,0.05*i+0.25,t)
+		var p:=site+Vector2(-50+i*10,-7-10*(1-f))
+		if f>0:
+			c.draw_rect(Rect2(p,Vector2(10,7)),Color("43342d"))
+			c.draw_rect(Rect2(p+Vector2.ONE,Vector2(8,5)),Color("8e8070" if i%2 else "aaa08b"))
+			c.draw_line(p+Vector2.ONE,p+Vector2(9,1),Color("dbcba4"),1)
+	for i in 5:
+		var f:=smoothstep(0.65+i*0.36,1.12+i*0.36,t)
+		var a:=site+Vector2(-47+23.5*i,-7)
+		if f>0: _beam(a,a+Vector2.from_angle(-PI*0.5*f)*42,5)
+	for j in 4:
+		for i in 7:
+			if j==2 and i<5: continue
+			var f:=smoothstep(2.5+i*0.24+j*0.08,2.85+i*0.24+j*0.08,t)
+			if f<=0: continue
+			var a:=site+Vector2(-44+23.5*j,-10-i*6-9*(1-f))
+			_beam(a,a+Vector2(18,0),5,Color("d99956" if i%2 else "c68a4b"))
+	if t>3.0:
+		var h:=site+Vector2(0,-6-30*smoothstep(3,3.5,t))
+		c.draw_rect(Rect2(h,Vector2(23,30)),Color("452720"))
+		for j in 4: c.draw_rect(Rect2(h+Vector2(2+j*5,1),Vector2(4,28)),Color("905432"))
+		c.draw_circle(h+Vector2(18,17),1.6,Color("ffd762"))
+	if t>4.45:
+		_beam(site+Vector2(-52,-49),site+Vector2(52,-49),6)
+		for j in [-1,1]:
+			var a:=site+Vector2(j*52,-50)
+			_beam(a,a+Vector2(-j*52,-29*smoothstep(4.45,5.22,t)),4)
+		for j in [-34,35]:
+			var p:=site+Vector2(j,-29)
+			c.draw_rect(Rect2(p-Vector2(8,9),Vector2(16,19)),Color("412320"))
+			for k in 4:
+				c.draw_rect(Rect2(p+Vector2(-6+k%2*7,-7+k/2*8),Vector2(5,7)),Color("ffdc79" if t>7.6 else "505764"))
+				if t>7.6: _light(p.x,p.y,19,Color(1,0.6,0.15,0.18))
+	for i in 6:
+		var f:=smoothstep(5.25+i*0.34,5.6+i*0.34,t)
+		if f==0: continue
+		for j in 12-i*2:
+			var a:=site+Vector2(-54+9*(j+i),-55-i*5-11*(1-f))
+			c.draw_rect(Rect2(a,Vector2(9,8)),Color("612a1b"))
+			c.draw_rect(Rect2(a,Vector2(8,6)),Color("c15428" if (i+j)%3 else "de7234"))
+			c.draw_line(a+Vector2(1,4),a+Vector2(7,4),Color("f39751"),1)
+	if t>7.45: _beam(site+Vector2(-9,-81),site+Vector2(9,-81),4,Color("b13f25"))
+	for i in 2:
+		var sign_x:=1 if i==0 else -1
+		var arrival:=smoothstep(0.2,2.35,t) if i==1 else 1.0
+		var feet:=site+Vector2(-sign_x*(60+76*(1-arrival)),2)
+		if arrival<1:
+			_person("builder",feet.x,feet.y,i,t>0.2,false,Vector2.INF,0,76*arrival)
+			_beam(feet+Vector2(-22,-12),feet+Vector2(19,-15),4)
+		elif t<7.65:
+			var cycle:=fposmod(t*1.55+i*0.5,1)
+			var hit:=preload("res://scripts/work_anim.gd").swing(cycle)
+			var hand:=feet+Vector2(sign_x*(2+5*hit),-20+9*hit)
+			_person("builder",feet.x,feet.y,i,false,i==0,hand,hit*0.28)
+			Gear.draw(c,"hammer",hand,sign_x*(-0.8+2.2*hit),16,Color.WHITE,i==1)
+			if cycle>0.5:
+				var f:=(cycle-0.5)*2
+				for k in 4:
+					c.draw_circle(hand+Vector2(sign_x*(10-k*4*f),-7*sin(PI*f)+k*f),1.1,Color(1,0.75,0.27,1-f))
+		else: _person("builder",feet.x,feet.y,i,false,i==0)
 
 
 func _raid() -> void:
 	# Wind-up, release and flight all share one clock and the bow's position.
 	var release:=FIRST_SHOT+INTERVAL*clampi(ceili((t-FIRST_SHOT-0.42)/INTERVAL),0,3)
 	var age:=t-release
-	c.draw_circle(Vector2(-44,8),5,Color(0,0,0,0.28))
-	if age>=-0.86 and age<0.42:
-		var phase:=clampi(int((age+0.86)*5),0,3) if age<0 else 2
-		cast.person(c,"archer",Vector2(-44,10),1 if age<0 else 2,phase,false)
-	else:
-		cast.person(c,"archer",Vector2(-44,10),1,0,false)
+	var pull:=smoothstep(-0.82,-0.08,age)*(1-smoothstep(0,0.14,age))
+	var grip:=Vector2(-38,-4+5*(1-pull))
+	var string:=grip-Vector2(2+8*pull,0)
+	rig.second_grip=grip
+	_person("archer",-44,10,1,false,true,string,-pull*0.13)
+	rig.second_grip=Vector2.INF
+	c.draw_arc(grip-Vector2(5,0),10,-1.1,1.1,12,Color("bd7135"),2)
+	for side in [-1,1]: c.draw_line(grip+Vector2(0,9*side),string,Color("f1e2ba"),0.8)
+	if age<0 and age>=-0.82:
+		c.draw_line(string,grip+Vector2(7,0),Color("e2cca4"),1.5)
+		c.draw_circle(string,1.9,Color("e8b484"))
 	_person("guard_0", -72, 12, 2, false, true)
 	_light(-70, -66, 55, Color(1,0.49,0.12,0.5))
 	for i in 4:
@@ -118,7 +178,8 @@ func _raid() -> void:
 			continue
 		var x := 181.0 - minf(3.0, elapsed) * 51 + maxf(0, elapsed - 3.0) * 75
 		var y := 1.0 + (i % 3) * 8.0
-		_sprite("a_wolf", x, y, 32, 22, int(t*10)%4, 0, Color.WHITE, elapsed < 3.0)
+		var src:=Rect2((1+int(elapsed*12)%8)*32,Fauna.ROWS.wolf[0],32,26)
+		c.draw_texture_rect_region(Wolves,Rect2(x-16,y-22,-32 if elapsed<3 else 32,26),Rect2(src.position*Fauna.SCALE[2],src.size*Fauna.SCALE[2]))
 		var u:=(elapsed-FIRST_SHOT)/(3.0-FIRST_SHOT)
 		if u>=0 and u<=1:
 			Flight.draw(c,BOW_TIP,Vector2(28,y-9),u*0.27,0.27)
@@ -130,9 +191,15 @@ func _joke() -> void:
 	var cast_out:=smoothstep(0.65,1.42,t)
 	var pull:=smoothstep(6.3,7.4,t)
 	var reach:=cast_out-pull
+	for i in 10:
+		var x:=96-i*62
+		_beam(Vector2(x,-18),Vector2(x,19),5)
+	for i in 70:
+		var p:=Vector2(96-i*9,-19)
+		_beam(p,p+Vector2(2,18),8,Color("995933" if i%2 else "b37842"))
 	_person("farmer",47,-12,0,false,true)
-	_person("fisher",83,-8,0,false,true)
-	var grip:=Vector2(90,-20)
+	var grip:=Vector2(87+4*reach,-26+6*reach)
+	_person("fisher",83,-8,0,false,true,grip,0.24*reach-0.09)
 	var tip:=grip+Vector2.from_angle(lerpf(-1.86,-0.34,reach)+0.05*sin(4*t))*36
 	var bob:=tip.lerp(Vector2(143,26+sin(5*t)*1.5),reach)+Vector2(0,(1-reach)*19-sin(PI*reach)*19)
 	c.draw_line(grip,tip,Color("522e19"),2.6)
@@ -155,19 +222,23 @@ func _joke() -> void:
 func _explore() -> void:
 	var k:=smoothstep(0.1,6.2,t)
 	var x:=lerpf(-100,11,k)
-	var y:=-80*smoothstep(0.29,1,k)
+	var y:=-22*smoothstep(0.29,1,k)
 	_person("explorer_2",x,y,2,t<6.2,true)
 	_person("hunter_1",x-20,y+16,2,t<6.2,true)
 	_light(x+6,y-10,37,Color(1,0.68,0.29,0.45))
-	_light(38,-125,25+40*smoothstep(5,7,t),Color(0.25,1,0.93,0.55))
+	var gem:=(Vector2(0.878,0.526)-Vector2(0.71,0.74))*c.size/scale
+	_light(gem.x,gem.y,25+40*smoothstep(5,7,t),Color(0.25,1,0.93,0.55))
 	for i in 13:
 		var phase := fmod(t * 0.45 + i * 0.31, 1.0)
-		c.draw_circle(Vector2(38+sin(i*13.0+t)*16,-111-phase*46), 0.85, Color(0.6,1,1,sin(phase*PI)))
+		c.draw_circle(gem+Vector2(sin(i*13.0+t)*16,14-phase*46), 0.85, Color(0.6,1,1,sin(phase*PI)))
 
 
 func _legend()->void:
 	var ember:=Vector2(4,-12)
-	cast.sprite(c,8,ember,Vector2(29,27+sin(t*11)*2))
+	c.draw_texture_rect_region(World.FIRE_BASE,Rect2(ember-Vector2(20,18.5),Vector2(40,28)),Rect2(160,0,80,56))
+	var phase:=t*14
+	for j in 2:
+		c.draw_texture_rect_region(World.FIRE_FLAME,Rect2(ember-Vector2(13,33),Vector2(26,39)),Rect2((int(phase)+j)%16*48,144,48,72),Color(1,1,1,1.0 if j==0 else fposmod(phase,1)))
 	_light(4,-22,78+4*sin(9*t),Color(1,0.51,0.16,0.74))
 	for i in 12:
 		var f:=fposmod(t*0.65+i*0.37,1.0)
@@ -183,10 +254,10 @@ func _legend()->void:
 
 func _answer()->void:
 	var x:=lerpf(-109,22,smoothstep(0.1,4.0,t))
-	var gate:=Vector2(76,-54)
-	_person("explorer",x,4,2,t<4,true)
+	var gate:=Vector2(0.12,-0.32)*c.size/scale
+	_person("explorer",x,4,2,t<4,true,Vector2(x+7,-11) if t>=4 else Vector2.INF)
 	_person("guard",x-25,15,2,t<4,true)
-	var source:=Vector2(x+9,-10)
+	var source:=Vector2(x+7,-11)
 	_light(source.x,source.y,29,Color(1,0.7,0.35,0.7))
 	for i in 3:
 		var phase:=clampf((t-3.8-i*0.86)/0.72,0,1)
@@ -212,10 +283,10 @@ func paint(canvas: Control, clock: float) -> void:
 	font = ThemeDB.fallback_font
 	shot = int(clock / SHOT) % TITLES.size()
 	t = fmod(clock, SHOT)
+	time_s=clock
 	var s := c.size
 	var u := t / SHOT
 	_land(s,u)
-	if shot<4: _dragon(clock)
 	match shot:
 		0: _build()
 		1: _raid()
@@ -253,8 +324,11 @@ func paint(canvas: Control, clock: float) -> void:
 
 # Pure menu scenery, no gameplay nodes or timers.
 func _dragon(clock:float)->void:
-	var phase:=fposmod(clock,18.0)/18.0
-	var p:=Vector2(260-810*phase,-176+9*sin(TAU*phase*2))
+	var phase:=clock/SHOT
+	var p:=Vector2(c.size.x*lerpf(1.09,0.26,phase),c.size.y*(0.216+0.012*sin(TAU*phase*2)))
 	var frame:int=[0,1,2,3,4,5,2,1][int(clock*10)%8]
 	var line:int=[63,63,49,49,39,39][frame]
-	c.draw_texture_rect_region(DRAGON,Rect2(p-Vector2(96,line)*0.77,Vector2(192,85)*0.77),Rect2(frame%2*192,frame/2*85,192,85))
+	var factor:=scale*lerpf(0.52,0.22,phase)
+	var fade:=1.0-smoothstep(0.67,0.77,phase)
+	if fade>0:
+		c.draw_texture_rect_region(DRAGON,Rect2(p-Vector2(96,line)*factor,Vector2(192,85)*factor),Rect2(frame%2*192,frame/2*85,192,85),Color(1,1,1,fade))
