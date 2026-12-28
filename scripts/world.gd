@@ -868,6 +868,14 @@ func warn(t: String) -> void:
 		msg(t)
 
 
+const DAMAGE_INK:=Color("ff3446")
+const SHARDS:={"rock":Color("d3dae2"),"iron":Color("86bcf5"),"copper":Color("ff833f"),"coal":Color("353142"),"gold":Color("ffda19"),"emerald":Color("30ff8d"),"crystal":Color("cc77ff")}
+
+func damage_fx(unit,amount:float)->void:
+	if amount<=0: return
+	fx_text(unit.pos,unit.loss.format_loss(amount),DAMAGE_INK)
+	fxs.back()["impact"]=unit.pos
+
 func fx_text(p: Vector2, t: String, c: Color) -> void:
 	fxs.append({"p": p + Vector2(0, -22), "t": 1.6, "txt": t, "c": c})
 
@@ -3112,6 +3120,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 		dmg *= 1.0 - G.military_armor_reduction(military_rank())
 	v.flinch=0.17
 	v.recoil=-1.0 if att!=null and att.pos.x>v.pos.x else 1.0
+	var actual_loss:=minf(v.hp,dmg)
 	v.loss.note(time_s,v.hp,dmg)
 	v.hp -= dmg
 	attack_t = 6.0
@@ -3132,7 +3141,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 				if (guard and dd < 450.0) or dd < help_r:
 					g.help_call(att, v)
 	v.death_cause = "нападения (%s)" % src
-	fx_text(v.pos, v.loss.format_loss(dmg), Color(1, 0.4, 0.35))
+	damage_fx(v,actual_loss)
 	sfx_at(v.pos, ("hurt_f" if v.female else "hurt_m") + str(rng.randi_range(1, 3)), float(v.vpitch))
 	if v.state != "hunt" and v.goal!="shore":
 		v.interrupt()
@@ -3200,10 +3209,11 @@ func hit_animal(a, dmg: float, by, arrow:=false) -> void:
 	var was: bool = a.alive
 	a.flinch=0.17
 	a.recoil=-1.0 if by!=null and by.pos.x>a.pos.x else 1.0
+	var actual_loss:=minf(a.hp,dmg) if was else 0.0
 	a.hurt(dmg, by)
 	if was and not a.alive:
 		milestone.emit(a.kind if a.enemy=="" else a.enemy)
-	fx_text(a.pos, a.loss.format_loss(dmg), Color(1, 0.85, 0.4))
+	damage_fx(a,actual_loss)
 	if a.enemy!="":
 		if was and not a.alive and stronghold!=null:
 			var stats:Dictionary=stronghold.data
@@ -4341,7 +4351,7 @@ func _chunk(at:Vector2i)->Dictionary:
 	return chunk
 
 func _chunk_key(at:Vector2i,chunk:Dictionary)->Array:
-	return [G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),int(leaf_litter*16),season()==0,season()==3,int(G.settings.quality),chunk_heat.get(at,0),province.junctions.size(),province.route_key,province.data.get("progress",0),stronghold!=null,G.ultra!=null]
+	return [G.settings.detail,camera.zoom.x>=1.4,camera.zoom.x>=0.85,int(snow_cover*40),int(leaf_litter*16),season(),int(G.settings.quality),chunk_heat.get(at,0),province.junctions.size(),province.route_key,province.data.get("progress",0),stronghold!=null,G.ultra!=null]
 
 func _update_chunks()->void:
 	if tile_tex.is_empty() or terrain_view.size.x<=0 or terrain_view.size.y<=0: return
@@ -4531,11 +4541,15 @@ func _paint_ground(at:Vector2i)->void:
 					tufts.append([herbs,Rect2(x*T+(hh>>3)%14,y*T+8+(hh>>6)%16,18,14),Rect2(kind*tw,0,tw,th)])
 			if snow_tex != null:
 				snowed.append(Vector2i(x,y))
+	var meadow_tint:=Color.WHITE
+	if tier>0:
+		meadow_tint=[Color(1.10,1.14,1.04),Color(1.02,1.12,0.95),Color(1.68,1.02,0.70),Color(1,1.05,1.15)][season()]
 	for tex_group in surfaces:
+		var tint:=meadow_tint if tex_group==meadow else Color.WHITE
 		for pair in surfaces[tex_group]:
-			canvas.draw_texture_rect_region(tex_group,pair[0],pair[1])
+			canvas.draw_texture_rect_region(tex_group,pair[0],pair[1],tint)
 	for c in edged:
-		_blend_ground(canvas,c,EDGES[tier])
+		_blend_ground(canvas,c,EDGES[tier],meadow_tint)
 	chunks[at].herbs.queue_redraw()
 	for c in snowed:
 		_snow_tile(canvas, c.x, c.y, (((c.x * 73856093) ^ (c.y * 19349663)) & 0xFFFF) % 4, snow_tex)
@@ -4566,7 +4580,7 @@ func _surface(i:int)->int:
 	return tiles[i]
 
 # Мягкая кромка уже в альфа-канале атласа. Одна команда вместо восьми треугольников.
-func _blend_ground(canvas:Node2D,c:Vector2i,atlas:Texture2D)->void:
+func _blend_ground(canvas:Node2D,c:Vector2i,atlas:Texture2D,grass_tint:=Color.WHITE)->void:
 	var own:=ground_rank(_surface(c.y*W+c.x))
 	if own>=4: return
 	var higher:=[]
@@ -4586,7 +4600,7 @@ func _blend_ground(canvas:Node2D,c:Vector2i,atlas:Texture2D)->void:
 	higher.sort()
 	var n:=atlas.get_width()/8
 	for code in higher:
-		canvas.draw_texture_rect_region(atlas,Rect2(c*T,Vector2(T,T)),Rect2((code%8)*n,(code/8)*n,n,n))
+		canvas.draw_texture_rect_region(atlas,Rect2(c*T,Vector2(T,T)),Rect2((code%8)*n,(code/8)*n,n,n),grass_tint if code>=32 else Color.WHITE)
 
 # Сугробы и тропы выступают за клетку, поэтому лежат отдельным слоем поверх всех кусков земли.
 func _paint_ground_over(at:Vector2i)->void:
@@ -4676,6 +4690,7 @@ func _meadow_life(x0:int,y0:int,x1:int,y1:int)->void:
 			disc(p+Vector2(0.8,-1.2),0.65+0.42*sin(t*11),Color("ffefb7"))
 
 func _draw() -> void:
+	tiers.winter=season()==3
 	if camera == null or tile_tex.is_empty():
 		return
 	var started:=Time.get_ticks_usec()
@@ -5111,7 +5126,7 @@ func _draw_harvest(v: Villager, obj: Dictionary) -> void:
 		if not wood:
 			point = center_of(v.gdata.cell)+(v.pos-center_of(v.gdata.cell)).limit_length(10)
 		var tool_kind := "axe" if wood else ("hammer" if obj.t=="ruin" else "pickaxe")
-		WorkAnim.draw(self,v,point,tool_kind,Color("d8b072") if wood else Color("c9ced3"))
+		WorkAnim.draw(self,v,point,tool_kind,Color("ffbc66") if wood else SHARDS.get(obj.t,Color("c9ced3")))
 		return
 	# сбор руками: наклон к кусту и обратно
 	var phase := fposmod(v.frame/6.0,1.0)
@@ -5339,7 +5354,7 @@ func _flush_bars()->void:
 			var unit=item[3]
 			var caption: String=unit.loss.caption(time_s,unit.hp,unit.hp_limit() if unit is Villager else unit.maxhp)
 			var pos:=p-Vector2(75,7)*k
-			var ink:=Color("ff9884") if unit.loss.total(time_s)>0 else Color("fff3d2")
+			var ink:=DAMAGE_INK if unit.loss.total(time_s)>0 else Color("fff3d2")
 			draw_string_outline(font,pos,caption,HORIZONTAL_ALIGNMENT_CENTER,150*k,roundi(11*k),4,Color("191316"))
 			draw_string(font,pos,caption,HORIZONTAL_ALIGNMENT_CENTER,150*k,roundi(11*k),ink)
 	bar_queue.clear()
@@ -5974,6 +5989,11 @@ func _draw_overlay() -> void:
 	for s in shots:
 		Flight.draw(self,s.a,s.b,s.elapsed,s.duration)
 	for f in fxs:
+		if f.has("impact") and f.t>1.24 and camera.zoom.x>=0.85:
+			var u:float=(1.6-f.t)/0.36
+			for j in 3:
+				var at:Vector2=f.impact+Vector2((j-1)*8*u,-9-(4+j)*u+14*u*u)
+				draw_circle(at,1.35-u*0.5,Color(0.58,0.035,0.09,1-u*u))
 		var c: Color = f.c
 		c.a = clampf(float(f.t) * 1.5, 0.0, 1.0)
 		draw_string_outline(font, f.p, f.txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, c.a))

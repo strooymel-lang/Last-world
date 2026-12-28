@@ -3,7 +3,7 @@ extends RefCounted
 const TITLES := ["Стройка у леса", "Ночная стража", "Байки рыбака", "Тропа к руинам", "Легенда у костра", "Ответ руин"]
 const Flight = preload("res://scripts/flight.gd")
 const SHOT := 9.0
-const DRAGON:=preload("res://assets/lobby_red.webp")
+const DRAGON:=preload("res://assets/wyvern.webp")
 const LEGENDS:=preload("res://assets/legends.webp")
 const FIRST_SHOT:=2.35
 const INTERVAL:=1.35
@@ -59,6 +59,7 @@ func _land(s:Vector2,u:float)->void:
 	if shot>=4: road=0.81
 	var anchor:=Vector2(0.71,road)
 	var offset:=(s-size)*Vector2(0.7,road)
+	if shot==0: offset.y=0.0
 	origin=offset+size*anchor
 	scale=width/675.0
 	c.draw_texture_rect_region(backdrop,Rect2(offset,size),src,Color("aebbe2") if shot==1 else Color.WHITE)
@@ -73,24 +74,30 @@ func _land(s:Vector2,u:float)->void:
 		c.draw_circle(Vector2(x,60-(f if shot>=4 else 1-f)*370),0.9+i%3*0.4,tint)
 
 func _build() -> void:
-	var p:=smoothstep(0.4,6.6,t)
-	cast.sprite(c,6,Vector2(0,6),Vector2(49,45),false,Color.WHITE,p)
-	if t<6.7:
-		for i in 4:
-			var ph := fmod(t * 1.8 + i * 0.25, 1.0)
-			c.draw_circle(Vector2(-35 + ph * 13, 10 - 10 * sin(ph * PI)), 1.2, Color(1,0.75,0.39,1.0-ph))
-	_person("builder_0", -26, 10, 3 if p < 1 else 0, p < 1, true)
-	_person("builder_1", 26, 10, 3 if p < 1 else 0, p < 1, false)
-	var x := lerpf(-135, -6, smoothstep(0.0, 5.7, t))
-	_person("miner_1", x, 38, 2, t < 5.7, true)
-	if t < 5.7:
-		c.draw_texture_rect_region(World.GATHER_ART,Rect2(x-2,21+sin(t*12),17,16),Rect2(400,400,200,200))
-	if t > 6.5:
-		var age := t - 6.5
-		for i in 22:
-			var v := Vector2.from_angle(i * TAU / 22) * (42 + i % 3 * 11)
-			var at := Vector2(0,-66) + v * age * 0.65 + Vector2.DOWN * 14 * age * age
-			c.draw_line(at, at - v * 0.06, Color(1,0.81,0.33,1.0-smoothstep(0.45,1.7,age)),1.5)
+	# Timber frame, path and dock measured in the same coordinates as _land.
+	var site:=Vector2(-16,-146)
+	var arrival:=smoothstep(0.3,3.7,t)
+	var carrier:=Vector2(-43,-68).lerp(Vector2(20,-153),arrival)+Vector2(-10*sin(PI*arrival),0)
+	var progress:=smoothstep(1.1,7.3,t)
+	if progress>0:
+		var roof:=preload("res://assets/hamlet.webp")
+		var fraction:=ceilf(progress*24)/24
+		c.draw_texture_rect_region(roof,Rect2(site.x-68,site.y-132*fraction,136,132*fraction),Rect2(0,192*(1-fraction),192,192*fraction))
+	for j in 2:
+		var feet:=Vector2(-35,-142) if j==0 else carrier
+		var walking:=j==1 and arrival<1
+		var working:=not walking and progress<1
+		var cycle:=fposmod(t*1.55+j*0.47,1)
+		var frame:=int(cycle*4) if working else (int(t*8)%4 if walking and t>0.3 else 0)
+		c.draw_circle(feet,5,Color(0,0,0,0.3))
+		cast.person(c,"builder",feet,2 if walking else (1 if working else 0),frame,j==1)
+		if working and cycle>0.51:
+			var f:=(cycle-0.51)/0.49
+			for i in 4:
+				var chip:=feet+Vector2((12 if j==0 else -12)+(i-1.5)*7*f,-11-9*sin(f*PI)+i*3*f)
+				c.draw_circle(chip,1.4,Color(1,0.77,0.38,1-f))
+	if progress==1:
+		_light(-16,-185,34,Color(1,0.72,0.25,smoothstep(7.3,8.1,t)*0.6))
 
 
 func _raid() -> void:
@@ -120,24 +127,42 @@ func _raid() -> void:
 
 
 func _joke() -> void:
-	cast.sprite(c,8,Vector2(0,32),Vector2(30,29+sin(t*9)*1.4))
-	_light(0, 25, 70 + sin(t*9)*4, Color(1,0.51,0.18,0.48))
-	for i in 2:
-		var x := -30 if i == 0 else 30
-		var jump := absf(sin(t * 10)) * 4 if t > 6.6 else sin(t*4+i)*0.8
-		_person("fisher_1" if i == 0 else "farmer_0", x, 22 - jump, 2, false, i == 0)
-	_person("gatherer_2", -130 + t*13, 12, 2, true, true)
+	var cast_out:=smoothstep(0.65,1.42,t)
+	var pull:=smoothstep(6.3,7.4,t)
+	var reach:=cast_out-pull
+	_person("farmer",47,-12,0,false,true)
+	_person("fisher",83,-8,0,false,true)
+	var grip:=Vector2(90,-20)
+	var tip:=grip+Vector2.from_angle(lerpf(-1.86,-0.34,reach)+0.05*sin(4*t))*36
+	var bob:=tip.lerp(Vector2(143,26+sin(5*t)*1.5),reach)+Vector2(0,(1-reach)*19-sin(PI*reach)*19)
+	c.draw_line(grip,tip,Color("522e19"),2.6)
+	c.draw_line(grip,tip,Color("ffc16e"),1)
+	c.draw_line(tip,bob,Color("faf7df"),0.8)
+	c.draw_circle(bob,2,Color("ea3725"))
+	if reach==1:
+		var k:=fposmod(t-1.42,1.18)/1.18
+		c.draw_set_transform(origin+scale*bob,0,Vector2(scale,scale*0.32))
+		c.draw_arc(Vector2.ZERO,3+15*k,0,TAU,20,Color(0.7,1,1,1-k),1.6)
+		c.draw_set_transform(origin,0,Vector2.ONE*scale)
+	if pull>0:
+		var fish:=bob+Vector2(0,5)
+		c.draw_line(fish,fish+Vector2(3*sin(24*t),8),Color("324963"),5)
+		c.draw_line(fish,fish+Vector2(3*sin(24*t),8),Color("9fe4ee"),3)
+		for i in 5:
+			c.draw_circle(Vector2(143+(i-2)*8*pull,26-20*sin(PI*pull)+i*pull),1.5,Color(0.7,1,1,1-pull))
 
 
 func _explore() -> void:
-	var x := lerpf(-110, 24, smoothstep(0.1, 6.2, t))
-	_person("explorer_2", x, 22, 2, t < 6.2, true)
-	_person("hunter_1", x-28, 39, 2, t < 6.2, true)
-	_light(x + 6, 8, 40, Color(1,0.68,0.29,0.45))
-	_light(52, -12, 25 + 40*smoothstep(5,7,t), Color(0.25,1,0.93,0.55))
+	var k:=smoothstep(0.1,6.2,t)
+	var x:=lerpf(-100,11,k)
+	var y:=-80*smoothstep(0.29,1,k)
+	_person("explorer_2",x,y,2,t<6.2,true)
+	_person("hunter_1",x-20,y+16,2,t<6.2,true)
+	_light(x+6,y-10,37,Color(1,0.68,0.29,0.45))
+	_light(38,-125,25+40*smoothstep(5,7,t),Color(0.25,1,0.93,0.55))
 	for i in 13:
 		var phase := fmod(t * 0.45 + i * 0.31, 1.0)
-		c.draw_circle(Vector2(52+sin(i*13.0+t)*16, 4-phase*46), 0.85, Color(0.6,1,1,sin(phase*PI)))
+		c.draw_circle(Vector2(38+sin(i*13.0+t)*16,-111-phase*46), 0.85, Color(0.6,1,1,sin(phase*PI)))
 
 
 func _legend()->void:
@@ -205,7 +230,8 @@ func paint(canvas: Control, clock: float) -> void:
 		if shot==4:
 			n=int((t-1.8)/2)
 			line=["Слышал о спящих вратах?", "Как их разбудить?", "Позови свет трижды."][n]
-		var tip := origin + Vector2(-30 if n%2==0 else 30,-28 if shot==4 else -9)*scale
+		var speaker:=Vector2(-30 if n%2==0 else 30,-28) if shot==4 else Vector2(83 if n%2==0 else 47,-39)
+		var tip:=origin+speaker*scale
 		var w := font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x + 38
 		var off := 6.0 * (1.0-smoothstep(0.0,0.23,fmod(t-(1.8 if shot==4 else 0.5),2.0)))
 		c.draw_style_box(bubble, Rect2(tip.x-w*0.5,tip.y-72+off,w,50))
@@ -229,11 +255,6 @@ func paint(canvas: Control, clock: float) -> void:
 func _dragon(clock:float)->void:
 	var phase:=fposmod(clock,18.0)/18.0
 	var p:=Vector2(260-810*phase,-176+9*sin(TAU*phase*2))
-	var beat:=sin(clock*4.3)
-	var shoulder:=p+Vector2(-13,0)
-	for far in [true,false]:
-		if not far:
-			c.draw_texture_rect_region(DRAGON,Rect2(p-Vector2(30,6),Vector2(82,17)),Rect2(0,299,768,170))
-		var h:float=18+beat*11+(5 if far else 0)
-		var x:float=shoulder.x+(5 if far else 0)
-		c.draw_texture_rect_region(DRAGON,Rect2(x,shoulder.y-h,54,h+2),Rect2(0,0,768,285),Color("ad797d") if far else Color.WHITE)
+	var frame:int=[0,1,2,3,4,5,2,1][int(clock*10)%8]
+	var line:int=[63,63,49,49,39,39][frame]
+	c.draw_texture_rect_region(DRAGON,Rect2(p-Vector2(96,line)*0.77,Vector2(192,85)*0.77),Rect2(frame%2*192,frame/2*85,192,85))

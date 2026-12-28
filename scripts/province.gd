@@ -391,6 +391,7 @@ func equip(v)->void:
 		if v.tools.has(item): continue
 		if w.take_stock(item,1):
 			v.tools[item]=true
+			v.stock_notice({item:1})
 		elif w.craft_queue.is_empty() and w.has_station("workshop") and w.start_craft(item)=="":
 			w.msg("Заказ в мастерской · "+G.RES_NAME[item])
 			return
@@ -588,7 +589,7 @@ func sky_clear(p:Vector2)->bool:
 	return true
 
 func crows_here()->bool:
-	return not data.get("crows",[]).is_empty() and data.crows[0].phase!="flee"
+	return w.season()!=3 and not data.get("crows",[]).is_empty() and data.crows[0].phase!="flee"
 
 func scatter()->void:
 	if not crows_here(): return
@@ -609,6 +610,17 @@ func harvest(b)->int:
 	return total
 
 func flock_tick(dt:float)->void:
+	if w.season()==3:
+		if data.crows.is_empty(): return
+		for bird in data.crows:
+			if bird.phase!="flee":
+				bird.phase="flee"
+				bird.time=0.0
+			bird.time+=dt
+		if data.crows[0].time>=1.5:
+			data.crows.clear()
+			data.next_flock=12.0
+		return
 	if data.crows.is_empty():
 		data.next_flock-=dt
 		if data.next_flock>0 or w.raid_on: return
@@ -641,6 +653,7 @@ func flock_tick(dt:float)->void:
 		if data.losses[key]>=2: scatter()
 
 func draw_flock()->void:
+	if w.season()==3 and not data.crows.is_empty() and data.crows[0].phase!="flee": return
 	for bird in data.crows:
 		var t:float=bird.time
 		var flying:bool=bird.phase!="peck"
@@ -753,6 +766,7 @@ func rob(a,dt:float)->void:
 				var n:=mini(w.get_stock(item),3)
 				if n>0 and w.take_stock(item,n):
 					job.loot[item]=n
+					w.fx_text(a.pos,"−"+w.materials({item:n}),Color("ffb062"))
 					w.msg("Украдено · %s ×%d"%[G.RES_NAME[item],n])
 					break
 		if job.get("throws",0)>=3: job.leave=true

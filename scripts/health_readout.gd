@@ -30,7 +30,7 @@ func refresh(unit,now:float)->void:
 	var lost:float=unit.loss.total(now)
 	value_label.text="%d / %d HP"%[ceili(hp),ceili(cap)]
 	damage_label.text=("Потеря за 3 с   "+unit.loss.format_loss(lost)+" HP") if lost>0 else "Без потерь за 3 с"
-	damage_label.add_theme_color_override("font_color",Color("ff897b") if lost>0 else Color("b5c8bd"))
+	damage_label.add_theme_color_override("font_color",Color("ff3446") if lost>0 else Color("b5c8bd"))
 	bar.max_value=cap
 	bar.value=hp
 	fill.bg_color=Color("e45545") if hp<=cap*0.25 else (Color("f1b749") if hp<=cap*0.5 else Color("54c886"))

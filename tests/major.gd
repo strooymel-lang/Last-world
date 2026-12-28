@@ -293,6 +293,19 @@ func check_village(mode:bool)->void:
 	add_child(w)
 	w.new_world(516,mode,false,1)
 	verify(not G.PROF_ORDER.has("gatherer") and w.villagers.all(func(u):return u.prof!="gatherer"),"merged jobs")
+	var initial:=w.time_s
+	w.time_s=G.DAY_LEN*9
+	var flock=w.province
+	flock.data.crows=[{"phase":"peck","time":7.99,"field":-4}]
+	var losses=flock.data.losses.duplicate()
+	flock.flock_tick(0.1)
+	verify(not flock.crows_here() and flock.data.crows[0].phase=="flee" and losses==flock.data.losses,"no winter peck")
+	flock.flock_tick(2)
+	flock.data.next_flock=0
+	flock.flock_tick(100)
+	verify(flock.data.crows.is_empty() and flock.data.next_flock==0,"no winter respawn")
+	w.time_s=initial
+	verify(World.SHARDS.values().size()==World.MINERALS.size() and World.SHARDS.gold!=World.SHARDS.rock,"ore colours")
 	var old:Dictionary=w.villagers[0].to_dict()
 	old.pr="gatherer"
 	old.sk.gatherer=8.0
@@ -302,6 +315,9 @@ func check_village(mode:bool)->void:
 	var gold:=w.get_stock("gold")
 	miner.carry={"gold":3,"berries":2}
 	miner._do_deliver()
+	verify(w.fxs.any(func(f):return f.txt.begins_with("+3 ")),"delivery receipt")
+	w.damage_fx(miner,1)
+	verify(w.fxs.back().c==World.DAMAGE_INK and w.fxs.back().impact==miner.pos,"hit location")
 	verify(w.get_stock("gold")==gold+3 and miner.carry.is_empty(),"whole batch delivered")
 	var cell:=miner.cell()
 	if w.obj_at(cell)!=null: w.remove_obj(cell)

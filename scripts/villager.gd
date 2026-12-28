@@ -233,6 +233,7 @@ func _can_pay(cost: Dictionary) -> bool:
 func _pay(cost: Dictionary) -> void:
 	for k in cost:
 		w.take_stock(k, int(cost[k]))
+	stock_notice(cost)
 
 
 func needs_service() -> bool:
@@ -1360,7 +1361,7 @@ func _arrive() -> void:
 				return
 			bubble("Можно взять %s на %s №%d?"%[w.materials(site.supply),G.BUILD[site.type].name,site.id],2.2,false)
 			act="Выдано · "+w.materials(site.supply)
-			w.fx_text(pos,"Выдано",Color("ffdb82"))
+			stock_notice(site.supply)
 			site.issued=true
 			if not _go(route,"build",{"bid":site.id,"cargo":true}): _idle(0.5)
 		"build":
@@ -1517,6 +1518,7 @@ func _work(dt: float) -> void:
 				if not w.take_stock("wood",1):
 					_idle(1.0)
 					return
+				stock_notice({"wood":1})
 				mb.wounds = maxf(0.0, float(mb.wounds) - (80.0 if w.stronghold!=null else 40.0))
 				if mb.wounds <= 0.0:
 					mb.fix = false
@@ -1605,7 +1607,7 @@ func _finish_work() -> void:
 			if fb2 != null and w.take_stock("wood", 2):
 				fb2.fuel = 100.0
 				fb2.ftend = 0
-				w.fx_text(pos, "Костёр горит!", Color(1.0, 0.75, 0.35))
+				w.fx_text(pos, "Костёр · −"+w.materials({"wood":2}), Color(1.0, 0.75, 0.35))
 				w.sfx_at(pos, "build")
 				add_skill(prof, 0.03)
 			_idle(0.3)
@@ -1713,13 +1715,22 @@ func _end_farm() -> void:
 	claim_b = 0
 
 
+func stock_notice(items:Dictionary,incoming:=false)->void:
+	var label:String=w.materials(items)
+	if not label.is_empty():
+		w.fx_text(pos+Vector2(0,-16 if incoming else 0),("+" if incoming else "−")+label,Color("99ffad" if incoming else "ffcd80"))
+
+
 func _do_deliver() -> void:
+	var delivered:={}
+	var taken:={}
 	for res in carry.keys():
 		var n: int = int(carry[res])
 		if prof!="miner" and res in ["gold","emerald"] and n>0:
 			pocket[res]=int(pocket.get(res,0))+1
 			n-=1
 		var added: int = w.add_stock(str(res), n)
+		if added>0: delivered[res]=added
 		if prof=="miner": w.delivered_goods(str(res),added)
 		if added < n:
 			w.warn("Склад переполнен: нужен ещё склад!")
@@ -1729,19 +1740,25 @@ func _do_deliver() -> void:
 	for t in wants:
 		if not tools.has(t) and w.take_stock(t, 1):
 			tools[t] = true
+			taken[t]=1
 			bubble("Новый инструмент!")
+	stock_notice(delivered,true)
+	stock_notice(taken)
 	_idle(0.2)
 
 
 func _do_eat() -> void:
+	var eaten:={}
 	var ate := 0
 	for f in G.FOOD_ORDER:
 		while hunger < 88.0 and w.take_stock(f, 1):
 			hunger = minf(100.0, hunger + float(G.FOOD_VAL[f]))
 			ate += 1
+			eaten[f]=int(eaten.get(f,0))+1
 		if hunger >= 88.0:
 			break
 	if ate > 0:
+		stock_notice(eaten)
 		_begin_work("eat", 2.5, "Ест")
 	else:
 		_idle(0.5)

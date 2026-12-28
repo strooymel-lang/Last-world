@@ -25,8 +25,9 @@ static func tool_size(kind:String)->float:
 
 static func draw(w, v, contact: Vector2, tool_kind: String, chips: Color) -> void:
 	var phase := fposmod(v.frame / 6.0 + float(v.id % 7) * 0.13, 1.0)
+	var beat:=phase
 	if G.settings.motion == 0:
-		phase = floorf(phase * 3.0) / 3.0
+		phase = floorf(phase * 4.0) / 4.0
 	var s := swing(phase)
 	var side := -1.0 if contact.x < v.pos.x - 2.0 else 1.0
 	if absf(contact.x - v.pos.x) <= 2.0:
@@ -47,8 +48,13 @@ static func draw(w, v, contact: Vector2, tool_kind: String, chips: Color) -> voi
 	if face==1: Items.draw(w,tool_kind,hand,angle,length,Color.WHITE,side<0)
 	w.resident_rig.draw(w,v,hand,side,lean)
 	if face!=1: Items.draw(w,tool_kind,hand,angle,length,Color.WHITE,side<0)
-	if phase >= 0.49 and phase < 0.68 and (w.camera == null or w.camera.zoom.x >= 0.85):
-		var k := (phase - 0.49) / 0.19
-		for i in 4:
-			var out := Vector2(-side * (2.0 + i * 1.7), -3.0 - (i % 2) * 3.0) * k * 2.2 + Vector2(0, 9.0 * k * k)
-			w.draw_rect(Rect2(hand+(edge*length).rotated(angle) + out, Vector2(1.6, 1.6)), Color(chips, 1.0 - k))
+	if beat>=0.49 and beat<0.83 and (w.camera==null or w.camera.zoom.x>=0.85):
+		var k:=(beat-0.49)/0.34
+		var wood:=tool_kind=="axe"
+		if k<0.28:
+			w.draw_circle(contact,3.6-8*k,Color(chips.lightened(0.52),0.9))
+		for i in (3 if G.settings.motion==0 else 5):
+			var p:=contact+Vector2(side*(i*6-14)*k,6*k-(6+i%3*3)*4*k*(1-k))
+			var d:=Vector2.from_angle(i*2.5+k*5)*(2.5 if wood else 1.1)
+			var ink:=Color(chips if i%2==0 else chips.lightened(0.25),1-k*k)
+			w.draw_line(p-d,p+d,ink,1.45 if wood else 2.7)

@@ -37,7 +37,7 @@ func _process(dt: float) -> void:
 	var reveal := smoothstep(0.48, 1.36, elapsed)
 	title.modulate.a = reveal * fade
 	$Credit.modulate.a = smoothstep(0.40, 1.04, elapsed) * fade
-	$Title/Depth.modulate.a = 0.35 * reveal
+	$Title/Depth.modulate.a = 0.61 * reveal
 	# Scale to preserve the complete name even when previewed in a narrow window.
 	var fit := minf(1.0, (size.x - 68.0) / maxf(title.size.x, 1.0))
 	title.pivot_offset = title.size * 0.5
@@ -48,11 +48,11 @@ func _process(dt: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	var glint := smoothstep(2.7, 3.1, elapsed) * (1.0 - smoothstep(3.32, 3.67, elapsed))
+	var glint := smoothstep(2.31, 2.78, elapsed) * (1.0 - smoothstep(3.53, 4.01, elapsed))
 	if glint > 0.0:
 		var spot := size * 0.5 + Vector2(float(shine.get_shader_parameter("sweep")) - 14.0, 55.0)
 		for layer in range(1, 11):
-			draw_circle(spot, layer * 4.4, Color("cad9ff", 0.026 * glint * (1.0 - layer / 11.0)))
+			draw_circle(spot, layer * 5.3, Color("f4f9ff", 0.073 * glint * (1.0 - layer / 11.0)))
 	var p := size * 0.5 - Vector2(0, 78)
 	var fade := 1.0 - smoothstep(FADE_START, DURATION, elapsed)
 	var pulse := exp(-maxf(0.0, elapsed - 0.54) * 5.0) * smoothstep(0.40, 0.54, elapsed)

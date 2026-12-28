@@ -479,7 +479,7 @@ func art_slot() -> int:
 	return [0,2,1][texture_slot()]
 
 func painted(kind:String) -> bool:
-	return texture_slot()==2 and kind in preload("res://scripts/facades.gd").TYPES
+	return texture_slot()>=(2 if kind=="campfire" else 1) and kind in preload("res://scripts/facades.gd").TYPES
 var next_difficulty := 1
 const VICTORY_DAYS := [60,120,250]
 const DIFFICULTIES := ["Лёгкая","Средняя","Очень трудная"]

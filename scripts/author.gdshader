@@ -10,6 +10,6 @@ void fragment() {
 	float y = clamp((p.y - 34.0) / 48.0, 0.0, 1.0);
 	vec3 base = mix(vec3(1.0, 1.0, 1.0), vec3(0.74, 0.77, 0.82), y);
 	float d = p.x + p.y * 0.26 - sweep;
-	float beam = exp(-d*d/850.0) * gleam;
+	float beam = exp(-d*d/1640.0) * gleam;
 	COLOR.rgb = mix(base, vec3(1.0), beam);
 }
