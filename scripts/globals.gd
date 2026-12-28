@@ -481,8 +481,10 @@ func art_slot() -> int:
 func painted(kind:String) -> bool:
 	return texture_slot()==2 and kind in preload("res://scripts/facades.gd").TYPES
 var next_difficulty := 1
-const VICTORY_DAYS := 500
-const WAVES := [[16,32,80],[24,48,120],[48,96,240]]
+const VICTORY_DAYS := [60,120,250]
+const DIFFICULTIES := ["Лёгкая","Средняя","Очень трудная"]
+# Столбец задаёт уровень готовой ратуши. Строка — сложность.
+const WAVES := [[12,22,56],[15,27,68],[18,32,80]]
 const FPS := [30, 45, 60, 80, 90, 120]
 var _knob: ImageTexture
 var _active_knob: ImageTexture

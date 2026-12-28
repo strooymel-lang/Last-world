@@ -11,6 +11,8 @@ func verify(ok:bool,label:String)->void:
 
 func _ready()->void:
 	G.settings.sfx=0.0
+	verify(World.night_strength(12)==0.0 and World.night_strength(0)==1.0,"day/night")
+	verify(World.night_strength(20)<World.night_strength(21) and World.night_strength(5)>World.night_strength(6),"twilight")
 	var river:=World.new()
 	add_child(river)
 	river.tiles.resize(World.W*World.H)
@@ -25,7 +27,7 @@ func _ready()->void:
 	for x in World.W:
 		var idx:=x+World.W*(23+x/24)
 		verify(drawn.has(idx) and drawn.has(idx+World.W) and drawn.has(idx-World.W),"river "+str(x))
-	river.free()
+
 	for idx in G.ENDINGS.size():
 		var theme=G._get_track(G.TRACKS.size()+idx)
 		verify(theme!=null and theme.loop and theme.get_length()>23.5,"ending "+str(idx))
@@ -34,6 +36,12 @@ func _ready()->void:
 		verify(clip is AudioStreamWAV and clip.get_length()>1.0,"voice "+animal)
 	for profile in G.ART_LEVELS:
 		G.choose_profile(profile)
+		for q in 4:
+			river.time_s=q*3*G.DAY_LEN
+			for kind in 4:
+				for stage in 3:
+					var spr:=river.growth_art(kind,stage/3.0)
+					verify(spr.row==G.texture_slot()*4+q and spr.fr==kind*3+stage and spr.tex.get_size()==Vector2(768,768),"plant stages")
 		var village_art:=preload("res://scripts/skins.gd").atlas("village")
 		verify(village_art.get_size()==Vector2(324,96)*(G.texture_slot()+1),"mill/ram/stump tier")
 		var atlas:=preload("res://scripts/skins.gd").atlas("livestock")
@@ -42,6 +50,7 @@ func _ready()->void:
 		for endless in [false,true]:
 			for level in 3:
 				run_case(endless,level,profile)
+	river.free()
 	for mode in [false,true]: check_village(mode)
 	var village:=World.new()
 	add_child(village)
@@ -93,7 +102,7 @@ func _ready()->void:
 	var gems:int=fort.stronghold.data.get("gems",0)
 	for turn in 2:
 		fort.stronghold.launch()
-		verify(fort.raiders_alive()==240,"240 raiders")
+		verify(fort.raiders_alive()==80,"80 raiders")
 		fort.tracking_targets=true
 		fort.target_count=-1
 		var intruders:=fort.animals.filter(func(unit):return unit.raider and unit.alive)
@@ -151,7 +160,7 @@ func run_case(endless:bool,level:int,profile:int)->void:
 	else: w._start_raid()
 	var n:=w.raiders_alive()
 	verify(w.diamond().get_width()==[12,24,36][G.texture_slot()],tag+" gem")
-	verify(n==[16,24,48][level] and w.wave_title().ends_with(str(n)),tag+" raid")
+	verify(n==[12,15,18][level] and w.wave_title().ends_with(str(n)),tag+" raid")
 	var d:Dictionary=JSON.parse_string(JSON.stringify(w.to_dict()))
 	var other:=World.new()
 	add_child(other)
@@ -186,13 +195,21 @@ func run_case(endless:bool,level:int,profile:int)->void:
 	d.erase("difficulty")
 	verify(other.load_dict(d) and other.difficulty==1,tag+" legacy")
 	other.free()
+	var hall:Dictionary={}
+	for cell in w.land_cells_near(w.center_of(w.spawn_cell),20,200):
+		if w.can_place("townhall",cell):
+			hall=w.place_building("townhall",cell,true)
+			hall.done=true
+			break
+	verify(not hall.is_empty(),tag+" hall placement")
 	for number in [2,3,4]:
+		hall.lvl=[1,3,2][number-2]
 		for a in w.animals:
 			if a.raider: a.alive=false
 		w.raid_on=false
 		if endless: w.stronghold.launch()
 		else: w._start_raid()
-		var wanted:int=([32,48,96] if number==2 else [80,120,240])[level]
+		var wanted:int=[[12,15,18],[56,68,80],[22,27,32]][number-2][level]
 		verify(w.raid_wave==number and w.raiders_alive()==wanted,tag+" wave "+str(number))
 	var actor:Villager=w.villagers[0]
 	var logger:=Villager.from_dict(actor.to_dict(),w)
@@ -233,7 +250,7 @@ func run_case(endless:bool,level:int,profile:int)->void:
 	verify(ui.visible_flake(mask,Vector2(16,16),4) and not ui.visible_flake(mask,Vector2(30,16),4) and not ui.visible_flake(mask,Vector2(-1,16),1),tag+" fog")
 	var sun=preload("res://scripts/sun_layer.gd")
 	verify(sun.strength(12,"clear",G.texture_slot())==(0.0 if profile==0 else 1.0) and sun.strength(22,"clear",G.texture_slot())==0.0,tag+" daylight")
-	w.time_s=G.DAY_LEN*500-0.01
+	w.time_s=G.DAY_LEN*[60,120,250][level]-0.01
 	verify(not w.reached_goal(),tag+" premature")
 	w._sim(0.02)
 	verify(w.won==(not endless) and w.frozen==(not endless),tag+" victory")

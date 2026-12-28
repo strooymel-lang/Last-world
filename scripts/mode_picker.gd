@@ -48,7 +48,9 @@ func _ready() -> void:
 	cancel.text = "Назад"
 	cancel.pressed.connect(back.emit)
 	add_child(cancel)
-	for level in ["Лёгкая","Средняя","Тяжёлая"]: difficulty.add_item(level)
+	for level in G.DIFFICULTIES: difficulty.add_item(level)
+	difficulty.add_theme_font_size_override("font_size",19)
+	difficulty.item_selected.connect(func(_level): cards[0].queue_redraw())
 	difficulty.select(1)
 	play.text="Играть"
 	add_child(difficulty)
@@ -94,6 +96,13 @@ func _paint_card(card:Button,i:int) -> void:
 	card.draw_colored_polygon(vertices,fill)
 	card.draw_polyline(vertices,rim,2*k,true)
 	card.draw_string(FONT,Vector2(0,52*k),NAMES[i].to_upper(),HORIZONTAL_ALIGNMENT_CENTER,card.size.x,int(28*k),rim)
+
+	if i<2:
+		var goal: int=G.VICTORY_DAYS[difficulty.selected]
+		var caption:="Выжить %d дней"%goal if i==0 else "Без ограничения дней"
+		card.draw_rect(Rect2(36*k,425*k,352*k,72*k),Color("20150ffa"))
+		card.draw_rect(Rect2(36*k,425*k,352*k,72*k),rim,2*k)
+		card.draw_string(ThemeDB.fallback_font,Vector2(36,471)*k,caption,HORIZONTAL_ALIGNMENT_CENTER,352*k,maxi(12,int(27*k)),rim)
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color(0.02,0.04,0.07,0.79))

@@ -9,13 +9,13 @@ var won := false
 var difficulty := 1
 
 func wave_size() -> int:
-	return G.WAVES[difficulty][clampi(raid_wave-1,0,2)]
+	return G.WAVES[difficulty][max_bld_level()-1]
 
 func wave_title(active:=-1) -> String:
 	return "Волна №%d   ·   Врагов: %d" % [raid_wave,active if active>=0 else raiders_alive()]
 
 func reached_goal() -> bool:
-	return stronghold==null and time_s>=G.VICTORY_DAYS*G.DAY_LEN and not villagers.is_empty()
+	return stronghold==null and time_s>=G.VICTORY_DAYS[difficulty]*G.DAY_LEN and not villagers.is_empty()
 
 signal hint_posted(text: String)
 signal banner(text: String, kind: String)
@@ -4146,7 +4146,7 @@ func _update_visuals(delta: float) -> void:
 		col = col.lerp(Color(0.62, 0.66, 0.8), 0.5) if (col.r + col.g + col.b) / 3.0 < 0.6 else col
 	if mod_node != null:
 		mod_node.color = col
-	night_f = clampf((0.85 - (col.r + col.g + col.b) / 3.0) / 0.45, 0.0, 1.0)
+	night_f = night_strength(h)
 	var cc2 := Vector2.ZERO
 	var vr := 1e9
 	if camera != null:
@@ -4156,6 +4156,10 @@ func _update_visuals(delta: float) -> void:
 		_apply_light_budget(cc2, vr, light_acc)
 		light_acc=0.0
 
+
+static func night_strength(h:float)->float:
+	# Дневная гроза затемняет ландшафт, но не включает освещение домов.
+	return 1.0-smoothstep(4.5,7.0,h)+smoothstep(19.0,22.0,h)
 
 func _apply_light_budget(cc2: Vector2, vr: float, delta: float) -> void:
 	# Godot рисует не больше ~16 источников 2D-света на один объект (а мир - один объект).
@@ -4791,6 +4795,16 @@ func _tree_snow(v: int, dead := false) -> Texture2D:
 	return G.tex("o_pine_snow" if v%6 < 3 else "o_oak_snow")
 
 
+const GROWTH_STAGES:=preload("res://assets/growth_stages.png")
+
+func growth_art(kind:int,progress:float) -> Dictionary:
+	# Сосна, лиственное дерево, куст, грибы. Общий низ кадров удерживает корни на месте.
+	var stage:=clampi(int(progress*3),0,2)
+	var tier:=G.texture_slot()
+	var span:=float([52,60,64][tier])
+	return {"tex":GROWTH_STAGES,"snow":null,"fw":64,"fh":64,"fr":kind*3+stage,
+		"row":tier*4+season(),"size":Vector2.ONE*span,"drop":span/64.0}
+
 func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 	for st in stumps:
 		var sx := int(st.x)
@@ -4800,15 +4814,15 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 		if objs[sy*W+sx]!=null: continue
 		var bc := Vector2(sx * T + T * 0.5, sy * T + 30)
 		var tt := float(st.t)
-		var look:=_obj_art({"t":"tree","v":st.v})
 		if tt<=15.0:
+			var look:=_obj_art({"t":"tree","v":st.v})
 			var k:=Skins.scale()
 			_blit(Skins.atlas("village"),Rect2(Vector2(118,30)*k,Vector2(20,14)*k),Vector2(20,14)*(float(look.fw)/64.0),bc+Vector2(0,1))
 		if selected.get("kind","")=="remains" and is_same(selected.ref,st):
 			draw_arc(bc-Vector2(0,3),10,0,TAU,20,Color("f0c669"),1.5)
 		if tt>15:
-			look.size=Vector2(look.fw,look.fh)*lerpf(0.21,1.0,smoothstep(15,60,tt))
-			_put_obj_art(self,"tree",look,bc,Color.WHITE)
+			var young:=growth_art(1 if deciduous(int(st.v)) else 0,(tt-15.0)/45.0)
+			_put_obj_art(self,"young",young,bc,Color.WHITE)
 
 # Круг одной общей картинкой: в отличие от draw_circle такие круги собираются в один вызов отрисовки.
 static var disc_tex: Texture2D
@@ -4908,7 +4922,7 @@ func _obj_art(o: Dictionary) -> Dictionary:
 	if t in ["bush","mush"] and int(o.amt)<int(G.OBJ[t].amt):
 		var period:float=(40.0 if t=="bush" else 70.0)*(3 if season()==3 else 1)
 		var progress:float=(int(o.amt)+clampf(float(o.get("rg",0))/period,0,1))/float(G.OBJ[t].amt)
-		a.size=a.get("size",Vector2(a.fw,a.fh))*lerpf(0.38,1.0,progress)
+		return growth_art(2 if t=="bush" else 3,progress)
 	return a
 
 
@@ -4966,7 +4980,7 @@ func _put_obj_art(canvas: CanvasItem, t: String, look: Dictionary, bc: Vector2, 
 				if white>0.0: canvas.draw_texture_rect_region(grove_atlas,dest,grove_sources[look.snow][frame_id],mod if covered else Color(mod,white))
 				return
 	# у новых деревьев снежный вариант - целая картинка: под полным снегом вторую не рисуем
-	if t=="bush":
+	if t=="bush" and look.tex==NATURE6:
 		if season()==0: mod*=Color(1.12,1.14,0.9)
 		elif season()==2: mod*=Color(1.52,0.74,0.48)
 		elif season()==3: mod*=Color(0.83,0.76,0.69)
@@ -5754,7 +5768,7 @@ func _draw_building(b: Dictionary) -> void:
 		_draw_campfire(b)
 		return
 	var info: Dictionary = G.BUILD[b.type]
-	var brot: int = int(b.get("rot", 0))
+	var brot: int = 0 if fixed_roof(b.type) else int(b.get("rot", 0))
 	var tex_name: String = str(info.tex)
 	var blv: int = mini(int(b.get("lvl", 1)), 3)
 	if b.type=="gate":
@@ -5830,7 +5844,7 @@ func _draw_building(b: Dictionary) -> void:
 				var chimney := Vector2(14 if b.type == "house" else 30, 12 if b.type == "house" else 6)
 				if G.settings.motion >= 2:
 					smoke_at(chimney+Vector2(0,-fh),Color("d4d4db"),0.8)
-			if night_f > 0.05 and G.settings.light >= 2 and b.type == "house":
+			if night_f > 0.05 and b.type == "house":
 				for dx in [-20,17]:
 					draw_texture_rect(G.tex("glow"),Rect2(dx-16,-34,32,32),false,Color(1,0.53,0.12,0.55*night_f))
 			draw_set_transform(Vector2.ZERO,0,Vector2.ONE)

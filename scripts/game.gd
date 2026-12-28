@@ -348,7 +348,7 @@ func _defeat()->void:
 	var flash:=art.create_tween()
 	flash.tween_method(func(t:float):fx.set_shader_parameter("progress",t),0.0,1.0,1.35)
 	flash.tween_callback(func():art.material=null)
-	var cycle:=sparks.create_tween().set_loops()
+	var cycle:=sparks.create_tween()
 	cycle.tween_method(func(t:float):
 		sparks.set_meta("time",t)
 		sparks.queue_redraw()
@@ -406,11 +406,11 @@ func _on_game_over() -> void:
 	var material_fx:=ShaderMaterial.new()
 	material_fx.shader=sweep
 	emblem.material=material_fx
-	var tween:=emblem.create_tween().set_loops()
+	var tween:=emblem.create_tween()
 	tween.tween_method(func(x:float):material_fx.set_shader_parameter("progress",x),-0.2,1.2,1.2)
-	tween.tween_interval(4.0)
+	tween.tween_callback(func():emblem.material=null)
 	var l := Label.new()
-	l.text = "Вы выстояли %d дней."%G.VICTORY_DAYS if world.won else "Все жители погибли. Пережито дней: %d." % world.day_num()
+	l.text = "Вы выстояли %d дней."%G.VICTORY_DAYS[world.difficulty] if world.won else "Все жители погибли. Пережито дней: %d." % world.day_num()
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	box.add_child(l)
 	var leave:=_btn("В главное меню", func(): get_tree().change_scene_to_file("res://scenes/menu.tscn"))

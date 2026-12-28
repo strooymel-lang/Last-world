@@ -4,15 +4,12 @@ const TITLES := ["Стройка у леса", "Ночная стража", "Б�
 const Flight = preload("res://scripts/flight.gd")
 const SHOT := 9.0
 const DRAGON:=preload("res://assets/lobby_red.webp")
-var cast:=preload("res://scripts/ultra.gd").new()
 var c: Control
 var t := 0.0
 var shot := 0
 var origin := Vector2.ZERO
 var scale := 1.0
 var font: Font
-var tiers:=preload("res://scripts/facades.gd").new()
-var nature:=preload("res://scripts/frontier.gd").new()
 var bubble := StyleBoxFlat.new()
 
 
@@ -24,14 +21,6 @@ func _init() -> void:
 
 
 func _sprite(name: String, x: float, y: float, w := 0, h := 0, frame := 0, row := 0, tint := Color.WHITE, flip := false) -> void:
-	if name in ["o_pine","o_oak"]:
-		c.draw_texture_rect(nature.plant(frame+(3 if name=="o_oak" else 0),false),Rect2(x-32,y-80,64,80),false,tint)
-		return
-	var key:=name.trim_prefix("b_")
-	if cast.ART.has(key) and key!="campfire":
-		var idx:int=cast.ART[key]
-		cast.sprite(c,idx,Vector2(x,y),cast.region(idx).size*0.62,flip,tint)
-		return
 	var tex: Texture2D = G.tex(name)
 	if w == 0:
 		w = tex.get_width()
@@ -42,7 +31,7 @@ func _sprite(name: String, x: float, y: float, w := 0, h := 0, frame := 0, row :
 func _person(job: String, x: float, y: float, row: int, moving := true, right := false) -> void:
 	c.draw_circle(Vector2(x, y), 5, Color(0, 0, 0, 0.28))
 	var frame := int(t * 8) % 4 if moving else 0
-	cast.person(c,job.get_slice("_",0),Vector2(x,y),1 if row==3 else 0,frame,not right)
+	_sprite("ch_"+job,x,y,16,24,frame,row,Color.WHITE,not right)
 
 
 func _light(x: float, y: float, radius: float, tint: Color) -> void:
@@ -113,7 +102,9 @@ func _raid() -> void:
 		if u >= 0 and u <= 1:
 			var a := Vector2(-70, -69) if i%2 == 0 else Vector2(-39, 7)
 			var b := Vector2(28, y-9)
-			Flight.draw(c,a,b,u*0.43,0.43)
+			var tip:=Flight.point(a,b,u*0.43,0.43)
+			var prev:=Flight.point(a,b,maxf(0,u*0.43-0.04),0.43)
+			c.draw_line(prev,tip,Color("eed39b"),1.4)
 		elif elapsed >= 3.0 and elapsed < 3.22:
 			c.draw_circle(Vector2(28,y-9), 6.0, Color(1,0.8,0.4,0.6))
 
