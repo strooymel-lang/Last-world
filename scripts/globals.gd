@@ -585,6 +585,7 @@ func flush_feats() -> void:
 	else: push_warning("Не удалось записать достижения")
 
 var active_slot := 0
+var next_story := false
 var endless := false
 var world_title := "Прежний мир"
 

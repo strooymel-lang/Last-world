@@ -136,6 +136,8 @@ func _ready() -> void:
 			return
 	if not ok:
 		world.new_world(randi(),G.endless,false,G.next_difficulty)
+		if G.next_story and not G.endless: world.begin_story()
+		G.next_story=false
 		cam.position = world.center_of(world.spawn_cell)
 	cam.make_current()
 	_clamp_cam()
@@ -156,6 +158,7 @@ func _ready() -> void:
 	perf_note.position = Vector2(12,70)
 	G.graphics_changed.connect(_reset_monitor)
 	_reset_monitor()
+	if not world.story.is_empty(): _setup_story()
 	ambient = Ambient.new()
 	ambient.world = world
 	add_child(ambient)
@@ -890,6 +893,9 @@ func _cycle_speed() -> void:
 
 # =================================================================== панели
 func _close_panel() -> void:
+	if panel_kind=="story" and not over:
+		world.frozen=story_was_frozen
+		world.story.opening=false
 	if over and panel_kind in ["Посёлок погиб","Посёлок процветает"]: return
 	holder.visible = false
 	gesture.reset()
@@ -2078,6 +2084,7 @@ func _process(delta: float) -> void:
 	ui_t -= delta
 	if ui_t <= 0.0:
 		ui_t = 0.25
+		if story_button!=null: _story_status()
 		for row in roster_rows:
 			row[1].text=_roster_text(row[0])
 			row[2].disabled=not row[0].alive
@@ -2373,3 +2380,121 @@ func _offer(page:VBoxContainer,caption:String,price:int,reason:String,action:Cal
 
 func buy_upgrade(key:String)->void:
 	if world.stronghold.buy(key): chronicle()
+
+var story_button:Button
+var story_was_frozen:=false
+var story_last:=-1
+var story_pan:Tween
+
+func _setup_story()->void:
+	story_button=_btn("Глава I",_story_page,206)
+	story_button.name="Chapter"
+	story_button.add_theme_font_size_override("font_size",18)
+	story_button.add_theme_stylebox_override("normal",G._btn_style(Color("251b2bf5"),Color("dcad62")))
+	story_button.add_theme_color_override("font_color",Color("ffda93"))
+	root.add_child(story_button)
+	story_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	story_button.grow_horizontal=Control.GROW_DIRECTION_BEGIN
+	story_button.offset_left=-242
+	story_button.offset_right=-12
+	story_button.offset_top=85
+	story_button.offset_bottom=133
+	_story_status()
+	if world.story.opening: _story_page()
+
+func _story_status()->void:
+	story_button.visible=not holder.visible and build_type=="" and not over
+	var d:=world.story
+	var progress:=int(d.house)+int(d.bread)+int(d.note)+int(world.story_dawn())
+	if d.choice!="": progress=5
+	if progress==story_last: return
+	if progress>story_last and story_last>=0 and progress<=4:
+		_toast("Глава I · "+("Время решить судьбу лодки" if progress==4 else "Выполнено %d из 4"%progress))
+		if get_tree().current_scene==self: save_game(true,true)
+	story_last=progress
+	story_button.text="Глава I  ·  %d / 4"%progress if progress<4 else ("Глава I  ·  Выбор" if progress==4 else "Глава I  ·  Итог")
+
+func _story_line(box:VBoxContainer,line:String,tone:Color=Color("f2e6d3"),size_px:int=20)->void:
+	var label:=Label.new()
+	label.text=line
+	label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size",size_px)
+	label.add_theme_color_override("font_color",tone)
+	box.add_child(label)
+
+func _story_page()->void:
+	if over or world.story.is_empty(): return
+	var d:=world.story
+	var box:=_open_panel("Глава I   /   Последняя надежда","story")
+	story_was_frozen=world.frozen
+	world.frozen=true
+	story_button.hide()
+	box.add_theme_constant_override("separation",10)
+	var gold:=Color("ffcf83")
+	var mint:=Color("91d8b6")
+	if d.opening:
+		_story_line(box,"ЗАПИСЬ ИЗ СУДОВОГО ЖУРНАЛА     •     ДЕНЬ 1",gold,17)
+		_story_line(box,"Вчера нас было сорок. Сегодня у огня сидят четверо. Волна разбила лодку о камни, а вместе с ней унесла и карту.",Color("fff1d2"),23)
+		_story_line(box,"«Видишь каменную трубу за деревьями? Кто-то жил здесь до нас. Я бы хотел знать, почему он ушёл».",mint,22)
+		_story_line(box,"Постройте дом и испеките хлеб. Отправьте жителя к золотой метке и узнайте, что случилось с прежними поселенцами.")
+		box.add_child(_btn("Разбить лагерь",_story_start))
+		return
+	if d.choice!="":
+		_story_line(box,"ГЛАВА ЗАВЕРШЕНА     •     "+("СИГНАЛ" if d.choice=="signal" else "ТИШИНА"),gold)
+		_story_line(box,d.outcome,mint,22)
+		_story_line(box,"На обратной стороне письма проступают слова «Если камень запоёт, уходите до темноты».")
+		_story_line(box,"Продолжайте развивать поселение. Следующая глава пока недоступна.")
+		box.add_child(_btn("Вернуться в поселение",_close_panel))
+		return
+	if d.note:
+		_story_line(box,str(d.reader)+"   /   Обрывок письма",gold,18)
+		_story_line(box,"«Мы три ночи жгли огни на берегу. На четвёртую нам ответили из-под земли. Если увидите лодку, решайте сами, стоит ли зажигать факел».")
+	if world.story_ready():
+		_story_line(box,"У берега качается лодка. В ней человек. Он дважды прикрывает фонарь ладонью и ждёт ответа.",mint,22)
+		box.add_child(_btn("Подать сигнал  ·  принять исследователя",_story_finish.bind("signal")))
+		box.add_child(_btn("Сохранить тишину  ·  дерево +18, лекарства +2",_story_finish.bind("silence")))
+		return
+	var goals:=[["Завершить строительство дома",d.house],["Испечь хлеб у костра",d.bread],["Найти письмо в руинах",d.note],["Дожить до 06:00 второго дня",world.story_dawn()]]
+	for g in goals:
+		_story_line(box,("Готово   ·   " if g[1] else "—   ")+str(g[0]),mint if g[1] else gold)
+	var row:=HBoxContainer.new()
+	box.add_child(row)
+	if not d.house: row.add_child(_btn("Стройка",_show_build,160))
+	if not d.bread: row.add_child(_btn("Испечь хлеб  ·  3 зерна",_story_bake,225))
+	if not d.note: row.add_child(_btn("Показать руины",_story_ruin,188))
+	if not d.note: _story_line(box,"Выберите «Показать руины», затем «Отправить исследовать».",Color("d4c7af"),17)
+	if d.bread and d.house and d.note: row.add_child(_btn("Продолжить игру",_close_panel,210))
+
+func _story_start()->void:
+	world.story.opening=false
+	_close_panel()
+	_story_page()
+	if get_tree().current_scene==self: save_game(true,true)
+
+func _story_bake()->void:
+	_close_panel()
+	if world.craft_queue.any(func(q):return q.id=="bread"):
+		_toast("Хлеб уже в очереди")
+		return
+	var error:=world.start_craft("bread")
+	_toast("Хлеб отправлен на выпечку" if error.is_empty() else error)
+
+func _story_ruin()->void:
+	_close_panel()
+	var c:=Vector2i(world.story.x,world.story.y)
+	var o=world.obj_at(c)
+	if o==null or o.t!="ruin" or o.amt<1: return
+	if story_pan!=null and story_pan.is_valid(): story_pan.kill()
+	story_pan=cam.create_tween()
+	story_pan.tween_property(cam,"position",world.center_of(c),0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	story_pan.tween_callback(_clamp_cam)
+	world.selected={"kind":"obj","ref":o}
+	_show_card()
+
+func _story_finish(option:String)->void:
+	if not world.story_decide(option):
+		_toast("Нужно место на складе или свободная клетка у поселения.")
+		return
+	_story_page()
+	_story_status()
+	if get_tree().current_scene==self and not save_game(true): _toast("Сохраните мир через меню.")

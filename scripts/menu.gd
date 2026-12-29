@@ -64,10 +64,11 @@ func _ornament(button: Button, main: bool) -> void:
 	if button.disabled:
 		color = Color("756959")
 	var middle := button.size.y/2
+	var span:=21 if button.size.x<320 else 55
 	for side in [-1,1]:
 		var inward := Vector2(-side,0)
 		var p := Vector2(29 if side<0 else button.size.x-29,middle)
-		button.draw_line(p+inward*11,p+inward*55,Color(color,0.48),1.0)
+		button.draw_line(p+inward*11,p+inward*span,Color(color,0.48),1.0)
 		button.draw_line(p-inward*10,p-inward*21,color,1.0)
 		button.draw_polyline(PackedVector2Array([p+Vector2.UP*12,p+inward*7,p+Vector2.DOWN*12,p-inward*7,p+Vector2.UP*12]),color,1.3,true)
 		button.draw_colored_polygon(PackedVector2Array([p+Vector2.UP*6,p+inward*3,p+Vector2.DOWN*6,p-inward*3]),color)
@@ -142,7 +143,20 @@ func _ready() -> void:
 	btn_new.text = "Новая игра"
 	btn_new.custom_minimum_size = Vector2(0, 54)
 	btn_new.pressed.connect(_on_new)
-	box.add_child(btn_new)
+	var starts:=HBoxContainer.new()
+	box.add_child(starts)
+	btn_new.size_flags_horizontal=SIZE_EXPAND_FILL
+	starts.add_child(btn_new)
+	var campaign:=Button.new()
+	campaign.name="Story"
+	campaign.text="Сюжет"
+	campaign.size_flags_horizontal=SIZE_EXPAND_FILL
+	starts.add_child(campaign)
+	_style_action(campaign,true)
+	campaign.pressed.connect(func():
+		G.sfx("click")
+		box.hide()
+		archives.show_mode("story"))
 	btn_endless = Button.new()
 	btn_endless.text = "Бесконечные миры"
 	btn_endless.pressed.connect(_play_endless)
@@ -247,6 +261,10 @@ func _play_endless() -> void:
 
 func _on_new() -> void:
 	G.sfx("click")
+	if archives.visible and archives.filter=="story":
+		G.next_difficulty=1
+		archives.start_new(false,"Последняя надежда",true)
+		return
 	from_archive = archives.visible
 	archives.hide()
 	box.hide()

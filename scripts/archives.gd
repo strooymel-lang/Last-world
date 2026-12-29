@@ -10,7 +10,12 @@ var edit_slot:=-1
 var original_name:=""
 var save_name:Button
 
+func is_story(data:Dictionary)->bool:
+	var flag=data.get("story",false)
+	return flag.get("chapter")==1 if flag is Dictionary else flag==true
+
 func mode_name(data:Dictionary)->String:
+	if is_story(data): return "Сюжетный"
 	return ENDLESS if data.get("endless",false) else STANDARD
 
 var list := GridContainer.new()
@@ -132,7 +137,7 @@ func refresh() -> void:
 			if saved.is_empty(): cache[i]={}
 			else:
 				var fort:Dictionary=saved.get("fort",{})
-				cache[i]={"seed":saved.get("seed",0),"kills":fort.get("kills",0),"giants":fort.get("giants",0),"title":saved.get("title","Прежний мир"),"endless":saved.get("endless",false),"time":saved.time,"people":saved.v.size()}
+				cache[i]={"story":is_story(saved),"seed":saved.get("seed",0),"kills":fort.get("kills",0),"giants":fort.get("giants",0),"title":saved.get("title","Прежний мир"),"endless":saved.get("endless",false),"time":saved.time,"people":saved.v.size()}
 		var d:Dictionary=cache.get(i,{}) if exists else {}
 		if exists:
 			name_text = str(d.get("title","Прежний мир" if i==0 else "Мир %d"%(i+1))) if not d.is_empty() else "Ошибка чтения"
@@ -142,14 +147,16 @@ func refresh() -> void:
 		if not exists or not shown(d): continue
 		list.add_child(card(i,d,name_text))
 	slot.select(G.active_slot)
-	header_label.text={"":"ХРОНИКИ   /   15 МИРОВ","standard":"ВЫЖИВАНИЕ   /   МИРЫ","endless":"БЕСКОНЕЧНЫЕ МИРЫ"}[filter]
+	new_row.get_child(0).text="Начать главу I" if filter=="story" else "Новый мир"
+	header_label.text={"story":"СЮЖЕТ   /   ПОСЛЕДНЯЯ НАДЕЖДА","":"ХРОНИКИ   /   15 МИРОВ","standard":"ВЫЖИВАНИЕ   /   МИРЫ","endless":"БЕСКОНЕЧНЫЕ МИРЫ"}[filter]
 	if list.get_child_count()==0:
-		message.text={"":"Пока нет миров. Выбери режим и нажми «Создать».","standard":"Пока нет миров выживания. Нажми «Новый мир».","endless":"Пока нет бесконечных миров. Нажми «Новый мир»."}[filter]
-	elif message.text.begins_with("Пока нет"): message.text=""
+		message.text={"story":"Четверо выживших. Один костёр. А за рекой кто-то зажигает второй.","":"Пока нет миров. Выбери режим и нажми «Создать».","standard":"Пока нет миров выживания. Нажми «Новый мир».","endless":"Пока нет бесконечных миров. Нажми «Новый мир»."}[filter]
+	elif filter=="story" or message.text.begins_with("Пока нет"): message.text=""
 
 # Мир с нечитаемыми данными не имеет режима — показываем в обоих списках, чтобы не потерять.
 func shown(d:Dictionary)->bool:
 	if filter=="" or d.is_empty(): return true
+	if filter=="story" or is_story(d): return filter=="story" and is_story(d)
 	return bool(d.get("endless",false))==(filter=="endless")
 
 func show_mode(value:String)->void:
@@ -255,13 +262,14 @@ func erase_world(i: int) -> void:
 			message.text="Местный мир удалён"
 		else: message.text="Не удалось удалить файл")
 
-func start_new(endless_mode:bool, world_name:String) -> void:
+func start_new(endless_mode:bool, world_name:String, campaign:=false) -> void:
 	var i := G.free_slot()
 	if i<0:
 		message.text="Все 15 мест заняты. Сначала освободи одно место."
 		return
 	G.active_slot=i
 	G.world_title=world_name if not world_name.is_empty() else "Мир %d"%(i+1)
+	G.next_story=campaign and not endless_mode
 	G.endless=endless_mode
 	G.want_continue=false
 	if get_tree().change_scene_to_file("res://scenes/game.tscn")!=OK:

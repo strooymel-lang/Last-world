@@ -15,7 +15,7 @@ func wave_title(active:=-1) -> String:
 	return "Волна №%d   ·   Врагов: %d" % [raid_wave,active if active>=0 else raiders_alive()]
 
 func reached_goal() -> bool:
-	return stronghold==null and time_s>=G.VICTORY_DAYS[difficulty]*G.DAY_LEN and not villagers.is_empty()
+	return story.is_empty() and stronghold==null and time_s>=G.VICTORY_DAYS[difficulty]*G.DAY_LEN and not villagers.is_empty()
 
 signal hint_posted(text: String)
 signal banner(text: String, kind: String)
@@ -77,6 +77,7 @@ var astar := AStarGrid2D.new()
 var paths_cache:={}
 var guard_query:=false
 var astar_ready := false
+var story:Dictionary={}
 var time_s := 0.0
 var weather := "clear"
 var weather_t := 90.0
@@ -1184,6 +1185,7 @@ func _notification(what: int) -> void:
 
 
 func new_world(sd: int, endless := false, garrisoned := false, level := 1) -> void:
+	story={}
 	hint_log.clear()
 	_restore_dialogues({})
 	request_goods("",0)
@@ -1972,6 +1974,10 @@ func rank_needs(list: Array) -> Array:
 
 
 func loot_obj(o: Dictionary, v) -> void:
+	if not story.is_empty() and not story.note and o.t=="ruin" and o.amt>0 and o.x==story.x and o.y==story.y:
+		story.note=true
+		story.reader=v.vname
+		msg("В руинах найдена записка. Откройте журнал главы.")
 	o.amt = 0
 	poi.erase(o)
 	var c := Vector2i(o.x, o.y)
@@ -2464,6 +2470,7 @@ func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 
 func finish_building(b: Dictionary) -> void:
 	if b.done: return
+	if b.type=="house" and not story.is_empty(): story.house=true
 	b.done = true
 	if b.type=="gate": sync_gates()
 	_recruit(b)
@@ -3628,6 +3635,15 @@ func _sim(dt: float) -> void:
 	var in_flight := shots.size()
 	var old_season:=season()
 	time_s += dt
+	if not story.is_empty() and not villagers.is_empty():
+		var sunset:=G.DAY_LEN*0.8
+		var dawn:=G.DAY_LEN*1.25
+		if time_s>=sunset and time_s-dt<sunset:
+			villagers[0].bubble("Видели? Там, на воде, огонёк!",5.0)
+			msg("Сумерки. За деревьями дважды вспыхивает огонь.")
+		if time_s>=dawn and time_s-dt<dawn:
+			villagers[-1].bubble("Лодка у берега. Кто там?",5.0)
+			msg("Рассвет. Проверьте записи в журнале главы.")
 	if not won and reached_goal():
 		won=true
 		frozen=true
@@ -3800,6 +3816,9 @@ func _sim(dt: float) -> void:
 					for k in r.out:
 						add_stock(str(k), int(r.out[k]))
 						made.append("%s +%d (на складе %d)" % [G.RES_NAME[k], int(r.out[k]), get_stock(k)])
+			if not story.is_empty() and q.id=="bread" and not story.bread:
+				story.bread=true
+				if not villagers.is_empty(): villagers[0].bubble("Разделим на четверых. Как дома.",4.0)
 			msg("Готово: " + ", ".join(made))
 			craft_queue.pop_front()
 	_bucket_t -= dt
@@ -4904,6 +4923,12 @@ func _draw() -> void:
 						if horse_rest>0: sleeping_horse(horse_pos,horse_side)
 						else: art.horse(self,horse_pos,horse_side,horse_phase if horse_moving else 0.0,false,0.0,0.0 if horse_moving else horse_wait)
 	for bird in flying: _combat_sprite(bird,false)
+	if not story.is_empty() and not story.note:
+		var mark:=center_of(Vector2i(story.x,story.y))-Vector2(0,51+sin(anim_t*3)*3)
+		var gem:=PackedVector2Array([mark+Vector2.UP*9,mark+Vector2.RIGHT*6,mark+Vector2.DOWN*9,mark+Vector2.LEFT*6])
+		draw_circle(mark,11,Color("28192ee0"))
+		draw_colored_polygon(gem,Color("ffd782"))
+		draw_circle(mark,3,Color("8b4e23"))
 	_draw_falls()
 	for wreck in wrecks:
 		if revealed[wreck.cell]==0 or absf(wreck.p.x-cp.x)>vs.x*0.5+64 or absf(wreck.p.y-cp.y)>vs.y*0.5+96: continue
@@ -6343,7 +6368,7 @@ func to_dict() -> Dictionary:
 	var al: Array = []
 	for a:Animal in animals:
 		if a.alive: al.append(a.to_dict())
-	return {"dialogues":_saved_dialogues(),"dialogue_id":dialogue_id,
+	return {"story":story.duplicate(true),"dialogues":_saved_dialogues(),"dialogue_id":dialogue_id,
 		"ore_version":1,"mined_cells":mined_cells.keys(),"request_res":request_res,"request_left":request_left,"difficulty":difficulty,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
@@ -6352,6 +6377,13 @@ func to_dict() -> Dictionary:
 
 
 func load_dict(d: Dictionary) -> bool:
+	story={}
+	if not d.get("endless",false) and d.get("story") is Dictionary and d.story.get("chapter")==1:
+		story=story_defaults()
+		for key in story:
+			if d.story.has(key): story[key]=d.story[key]
+		story.x=clampi(int(story.x),0,W-1)
+		story.y=clampi(int(story.y),0,H-1)
 	hint_log.clear()
 	_restore_dialogues(d)
 	request_goods("",0)
@@ -6609,3 +6641,53 @@ func materials(cost:Dictionary)->String:
 	for key in cost:
 		if int(cost[key])>0: parts.append("%d %s"%[cost[key],G.RES_NAME.get(key,key)])
 	return ", ".join(parts)
+
+# Кампания хранит только значения, без ссылок на объекты сцены.
+func story_defaults()->Dictionary:
+	return {"chapter":1,"house":false,"bread":false,"note":false,"reader":"","choice":"","x":0,"y":0,"opening":true,"outcome":""}
+
+func begin_story()->void:
+	if stronghold!=null or not story.is_empty(): return
+	story=story_defaults()
+	var origin:=center_of(spawn_cell)
+	for radius in [7,6,5,8,4,9,3]:
+		for i in 32:
+			var c:=spawn_cell+Vector2i((Vector2.from_angle(i*TAU/32)*radius).round())
+			if not _cell_free(c.x,c.y) or not revealed[c.y*W+c.x]: continue
+			if path_any(origin,target_cells(c))==null: continue
+			_put(c.x,c.y,"ruin",0)
+			_set_blocked(c,true)
+			poi.append(obj_at(c))
+			story.x=c.x
+			story.y=c.y
+			return
+	# На тесном острове письмо прибивает к костру.
+	story.note=true
+	story.reader="У костра"
+
+func story_dawn()->bool:
+	return time_s>=G.DAY_LEN*1.25
+
+func story_ready()->bool:
+	return not story.is_empty() and story.house and story.bread and story.note and story_dawn() and story.choice==""
+
+func story_decide(option:String)->bool:
+	if not story_ready() or option not in ["signal","silence"]: return false
+	if option=="signal":
+		var shore:=land_cells_near(center_of(spawn_cell),8,12)
+		if shore.is_empty(): return false
+		var guest:=add_villager(shore[0],"explorer")
+		guest.job_locked=true
+		guest.bubble("Спасибо за свет!",4.0)
+		story.outcome="На рассвете к костру выходит "+guest.vname+". В отряд вступает исследователь. На его карте отмечен ещё один лагерь."
+	else:
+		var timber:=add_stock("wood",18)
+		var meds:=add_stock("medicine",2)
+		if timber<18 or meds<2:
+			take_stock("wood",timber)
+			take_stock("medicine",meds)
+			return false
+		story.outcome="К утру лодка исчезает. Под перевёрнутой скамьёй вы находите тайник. Дерево +18, лекарства +2. На крышке вырезан тот же знак, что и на письме."
+	story.choice=option
+	msg("Глава I завершена. "+str(story.outcome))
+	return true
