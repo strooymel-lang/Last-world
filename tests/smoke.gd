@@ -1561,6 +1561,14 @@ func _ready() -> void:
 			for label in [gs.lbl_time,gs.lbl_pop]:
 				var pixels = label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x
 				check("текст статуса помещается %d" % width, pixels <= label.size.x + 1)
+	gs.root.size.x=1536
+	for frame in 4: await get_tree().process_frame
+	gs.lbl_time.text="День 18 · 12:56 Вечер · Осень · 16°C · Ясно · 120 FPS"
+	gs._fit_status(gs.lbl_time,"Д18 12:56 Осень 16° 120 FPS","12:56 120 FPS")
+	gs.root.size.x=1280
+	for frame in 4: await get_tree().process_frame
+	var clock_label:Label=gs.lbl_time
+	check("Время после сужения панели",clock_label.text.contains("12:56") and clock_label.get_theme_font("font").get_string_size(clock_label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,clock_label.get_theme_font_size("font_size")).x<=clock_label.size.x+1)
 	gs.root.size = initial_size
 	gs.btn_menu.pressed.emit()
 	check("три точки открывают меню",gs.panel_kind == "menu" and gs.holder.visible)

@@ -786,6 +786,7 @@ func _build_ui() -> void:
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		label.clip_text = true
 		status.add_child(label)
+		label.resized.connect(_refit_status.bind(label),CONNECT_DEFERRED)
 	btn_chat = _btn("Чат", _show_chat, 84, "BtnChat", "u_chat")
 	btn_chat.custom_minimum_size.y = 34
 	hb.add_child(btn_chat)
@@ -2145,7 +2146,18 @@ func _process(delta: float) -> void:
 		fx_ctl.queue_redraw()
 
 
+# Container layout can shrink after the counter and pause button text change.
+func _refit_status(label:Label)->void:
+	if not label.has_meta("status_variants") or label.size.x<=0: return
+	var variants:Array=label.get_meta("status_variants")
+	label.text=variants[0]
+	_apply_status(label,variants[1],variants[2])
+
 func _fit_status(label:Label,compact:String,shortest:String)->void:
+	label.set_meta("status_variants",[label.text,compact,shortest])
+	_apply_status(label,compact,shortest)
+
+func _apply_status(label:Label,compact:String,shortest:String)->void:
 	var font:=label.get_theme_font("font")
 	var width:=maxf(label.size.x-6,1)
 	var px:=16
