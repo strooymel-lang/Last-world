@@ -65,6 +65,25 @@ static func run(root)->void:
 		w=scene.world
 		root.check("V6 ручная точка сохраняет новое имя",G.world_title=="V6 переименован")
 		root.check("V6 загрузка ручной точки в новой сцене",w.get_stock("wood")==87)
+		var bad:=d.duplicate(true)
+		bad.cam=[0,1]
+		root.check("V6 обрезанная камера",not G.valid_world(bad))
+		bad.cam=[0,1,0]
+		root.check("V6 нулевой масштаб",not G.valid_world(bad))
+		bad.erase("cam")
+		bad.spawn=[-1,0]
+		root.check("V6 точка за картой",not G.valid_world(bad))
+		G.erase_slot(slot)
+		var path:=G.slot_path(slot)
+		G._stage_file(path,"{")
+		root.check("V6 обрыв записи не занимает слот",not G.slot_exists(slot) and G.read_slot(slot).is_empty() and G.recovered_slot==-1)
+		G._stage_file(path,raw)
+		root.check("V6 восстановление первой записи",G.slot_exists(slot) and G.read_slot(slot).get("stock",{}).get("wood")==92 and G.recovered_slot==slot and FileAccess.file_exists(path))
+		root.check("V6 оповещение ожидает входа после просмотра списка",not G.read_slot(slot).is_empty() and G.restored_staging.has(slot))
+		G._write_atomic(path,JSON.stringify(d))
+		G._stage_file(path,raw)
+		root.check("V6 завершённая запись важнее временной",G.read_slot(slot).stock.wood==87)
+		root.check("V6 миграция старого мира",G.write_slot(slot,JSON.stringify(d)) and JSON.parse_string(FileAccess.get_file_as_string(path)).format==1 and G.read_copy(slot,".1").stock.wood==87)
 	G.erase_slot(slot)
 	root.check("V6 удаление слота вместе с копиями",not G.slot_exists(slot))
 	scene.free()

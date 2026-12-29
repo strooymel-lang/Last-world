@@ -596,6 +596,11 @@ func free_slot() -> int:
 		if not slot_exists(i): return i
 	return -1
 
+func _numbers(values: Array) -> bool:
+	for value in values:
+		if not (value is int or value is float) or not is_finite(float(value)): return false
+	return true
+
 func valid_world(d) -> bool:
 	if not d is Dictionary: return false
 	for key in ["seed","time","spawn","tiles","tvar","rev","weather","weather_t","next_bid","next_vid","event_t","dead","stock","b","v","a","objs","craft"]:
@@ -605,6 +610,9 @@ func valid_world(d) -> bool:
 	for k in ["spawn","b","v","a","objs","craft"]:
 		if not d[k] is Array: return false
 	if d.spawn.size()!=2 or d.v.is_empty() or not d.stock is Dictionary: return false
+	if not _numbers(d.spawn) or d.spawn[0]<0 or d.spawn[0]>=W or d.spawn[1]<0 or d.spawn[1]>=H: return false
+	if d.has("cam"):
+		if not d.cam is Array or d.cam.size()!=3 or not _numbers(d.cam) or d.cam[2]<=0: return false
 	if d.get("endless",false):
 		if not d.get("fort") is Dictionary or not d.fort.has("gate"): return false
 		for axis in d.spawn:
@@ -621,19 +629,32 @@ func valid_world(d) -> bool:
 			if not d.get("endless",false) or beast.enemy not in ["bow","pike","rider","giant"]: return false
 	for b in d.b:
 		if not b is Dictionary or (b.get("type","")!="market" and not BUILD.has(b.get("type",""))): return false
-		if b.get("x",-1)<0 or b.get("y",-1)<0 or b.x+b.get("sx",W+1)>W or b.y+b.get("sy",H+1)>H: return false
+		if not _numbers([b.get("x"),b.get("y"),b.get("sx"),b.get("sy")]): return false
+		if b.sx<=0 or b.sy<=0 or b.get("x",-1)<0 or b.get("y",-1)<0 or b.x+b.get("sx",W+1)>W or b.y+b.get("sy",H+1)>H: return false
 	for o in d.objs:
-		if not o is Array or o.size()<6 or o[0]<0 or o[0]>=W or o[1]<0 or o[1]>=H: return false
+		if not o is Array or o.size()<6 or not _numbers([o[0],o[1]]) or o[0]<0 or o[0]>=W or o[1]<0 or o[1]>=H: return false
 	return true
 
 var recovered_slot := -1
+var restored_staging := {}
 var manual_slot := -1
 const COPIES := ["", ".1", ".2", ".3", ".manual"]
 
 func slot_exists(i:int) -> bool:
 	for suffix in COPIES:
 		if FileAccess.file_exists(slot_path(i)+suffix): return true
-	return false
+	return not _orphan(i).is_empty()
+
+# Only a complete, checksummed staging file can rescue an interrupted first save.
+func _orphan(i:int)->Dictionary:
+	var path:=slot_path(i)+".tmp"
+	if not FileAccess.file_exists(path): return {}
+	var raw:=FileAccess.get_file_as_string(path)
+	var parsed:=JSON.new()
+	if parsed.parse(raw)!=OK: return {}
+	var packet=parsed.data
+	if not packet is Dictionary or not packet.has("payload"): return {}
+	return _decode_slot(i,raw)
 
 func _decode_slot(i:int, raw:String) -> Dictionary:
 	var parsed := JSON.new()
@@ -653,12 +674,20 @@ func read_copy(i:int, suffix:String) -> Dictionary:
 	return _decode_slot(i,FileAccess.get_file_as_string(file))
 
 func read_slot(i: int) -> Dictionary:
+	recovered_slot=-1
 	for suffix in COPIES:
 		var d:=read_copy(i,suffix)
 		if not d.is_empty():
 			recovered_slot=i if suffix!="" else -1
 			return d
-	return {}
+	var staged:=_orphan(i)
+	if not staged.is_empty():
+		var path:=slot_path(i)
+		# Do not let the next autosave truncate the only recoverable copy.
+		if not _move_file(path+".tmp",path): return {}
+		restored_staging[i]=true
+		recovered_slot=i
+	return staged
 
 func write_snapshot(i:int, snapshot:Dictionary)->bool:
 	# This dictionary belongs to the worker only.
@@ -709,6 +738,7 @@ func has_save() -> bool:
 	return false
 
 func erase_slot(i:int) -> bool:
+	restored_staging.erase(i)
 	for suffix in [".3",".2",".1",".manual",""]:
 		var file:=ProjectSettings.globalize_path(slot_path(i)+suffix)
 		if FileAccess.file_exists(file+".tmp") and DirAccess.remove_absolute(file+".tmp")!=OK: return false

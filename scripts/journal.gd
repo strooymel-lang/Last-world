@@ -94,7 +94,7 @@ func open(stats:bool,cache:Dictionary) -> void:
 	nav.add_child(worlds)
 	worlds.add_item("Все профессии",15)
 	for i in 15:
-		if cache.get(i,{}).get("people",0)>0 and FileAccess.file_exists(G.slot_path(i)):
+		if cache.get(i,{}).get("people",0)>0 and G.slot_exists(i):
 			worlds.add_item("%02d   %s"%[i+1,cache[i].title],i)
 	_button(nav,"‹  Ранее",_flip.bind(-1))
 	_button(nav,"Далее  ›",_flip.bind(1))

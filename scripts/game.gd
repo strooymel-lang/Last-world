@@ -205,7 +205,9 @@ func _load_game() -> bool:
 	G.manual_slot=-1
 	var d := G.read_copy(G.active_slot,".manual") if manual else G.read_slot(G.active_slot)
 	if d.is_empty(): return false
-	if not manual and G.recovered_slot==G.active_slot:
+	if not manual and G.restored_staging.erase(G.active_slot):
+		call_deferred("_toast","Мир восстановлен после прерванной записи")
+	elif not manual and G.recovered_slot==G.active_slot:
 		call_deferred("_toast","Мир восстановлен из резервной копии")
 	# A manual checkpoint restores progress but keeps the current world name.
 	if manual:
