@@ -687,9 +687,25 @@ func _restore_dialogues(data:Dictionary) -> void:
 		dialogue_id=maxi(dialogue_id,int(data.dialogue_id))
 
 
+static func repeat_key(line:String)->String:
+	if line.begins_with("Готово: "): return line.get_slice(" (на складе",0)
+	if line.contains(": приказ в очереди ("): return line.get_slice(" (",0)
+	return ""
+
 func add_chat(who: String, text: String) -> void:
+	var key:=repeat_key(text)
+	if who=="" and key!="" and not chat_log.is_empty():
+		var prev:Dictionary=chat_log.back()
+		var now:=Time.get_ticks_msec()
+		if prev.get("key","")==key and now-int(prev.ms)<8000:
+			prev.n+=1
+			prev.t=text+" ×"+str(prev.n)
+			prev.ms=now
+			prev.h=hour()
+			chat_ver+=1
+			return
 	chat_ver += 1
-	chat_log.append({"d": day_num(), "h": hour(), "w": who, "t": text, "ms": Time.get_ticks_msec()})
+	chat_log.append({"key":key,"n":1,"d": day_num(), "h": hour(), "w": who, "t": text, "ms": Time.get_ticks_msec()})
 	if chat_log.size() > CHAT_LIMIT:
 		chat_log.pop_front()
 	chat_unread = mini(chat_log.size(),chat_unread+1)
@@ -2129,7 +2145,7 @@ func start_hall_upgrade(b: Dictionary) -> String:
 
 
 const UPG_TEX := ["house", "storage", "workshop", "barracks", "sawmill", "mine", "well", "tower", "townhall", "wall", "campfire"]
-const UPGRADABLE := ["house", "storage", "campfire", "well", "workshop", "sawmill", "tower", "wall", "barracks", "mine", "farm"]
+const UPGRADABLE := ["gate", "glasshouse", "clinic", "depot", "pen", "house", "storage", "campfire", "well", "workshop", "sawmill", "tower", "wall", "barracks", "mine", "farm"]
 var upg_cd := 30.0
 
 
@@ -2444,6 +2460,7 @@ func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 func finish_building(b: Dictionary) -> void:
 	if b.done: return
 	b.done = true
+	if b.type=="gate": sync_gates()
 	_recruit(b)
 	if stronghold!=null: stronghold.data.built=int(stronghold.data.get("built",0))+1
 	b.prog = 1.0
@@ -2637,10 +2654,11 @@ func nearest_storage(pos: Vector2) -> Variant:
 
 
 func campfire_lit(b: Dictionary) -> bool:
-	return float(b.get("fuel", 100.0)) > 0.0
+	return weather not in ["rain","storm"] and float(b.get("fuel", 100.0)) > 0.0
 
 
 func fire_needing(v) -> Variant:
+	if weather in ["rain","storm"]: return null
 	if get_stock("wood") < 2:
 		return null
 	var best = null
@@ -3114,7 +3132,7 @@ func find_prey(pos: Vector2) -> Variant:
 			if revealed[c.y * W + c.x] == 0:
 				continue
 			var d: float = a.pos.distance_to(pos)
-			if d < bd:
+			if d < bd and (d<=18 or path_any(pos,[c])!=null):
 				bd = d
 				best = a
 	return best
@@ -3443,7 +3461,7 @@ func sync_gates()->void:
 	gate_alarm=raid_on or gate_hold>0.0
 	alarm_gates.clear()
 	for b in buildings.values():
-		if b.type!="gate": continue
+		if b.type!="gate" or not b.done: continue
 		var cell:=Vector2i(b.x,b.y)
 		_set_blocked(cell,gate_alarm)
 		if gate_alarm:
@@ -3491,7 +3509,19 @@ func _swing_doors(delta: float) -> void:
 		var now: float = door_open.get(gate.id, goal)
 		door_open[gate.id] = move_toward(now, goal, delta * DOOR_SPEED)
 
+func vertical_gate(cell:Vector2i)->bool:
+	var mask:=wall_mask(cell)
+	return (mask&5)!=0 and ((mask&10)==0 or ((mask&5)==5 and (mask&10)!=10))
+
 func _draw_gate(b: Dictionary, level: int, feet: Vector2) -> void:
+	if vertical_gate(Vector2i(b.x,b.y)):
+		draw_set_transform(feet-Vector2(0,16),PI/2)
+		_gate_panels(b,level,Vector2(0,27))
+		draw_set_transform(Vector2.ZERO)
+	else:
+		_gate_panels(b,level,feet)
+
+func _gate_panels(b: Dictionary, level: int, feet: Vector2) -> void:
 	var sheet := Skins.atlas("walls")
 	var open: float = door_open.get(b.id, 0.0 if gate_alarm else 1.0)
 	var size := Vector2(36, 54)
@@ -3548,7 +3578,7 @@ func _process(delta: float) -> void:
 func _separate_villagers() -> void:
 	var bins:={}
 	for v in villagers:
-		if v.inside or not v.alive or v.drowning:
+		if v.inside or not v.alive or v.drowning or v.state=="enter_home":
 			continue
 		# Стройка или перенос могли закрыть клетку под жителем.
 		if not walkable_px(v.pos) and not v.guard_pass(v.pos):
@@ -3705,7 +3735,11 @@ func _sim(dt: float) -> void:
 		if cb.type == "campfire" and cb.done:
 			var fr := 100.0 / G.DAY_LEN
 			if weather == "rain" or weather == "storm":
-				fr *= 2.6
+				cb.fuel = 0.0
+				if lights.has(cb.id):
+					lights[cb.id].energy=0.0
+					lights[cb.id].visible=false
+				continue
 			elif weather == "snow":
 				fr *= 1.4
 			var was: bool = float(cb.get("fuel", 100.0)) > 0.0
@@ -5048,6 +5082,8 @@ func _obj_art(o: Dictionary) -> Dictionary:
 	elif NATURE_COL.has(t):
 		var col:int=NATURE_COL[t]+(1 if t=="bush" and int(o.amt)<=0 else 0)
 		a = {"tex": NATURE6, "snow": NATURE6 if t=="bush" else null, "fw": 80, "fh": 72, "fr": col, "row": G.texture_slot(), "snow_fr": col+2, "size": Vector2(40,36), "drop": 3.0}
+	elif t == "mush" and int(o.amt)>=int(G.OBJ.mush.amt):
+		return growth_art(3,1.0)
 	elif t == "mush" and G.ultra != null:
 		var idx := 8 + (1 if int(o.amt) <= 0 else 0)
 		var tex: Texture2D = art.plant(idx, false)
@@ -5234,6 +5270,15 @@ func _rider_art(v: Villager) -> Array:
 
 
 func _draw_villager(v: Villager) -> void:
+	if v.state=="enter_home":
+		var house=get_building(v.home)
+		if house!=null:
+			var anchor:=v.pos
+			var u:=smoothstep(0,0.38,0.38-v.timer)
+			v.pos+=anchor.direction_to(province.middle(house))*u*18
+			_draw_villager_art(v)
+			v.pos=anchor
+			return
 	if v.hug_t>0 and v.state=="deal":
 		var home_pos:=v.pos
 		var blend_t:=smoothstep(0,0.36,minf(1.2-v.hug_t,v.hug_t))
@@ -5653,6 +5698,8 @@ func _draw_pen(b: Dictionary) -> void:
 	var rect := Rect2(int(b.x)*T, int(b.y)*T, int(b.sx)*T, int(b.sy)*T)
 	var p := 1.0 if b.done else float(b.prog)
 	# калитка открыта, только пока через неё ведут животное
+	if b.done and night_f>0.04:
+		draw_texture_rect(G.tex("glow"),Rect2(rect.get_center()-Vector2(15,4),Vector2(30,30)),false,Color(1,0.65,0.23,0.3*night_f))
 	var opened: bool = b.done and villagers.any(func(v): return v.alive and v.goal=="herd_bring" and int(v.gdata.get("bid",0))==int(b.id) and v.pos.distance_to(rect.get_center())<110.0)
 	PenArt.draw(self, rect, season()==3, opened, Color(1, 1, 1, 0.4 + 0.6 * p))
 	if not b.done:
@@ -5721,6 +5768,8 @@ func _draw_farm(b: Dictionary) -> void:
 	var p := 1.0 if b.done else float(b.prog)
 	_farm_tex(x, y, int(b.sx), int(b.sy), frot, Color(1, 1, 1, 0.4 + 0.6 * p))
 	if b.done:
+		if night_f>0.04:
+			draw_texture_rect(G.tex("glow"),Rect2(x+2,y+2,30,30),false,Color(1,0.65,0.23,0.28*night_f))
 		FarmArt.draw(self, b, 0.0, _field_work(int(b.id),"farm_plant") if int(b.stage)==0 else 0.0)
 		if int(b.lvl)>=3: _windmill(mill_base(b))
 		if float(b.get("upg",0))>0: _seconds_text(Vector2(x+8,y-12),float(b.upg))
@@ -5932,15 +5981,7 @@ func _draw_building(b: Dictionary) -> void:
 	var blv: int = mini(int(b.get("lvl", 1)), 3)
 	if b.type=="gate":
 		if not gate_alarm: tex_name="b_gate_open"
-		# Short rails bridge the vertical cell seams without drawing a wall under the arch.
-		var mask:=wall_mask(Vector2i(b.x,b.y))
-		for sign_y in [-1,1]:
-			if mask & (1 if sign_y<0 else 4):
-				var at:=Vector2(b.x*T+16,b.y*T+T-4)
-				for dx in [-13,13]:
-					var base:=at+Vector2(dx,0)
-					draw_line(base,base+Vector2(0,sign_y*T/2.0),Color("452c24"),4)
-					draw_line(base,base+Vector2(0,sign_y*T/2.0),Color("ad8253"),1)
+
 	if b.type == "wall":
 		tex_name = "b_wall_m%d" % wall_mask(Vector2i(int(b.x), int(b.y)))
 		if blv > 1:
@@ -6041,6 +6082,21 @@ func _draw_building(b: Dictionary) -> void:
 		if not b.type in ["wall","gate"] or (selected.get("kind","")=="building" and is_same(selected.get("ref"),b)):
 			draw_string_outline(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 			draw_string(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.7))
+	if done and b.type in ["depot","glasshouse","clinic","pen"] and blv>1:
+		# Укреплённая обвязка, медные крепления и конёк третьего уровня.
+		var span:=float(b.sx*T)*0.37
+		var metal:=Color("ab7645") if blv==2 else Color("c8cbd0")
+		for side in [-1,1]:
+			var foot:=Vector2(bx+span*side,by-5)
+			draw_rect(Rect2(foot-Vector2(2,13),Vector2(4,14)),Color("493124"))
+			for j in 2+G.texture_slot():
+				draw_rect(Rect2(foot-Vector2(2,3*j+2),Vector2(4,2)),metal)
+		if blv==3:
+			draw_line(Vector2(bx-span,by-5),Vector2(bx+span,by-5),metal.darkened(0.35),2)
+	if done and night_f>0.04 and b.type!="campfire":
+		var power:=0.14 if b.type in ["wall","farm","pen"] else (0.62 if b.type in ["tower","clinic","townhall"] else 0.38)
+		var lamp:=Vector2(bx,by-minf(26,fh*0.32))
+		draw_texture_rect(G.tex("glow"),Rect2(lamp-Vector2(19,19),Vector2(38,38)),false,Color(1,0.65,0.23,power*night_f))
 	if done and float(b.upg) > 0.0:
 		# новый уровень выкладывается поверх старого по кирпичику
 		var next_lv: int = mini(blv + 1, 3)
@@ -6050,7 +6106,7 @@ func _draw_building(b: Dictionary) -> void:
 		if next_lv > 1 and (UPG_TEX.has(b.type) or b.type == "wall"):
 			next_name += "_%d" % next_lv
 		var next_art := _building_art(b, next_lv, G.tex(next_name), fw, fh)
-		if not next_art.is_empty():
+		if not next_art.is_empty() and not (b.type=="gate" and vertical_gate(Vector2i(b.x,b.y))):
 			_draw_bricks(next_art[0], next_art[1], next_art[2], Vector2(bx, by).round(), bflip, 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t)),b.type in ["clinic","glasshouse"])
 		var scf: Texture2D = G.tex("b_scaffold")
 		var scw: float = maxf(int(b.sx) * T, 32)
@@ -6107,13 +6163,16 @@ func _draw_overlay() -> void:
 		var preview := ("b_wall_m%d" % wall_mask(c)) if t == "wall" else str(info.tex)
 		if ghost.has("move"):
 			var original = get_building(int(ghost.move))
+			if original!=null and t=="gate": level=int(original.lvl)
 			if original != null and original.lvl > 1 and UPG_TEX.has(t):
 				level = int(original.lvl)
 				preview += "_%d" % level
 		var tex: Texture2D = G.tex(preview)
 		var fw: int = 32 if t == "campfire" else tex.get_width()
 		var bc := Vector2((c.x + sx * 0.5) * T, (c.y + sy) * T - 2)
-		if t == "pen":
+		if t=="gate":
+			_draw_gate({"x":c.x,"y":c.y,"id":-1},level,bc)
+		elif t == "pen":
 			PenArt.draw(self, Rect2(c.x*T, c.y*T, sx*T, sy*T), season()==3, false, Color(1, 1, 1, 0.6))
 		elif t == "farm":
 			_farm_tex(c.x * T, c.y * T, sx, sy, grot, Color(1, 1, 1, 0.6))
@@ -6370,7 +6429,7 @@ func load_dict(d: Dictionary) -> bool:
 		villagers.append(Villager.from_dict(vd, self))
 	# вернуть смены в забое; если шахты нет — житель выходит наружу
 	for v in villagers:
-		if not v.inside: continue
+		if not v.inside or v.state=="sleep": continue
 		var shaft = get_building(v.claim_b)
 		if shaft!=null and shaft.done: shaft.users=int(shaft.users)+1
 		else: v.interrupt()

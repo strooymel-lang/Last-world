@@ -225,7 +225,7 @@ func finish_lane(v)->void:
 # Each junction shares its boundary points with adjacent cells. Bend through
 # corners and bake soft dirt, gravel and scattered moss only once per shape.
 func _trail_tile(mask:int,variant:int)->Texture2D:
-	var tier:=G.art_slot()
+	var tier:=G.texture_slot()
 	var key:=(tier*256+mask)*3+variant
 	if trail_tiles.has(key): return trail_tiles[key]
 	var ends:=PackedVector2Array()
@@ -566,8 +566,16 @@ func behave(a,dt:float)->void:
 	var next:Vector2=a.pos.move_toward(a.target,a.STATS[a.kind].speed*dt)
 	if next.x<16 or next.y<16 or next.x>=w.W*32-16 or next.y>=w.H*32-16 or (a.kind!="bird" and not open_water(next)):
 		if a.kind!="bird":
-			a.target=a.home
-			a.timer=1.25 if a.pos.distance_to(a.home)>8 else 0.0
+			a.timer=0.0
+			a.moving=false
+			var heading:Vector2=a.pos.direction_to(a.target)
+			if heading==Vector2.ZERO: heading=Vector2.RIGHT
+			for turn in [1.57,-1.57,2.36,-2.36,PI,0.78,-0.78]:
+				var course:=heading.rotated(turn)
+				if open_water(a.pos+course*8) and open_water(a.pos+course*26):
+					a.target=a.pos+course*26
+					a.timer=1.4
+					break
 			return
 		a.timer=0
 		return
@@ -685,6 +693,9 @@ func raid()->void:
 	if w.stronghold!=null and w.stronghold.data.get("growth",false) and not w.stronghold.data.get("armed",false): return
 	var p:Vector2=w.center_of(w.spawn_cell)
 	var depot=w.nearest_building_of(p,["storage"])
+	if w.is_night():
+		var target_building=w.nearest_building_of(p,["house","tower"])
+		if target_building!=null and w.path_any(p,w.access_cells(target_building))!=null: depot=target_building
 	if depot==null: depot=w.nearest_building_of(p,["house","workshop","wall"])
 	if depot==null or threat(p)!=null: return
 	var doors:Array=w.access_cells(depot)
@@ -762,10 +773,10 @@ func rob(a,dt:float)->void:
 	else:
 		if b.type=="storage" and not job.get("stolen",false):
 			job.stolen=true
-			for item in ["gold","medicine","bread","iron","wood"]:
+			for item in ["gold","iron","wood"]:
 				var n:=mini(w.get_stock(item),3)
 				if n>0 and w.take_stock(item,n):
-					job.loot[item]=n
+					job.loot[item]=int(job.loot.get(item,0))+n
 					w.fx_text(a.pos,"−"+w.materials({item:n}),Color("ffb062"))
 					w.msg("Украдено · %s ×%d"%[G.RES_NAME[item],n])
 					break
@@ -901,7 +912,18 @@ func blast(p:Vector2,attacker)->void:
 		var d:=distance_to_site(p,b)
 		if d>=38 or not b.done: continue
 		var damage:=60 if d<1 else 22
+		var robbery:bool=attacker is Animal and attacker.kind=="bandit" and b.type in ["house","tower"] and w.buildings.has(b.id)
 		strike(b,damage)
+		if robbery and not w.buildings.has(b.id):
+			if not attacker.robbery.has("loot"): attacker.robbery.loot={}
+			var lost:=0
+			for item in G.RES_ORDER:
+				if item in ["axe","pickaxe","spear","sword","bread","medicine"]: continue
+				var n:=floori(w.get_stock(item)*7.0/100.0)
+				if n>0 and w.take_stock(item,n):
+					attacker.robbery.loot[item]=int(attacker.robbery.loot.get(item,0))+n
+					lost+=n
+			w.msg("Разбойник разрушил "+G.BUILD[b.type].name+". Потеряно ресурсов: "+str(lost))
 		w.fx_text(middle(b),"−%d"%damage,Color.ORANGE)
 
 const BOLT_DAMAGE:=45.0

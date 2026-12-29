@@ -442,6 +442,39 @@ func _strain(dt: float) -> void:
 		fatigue = minf(100.0, fatigue + dt)
 
 
+var escort_check:=0.0
+
+func _escort()->bool:
+	var selected=null
+	var best:=INF
+	for guard in w.villagers:
+		if not guard.alive or not G.is_fighter(guard.prof) or guard.inside or guard.hp<50 or guard.drowning or guard.hunger<18 or guard.thirst<18 or guard.energy<15: continue
+		if not guard.order.is_empty() or not guard.order_q.is_empty() or guard.post!=0: continue
+		if guard.goal=="escort":
+			if guard.gdata.get("leader",-1)==id:
+				selected=guard
+				break
+			continue
+		if guard.state!="idle" and guard.goal!="patrol": continue
+		var distance:float=guard.pos.distance_squared_to(pos)
+		if distance<best:
+			best=distance
+			selected=guard
+	if selected==null: return false
+	if selected.goal=="escort" and selected.pos.distance_to(pos)<40: return true
+	var route=w.path_any(selected.pos,[cell()])
+	if route==null: return false
+	selected.interrupt()
+	selected.act="Сопровождает "+vname
+	return selected._go(route,"escort",{"leader":id})
+
+func _return_trip()->void:
+	var route=w.path_any(pos,[w.spawn_cell])
+	if route!=null and _go(route,"return_trip",{}):
+		act="Возвращается в поселение"
+		return
+	_idle(0.5)
+
 func tick(dt: float) -> void:
 	if not alive:
 		return
@@ -496,7 +529,33 @@ func tick(dt: float) -> void:
 				interrupt()
 	if hp <= 0.0:
 		return
+	if goal=="escort" and (w.raid_on or hunger<18 or thirst<18 or energy<15 or not G.is_fighter(prof)):
+		interrupt()
+	if goal=="escort" or (prof=="explorer" and goal in ["loot","explore","return_trip"] and order.is_empty()):
+		escort_check-=dt
+		if escort_check<=0:
+			escort_check=0.48
+			if goal=="escort":
+				var threat=w.nearest_hostile(pos,145)
+				if threat!=null and _start_hunt(threat): return
+				if not w.villagers.any(func(v):return v.id==gdata.get("leader",-1) and v.alive and v.goal in ["explore","loot","return_trip"]):
+					_return_trip()
+					return
+			elif not _escort() and goal!="return_trip":
+				_return_trip()
+				return
 	match state:
+		"enter_home":
+			timer-=dt
+			var house=w.get_building(home)
+			if house==null or not house.done or cell()!=w.entrance(house):
+				_idle(0.3)
+			elif timer<=0:
+				state="sleep"
+				inside=true
+				act="Спит дома"
+		"escort_wait":
+			travelling=false
 		"idle":
 			timer -= dt
 			if timer <= 0.0:
@@ -917,10 +976,10 @@ func _seek_food() -> bool:
 func _seek_sleep() -> bool:
 	var hb = w.get_building(home)
 	if hb != null and hb.done:
-		var p = _visit(hb)
+		var p = w.path_any(pos,[w.entrance(hb)])
 		if p != null:
 			act = "Идёт спать"
-			return _go(p, "sleep_home", {})
+			return _go(p, "sleep_home", {"bid":home})
 	var fb = w.nearest_building_of(pos, ["campfire"])
 	if fb != null:
 		var p2 = _visit(fb)
@@ -1078,6 +1137,9 @@ func _do_job() -> bool:
 			var th = w.nearest_hostile(pos, 260.0)
 			if th != null:
 				return _start_hunt(th)
+			if prof=="archer" and arrows>0 and w.short_of_food() and not w.raid_on:
+				for bird in w.animals:
+					if bird.kind=="bird" and _start_hunt(bird): return true
 			var bb = w.nearest_building_of(pos, ["barracks", "tower"])
 			if bb == null:
 				return false
@@ -1341,6 +1403,7 @@ func _job_explore() -> bool:
 	var t = w.find_explore(pos, id)
 	if t == null:
 		return false
+	if not _escort(): return false
 	if t.kind == "loot":
 		var o = t.obj
 		var p = w.path_any(pos, w.target_cells(Vector2i(o.x, o.y)))
@@ -1464,9 +1527,16 @@ func _arrive() -> void:
 		"shore":
 			_idle(0.3)
 		"sleep_home":
-			inside = true
-			state = "sleep"
-			act = "Спит дома"
+			var house=w.get_building(home)
+			if house==null or not house.done or cell()!=w.entrance(house) or not w.walkable_px(pos):
+				_idle(0.5)
+				return
+			state="enter_home"
+			timer=0.38
+			act="Заходит домой"
+		"escort":
+			state="escort_wait"
+			timer=0.6
 		"sleep_ground":
 			_start_sleep()
 		"loot":
@@ -1477,7 +1547,7 @@ func _arrive() -> void:
 				_face(gdata.cell)
 				_begin_work("loot", 6.0, "Обыскивает")
 		"explore":
-			_idle(0.8)
+			_return_trip()
 		"patrol", "retreat":
 			_idle(randf_range(1.0, 3.0))
 		"raid":
@@ -1648,7 +1718,7 @@ func _finish_work() -> void:
 			_idle(0.2)
 		"fire":
 			var fb2 = w.get_building(int(gdata.bid))
-			if fb2 != null and w.take_stock("wood", 2):
+			if fb2 != null and w.weather not in ["rain","storm"] and w.take_stock("wood", 2):
 				fb2.fuel = 100.0
 				fb2.ftend = 0
 				w.fx_text(pos, "Костёр · −"+w.materials({"wood":2}), Color(1.0, 0.75, 0.35))
@@ -1671,6 +1741,9 @@ func _finish_work() -> void:
 			if o != null and int(o.amt) > 0:
 				w.loot_obj(o, self)
 			add_skill(prof, 0.1)
+			if prof=="explorer" and order.is_empty():
+				_return_trip()
+				return
 			_idle(0.2)
 		_:
 			_idle(0.2)
@@ -1823,6 +1896,7 @@ func _sleep(dt: float) -> void:
 
 # ------------------------------------------------------------------ охота и бой
 func _can_hunt(a) -> bool:
+	if a!=null and a.kind=="bird" and (prof!="archer" or arrows<=0 or pos.distance_to(a.pos)>G.WARRIOR.archer.reach): return false
 	if a!=null and (a.hostile() or a.raider) and (not G.is_fighter(prof) or not w.defense_zone(a.pos)): return false
 	if prof=="hunter" and (a==null or not a.livestock() or w.raid_on or not w.short_of_food()): return false
 	if a!=null and a.livestock() and prof!="hunter": return false
@@ -1920,6 +1994,10 @@ func _hunt(dt: float) -> void:
 	var d: Vector2 = a.pos - pos
 	var dist := d.length()
 	var reach: float = float(G.WARRIOR[prof].reach) if G.is_warrior(prof) else 24.0
+	if a.kind=="bird" and (prof!="archer" or arrows<=0 or dist>reach):
+		hunt_target=null
+		_idle(0.3)
+		return
 	if prof=="hunter": reach=18.0
 	if prof=="archer" and arrows<=0:
 		if _can_pay(ARROW_COST) and _go_service():
@@ -2026,7 +2104,7 @@ func to_dict() -> Dictionary:
 	var shift:Dictionary={}
 	if inside and state=="work" and work_kind=="mine":
 		shift={"bid":claim_b,"res":str(gdata.res),"left":timer,"tot":work_tot}
-	return {"swim":swim,"drown_clock":drown_clock,"horse_name":horse_name,"dry_time":dry_time,"medicine_cd":medicine_cd,"stone_cd":stone_cd,"mine":shift,"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
+	return {"asleep_home":inside and state=="sleep","swim":swim,"drown_clock":drown_clock,"horse_name":horse_name,"dry_time":dry_time,"medicine_cd":medicine_cd,"stone_cd":stone_cd,"mine":shift,"spartan":spartan,"id": id, "n": vname, "age": age, "hp": hp, "hu": hunger, "th": thirst, "en": energy, "wa": warmth, "fatigue": fatigue,
 		"pr": prof, "locked": job_locked, "job_wait": job_wait, "mounted": mounted,"saddle_distance":saddle_distance,"saddle_rest":saddle_rest, "sk": skills, "x": pos.x, "y": pos.y, "hair": hair, "carry": carry, "tools": tools,"pocket":pocket.duplicate(), "armor": armor, "arrows": arrows, "home": home, "fem": female, "vo": voice, "vp": vpitch}
 
 
@@ -2080,6 +2158,16 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	v.female = bool(d.get("fem", G.NAMES_F.has(v.vname)))
 	v.voice = int(d.get("vo", 1))
 	v.vpitch = float(d.get("vp", 1.0))
+	if d.get("asleep_home",false):
+		var house=world.get_building(v.home)
+		if house!=null and house.type=="house" and house.done:
+			var door:Vector2i=world.entrance(house)
+			if world.in_map(door) and world.walkable_px(world.center_of(door)):
+				v.pos=world.center_of(door)
+				v.inside=true
+				v.state="sleep"
+				v.goal="sleep_home"
+				v.act="Спит дома"
 	var shift:Dictionary=d.get("mine",{})
 	if not shift.is_empty():
 		v.state="work"

@@ -563,8 +563,18 @@ func _cost_text(cost: Dictionary) -> String:
 func _toast(text: String) -> void:
 	if toast_box == null:
 		return
+	var key:=World.repeat_key(text)
+	var count:=1
+	if key!="" and toast_box.get_child_count()>0:
+		var old:=toast_box.get_child(-1)
+		if old.get_meta("batch","")==key:
+			count=int(old.get_meta("count",1))+1
+			toast_box.remove_child(old)
+			old.queue_free()
 	var l := Label.new()
-	l.text = text
+	l.set_meta("batch",key)
+	l.set_meta("count",count)
+	l.text = text+(" ×"+str(count) if count>1 else "")
 	l.add_theme_font_size_override("font_size", 18)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
 	l.add_theme_constant_override("outline_size", 6)
@@ -1939,15 +1949,23 @@ func _order(kind: String) -> void:
 
 
 # =================================================================== кадр
-const NIGHT_WARNING := "Ночью могут напасть бандиты. Постройте вышку или казарму для защиты поселения"
+const NIGHT_WARNING := "Срочно постройте минимум четыре вышки!"
 # Раз за игровой день, днём и только когда не заслоняет другое объявление.
+static func needs_towers(sites:Array)->bool:
+	var count:=0
+	for b in sites:
+		if b.done and b.type=="tower": count+=1
+		if count>=4: return false
+	return true
+
 func _night_warning() -> void:
 	if banner_panel == null or banner_panel.visible or world.frozen or world.speed <= 0 or world.raid_on: return
 	var hour := world.hour()
-	if hour < 8.0 or hour >= 20.0: return
+	if hour < 6.0 or hour >= 12.0: return
 	var day := world.day_num()
 	if int(world.province.data.get("warned_day", 0)) == day: return
 	world.province.data.warned_day = day
+	if not needs_towers(world.buildings.values()): return
 	_banner(NIGHT_WARNING, "night")
 
 func _style_scatter() -> void:
@@ -2278,11 +2296,16 @@ func _draw_weather() -> void:
 		var count:=drop_count(world.weather)
 		if count>0:
 			streaks.resize(2*count)
+			var used:=0
 			for i in count:
 				var tip:Vector2=particles[i]*s
-				streaks[i*2]=tip
-				streaks[i*2+1]=tip+Vector2(2.5,-9-i%5)
-			fx_ctl.draw_multiline(streaks,Color(0.74,0.86,1.0,0.52),1.1)
+				var tail:=tip+Vector2(2.5,-9-i%5)
+				if not visible_flake(world.revealed,to_map*((tip+tail)*0.5),(tip.distance_to(tail)*0.5+1)*scale_px): continue
+				streaks[used]=tip
+				streaks[used+1]=tail
+				used+=2
+			streaks.resize(used)
+			if used>0: fx_ctl.draw_multiline(streaks,Color(0.74,0.86,1.0,0.52),1.1)
 	elif world.weather == "snow":
 		# круглые хлопья разного размера
 		var dot:=Foliage.dot_texture()

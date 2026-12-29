@@ -566,7 +566,10 @@ func enemy_tick(a:Animal,dt:float) -> void:
 	var normal:=flank(a.rhome)
 	var tangent:=Vector2i(-normal.y,normal.x)
 	var lane:=0 if normal==Vector2i.DOWN else (7 if Vector2(tangent).dot(a.rhome-w.center_of(w.spawn_cell))>0 else -7)
-	var breach:Vector2i=w.spawn_cell+normal*R+tangent*lane
+	var middle_cell:Vector2i=w.spawn_cell+normal*R
+	var passage=w.buildings.get(w.bgrid[middle_cell.y*w.W+middle_cell.x])
+	if passage==null or (passage.type=="gate" and not w.gate_alarm): lane=0
+	var breach:Vector2i=middle_cell+tangent*lane
 	var target=null
 	var best:=INF
 	var ranged:bool=a.enemy=="bow"
@@ -582,11 +585,13 @@ func enemy_tick(a:Animal,dt:float) -> void:
 	if target!=null: best=a.pos.distance_to(target.pos)
 	var entry:Vector2=w.center_of(breach)
 	var outside:bool=(a.pos-entry).dot(Vector2(normal))> -14
-	var engaged:bool=target!=null and best<=reach and (ranged or not inside(w.cell_of(target.pos)))
+	var engaged:bool=target!=null and best<=reach and (ranged or not inside(w.cell_of(target.pos)) or w.walkable_px(a.pos.lerp(target.pos,0.5)))
 	var assault:bool=outside and b!=null and not engaged
 	var dest:Vector2=entry+Vector2(normal)*32 if outside else (target.pos if target!=null else entry)
-	if outside and b==null: dest=entry-Vector2(normal)*32
-	if outside and b!=null: dest+=spread
+	if outside and (b==null or (b.type=="gate" and not w.gate_alarm)):
+		assault=false
+		dest=entry-Vector2(normal)*32
+	if outside and b!=null and assault: dest+=spread
 	if assault and not ranged and a.pos.distance_to(dest)>13:
 		a._raid_walk(dest,SPEED[a.enemy],dt)
 		return

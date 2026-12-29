@@ -11,7 +11,7 @@ const STATS := {
 	"fish":{"name":"Форель","hp":6.0,"speed":28.0,"dmg":0.0,"aggr":"Речная рыба","meat":0,"hostile":false,"fw":21,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
 	"dolphin":{"name":"Дельфин","hp":65.0,"speed":52.0,"dmg":0.0,"aggr":"Мирный","meat":0,"hostile":false,"fw":43,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
 	"shark":{"name":"Акула","hp":90.0,"speed":58.0,"dmg":14.0,"aggr":"Опасна для пловцов без воздуха","meat":0,"hostile":false,"fw":56,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
-	"bandit":{"name":"Разбойник","hp":58.0,"speed":45.0,"dmg":8.0,"aggr":"Грабит склады","meat":0,"hostile":true,"fw":24,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
+	"bandit":{"name":"Разбойник","hp":158.0,"speed":45.0,"dmg":8.0,"aggr":"Грабит склады","meat":0,"hostile":true,"fw":24,"fh":30,"cd":1.7,"snd":"hit","prey":[]},
 	"dwarf": {"name": "Гном с дубинкой", "hp": 75.0, "speed": 34.0, "hostile": true, "man": true, "meat": 0, "tex": "a_dwarf", "fw": 26, "fh": 30,
 		"dmg": 16.0, "cd": 1.9, "aggro": 120.0, "aggr": "Разбивает броню дубинкой", "snd": "hit", "prey": []},
 	"elf": {"name": "Эльф-лучник", "hp": 42.0, "speed": 44.0, "hostile": true, "man": true, "meat": 0, "tex": "a_elf", "fw": 26, "fh": 30,
@@ -408,7 +408,7 @@ func _swim_tick(spd: float, dt: float) -> bool:
 		if hp <= 0.0:
 			alive = false
 			return true
-	if w.in_water_px(pos) and swim < 35.0:
+	if w.in_water_px(pos) and (livestock() or swim < 35.0):
 		if _swim_to_shore(spd, dt):
 			state = "flee"
 			return true
@@ -492,7 +492,7 @@ func _follow_raid_path(dest:Vector2,speed:float,dt:float)->void:
 
 
 func _raid_ai(st: Dictionary, spd: float, dt: float) -> void:
-	if not w.alarm_gates.is_empty():
+	if not w.alarm_gates.is_empty() and w.nearest_villager(pos,34)==null:
 		var door=null
 		var best:=INF
 		for b in w.alarm_gates:
@@ -596,7 +596,7 @@ func _step(dirv: Vector2, speed: float, dt: float) -> bool:
 
 
 func _can_step(p: Vector2) -> bool:
-	return w.animal_step_allowed(pos,p)
+	return w.animal_step_allowed(pos,p) and (not livestock() or not w.in_water_px(p) or w.in_water_px(pos))
 
 
 func _move_towards(desired: Vector2, dt: float) -> bool:
@@ -680,6 +680,7 @@ static func from_dict(d: Dictionary, world) -> Animal:
 	a.enemy=str(d.get("enemy",""))
 	a.march_delay=float(d.get("march_delay",0))
 	a.maxhp=float(d.get("maxhp",a.maxhp))
+	if a.kind=="bandit" and a.maxhp==58: a.maxhp=158
 	a.atk_cd=float(d.get("atk",0))
 	a.pen=int(d.get("pen",0))
 	a.home = Vector2(float(d.hx), float(d.hy))

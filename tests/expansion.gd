@@ -72,11 +72,12 @@ static func run(root)->void:
 	if thief!=null:
 		thief.pos=Vector2(thief.robbery.x,thief.robbery.y)
 		var store=w.get_building(thief.robbery.id)
+		w.stock.gold=9
 		var initial:int=w.get_stock("medicine")
 		for i in 26: thief.tick(0.05)
-		root.check("Петарда и кража",store.get("wounds",0)==60 and w.get_stock("medicine")<initial)
-		w.hit_animal(thief,100,v)
-		root.check("Стража вернула добычу",w.get_stock("medicine")==initial)
+		root.check("Петарда и кража",store.get("wounds",0)==60 and w.get_stock("medicine")==initial and w.get_stock("gold")==6)
+		w.hit_animal(thief,thief.maxhp,v)
+		root.check("Стража вернула добычу",w.get_stock("medicine")==initial and w.get_stock("gold")==9)
 	var save=JSON.parse_string(JSON.stringify(w.to_dict()))
 	var load_world:=World.new()
 	root.add_child(load_world)
