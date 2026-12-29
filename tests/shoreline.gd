@@ -82,6 +82,19 @@ static func run(root)->void:
 			root.check(tag+" gate "+str(axis),w.vertical_gate(spot)==(axis==Vector2i.DOWN))
 			w.bgrid[i]=prev
 			w.buildings.erase(9999)
+		var loc=root.find_free(w,"gate",0,[])
+		if loc!=null:
+			var gate=w.place_building("gate",loc,true)
+			gate.done=true
+			gate.lvl=3
+			w.gate_hold=1
+			w.sync_gates()
+			var dest=root.find_free(w,"gate",0,[])
+			var moved:bool=dest!=null and w.move_building(gate,dest)
+			root.check(tag+" gate move",moved and gate.lvl==3 and w.walkable_px(w.center_of(loc)) and not w.walkable_px(w.center_of(dest)))
+			w.gate_hold=0
+			w.sync_gates()
+		else: root.check(tag+" gate place",false)
 		var lamb=w.spawn_animal("sheep",w.center_of(w.spawn_cell))
 		var bank:=w.spawn_cell+Vector2i.RIGHT
 		w._set_blocked(bank,false)

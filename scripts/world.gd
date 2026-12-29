@@ -474,14 +474,18 @@ func motion_tile(p:Vector2)->int:
 	var c:=cell_of(p)
 	return tiles[c.y*W+c.x]
 
-func animal_step_allowed(pos:Vector2,p:Vector2)->bool:
+func animal_step_allowed(pos:Vector2,p:Vector2,avoid_shallow:=false)->bool:
 	# Test the destination once per movement substep. Only a deep
 	# destination needs the source tile (animals may swim out).
 	var x:=floori(p.x/T)
 	var y:=floori(p.y/T)
 	if x<0 or y<0 or x>=W or y>=H: return false
 	var index:=y*W+x
-	return solid[index]==0 and (tiles[index]!=G.T_DEEP or in_deep_px(pos))
+	if solid[index]!=0: return false
+	var tile:=tiles[index]
+	if tile>G.T_SHALLOW: return true
+	if tile==G.T_DEEP: return in_deep_px(pos)
+	return not avoid_shallow or in_water_px(pos)
 
 
 func walkable_px(p: Vector2) -> bool:
@@ -2427,14 +2431,14 @@ func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 		return false
 	for v in villagers:
 		if v.post==b.id: v.post=0
-		if int(v.claim_b) == int(b.id) or int(v.gdata.get("bid", 0)) == int(b.id):
+		if int(v.claim_b) == int(b.id) or int(v.gdata.get("bid", 0)) == int(b.id) or (v.goal=="sleep_home" and v.home==b.id):
 			v.interrupt()
 			v.claim_b = 0
 	b.users = 0
 	b.tender = 0
 	for fc in footprint_cells(b):
 		bgrid[fc.y * W + fc.x] = 0
-		if bool(G.BUILD[t].solid):
+		if t=="gate" or bool(G.BUILD[t].solid):
 			_set_blocked(fc, false)
 	var rs := rot_size(t, rot)
 	b.x = c.x
@@ -2448,6 +2452,7 @@ func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 		bgrid[fc.y * W + fc.x] = int(b.id)
 		if bool(G.BUILD[t].solid):
 			_set_blocked(fc, true)
+	if t=="gate": sync_gates()
 	if lights.has(b.id):
 		lights[b.id].position = Vector2((int(b.x) + int(b.sx) * 0.5) * T, (int(b.y) + int(b.sy)) * T - (44 if t == "tower" else 12))
 	if bool(b.done):
@@ -2513,6 +2518,7 @@ func demolish(b: Dictionary,destroyed:=false) -> void:
 		if v.post==b.id: v.post=0
 		if b.type=="mine" and int(v.claim_b)==int(b.id): v.interrupt()
 		if v.home == b.id:
+			if v.goal=="sleep_home": v.interrupt()
 			v.home = 0
 	assign_homes()
 	msg(("Здание снесено: " if b.done else "Стройка отменена: ") + str(G.BUILD[b.type].name))
@@ -3118,7 +3124,7 @@ func short_of_food() -> bool:
 	return nutrition<60.0*villagers.size()
 
 func find_prey(pos: Vector2) -> Variant:
-	var best = null
+	var options:=[]
 	var bd := 35.0 * T
 	for a:Animal in animals:
 		if a.alive and a.livestock():
@@ -3132,10 +3138,12 @@ func find_prey(pos: Vector2) -> Variant:
 			if revealed[c.y * W + c.x] == 0:
 				continue
 			var d: float = a.pos.distance_to(pos)
-			if d < bd and (d<=18 or path_any(pos,[c])!=null):
-				bd = d
-				best = a
-	return best
+			if d<bd: options.append([d,a])
+	options.sort_custom(func(a,b):return a[0]<b[0])
+	for option in options:
+		var candidate:Animal=option[1]
+		if option[0]<=18 or path_any(pos,[cell_of(candidate.pos)])!=null: return candidate
+	return null
 
 
 func can_wild_attack(a: Animal) -> bool:
@@ -5698,10 +5706,22 @@ func _draw_pen(b: Dictionary) -> void:
 	var rect := Rect2(int(b.x)*T, int(b.y)*T, int(b.sx)*T, int(b.sy)*T)
 	var p := 1.0 if b.done else float(b.prog)
 	# калитка открыта, только пока через неё ведут животное
-	if b.done and night_f>0.04:
-		draw_texture_rect(G.tex("glow"),Rect2(rect.get_center()-Vector2(15,4),Vector2(30,30)),false,Color(1,0.65,0.23,0.3*night_f))
 	var opened: bool = b.done and villagers.any(func(v): return v.alive and v.goal=="herd_bring" and int(v.gdata.get("bid",0))==int(b.id) and v.pos.distance_to(rect.get_center())<110.0)
 	PenArt.draw(self, rect, season()==3, opened, Color(1, 1, 1, 0.4 + 0.6 * p))
+	if b.done:
+		var front:=Vector2(rect.get_center().x,rect.end.y-5)
+		if b.lvl>=2:
+			var metal:=Color("c68a49") if b.lvl==2 else Color("c2d0d5")
+			for side in [-1,1]:
+				var post:=front+Vector2(side*(rect.size.x/2-5),0)
+				draw_rect(Rect2(post-Vector2(3,17),Vector2(6,17)),Color("533726"))
+				for k in 2+G.texture_slot():
+					draw_rect(Rect2(post-Vector2(3,16-4*k),Vector2(6,2)),metal)
+				if b.lvl>=3:
+					draw_line(post-Vector2(0,12),front+Vector2(15*side,-12),metal.darkened(0.35),2)
+		if night_f>0.04:
+			draw_texture_rect(G.tex("glow"),Rect2(front-Vector2(15,25),Vector2(30,30)),false,Color(1,0.65,0.23,0.3*night_f))
+		if b.upg>0: _seconds_text(rect.position+Vector2(8,-10),float(b.upg))
 	if not b.done:
 		_seconds_text(rect.position + Vector2(8, -10), site_eta(b))
 
@@ -6082,7 +6102,7 @@ func _draw_building(b: Dictionary) -> void:
 		if not b.type in ["wall","gate"] or (selected.get("kind","")=="building" and is_same(selected.get("ref"),b)):
 			draw_string_outline(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 			draw_string(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.7))
-	if done and b.type in ["depot","glasshouse","clinic","pen"] and blv>1:
+	if done and b.type in ["depot","glasshouse","clinic"] and blv>1:
 		# Укреплённая обвязка, медные крепления и конёк третьего уровня.
 		var span:=float(b.sx*T)*0.37
 		var metal:=Color("ab7645") if blv==2 else Color("c8cbd0")

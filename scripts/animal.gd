@@ -415,6 +415,7 @@ func _swim_tick(spd: float, dt: float) -> bool:
 	else:
 		swim_stuck = 0.0
 		spath = PackedVector2Array()
+		spath_t=0.0
 	return false
 
 
@@ -422,13 +423,15 @@ func _swim_to_shore(spd: float, dt: float) -> bool:
 	# путь до берега по A* (обходит постройки и камни); если пути нет, плывём напрямую.
 	# Если два секунды не двигаемся, отдаём управление обычному ИИ, чтобы зверь не завис.
 	spath_t -= dt
-	if spath_t <= 0.0 or spath_i >= spath.size():
+	if spath_t <= 0.0 or (not spath.is_empty() and spath_i >= spath.size()):
 		spath_t = 1.5
 		spath = PackedVector2Array()
 		spath_i = 0
 		var p = w.path_any(pos, w.land_cells_near(pos, 10, 8))
 		if p != null and p.size() > 0:
 			spath = p
+		else:
+			spath_t=0.4
 	var dirv := Vector2.ZERO
 	if spath_i < spath.size():
 		var tg: Vector2 = spath[spath_i]
@@ -596,7 +599,7 @@ func _step(dirv: Vector2, speed: float, dt: float) -> bool:
 
 
 func _can_step(p: Vector2) -> bool:
-	return w.animal_step_allowed(pos,p) and (not livestock() or not w.in_water_px(p) or w.in_water_px(pos))
+	return w.animal_step_allowed(pos,p,livestock())
 
 
 func _move_towards(desired: Vector2, dt: float) -> bool:
