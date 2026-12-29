@@ -895,6 +895,20 @@ func check_horse_and_trees() -> void:
 
 
 func _ready() -> void:
+	var pad=preload("res://scripts/site_pad.gd").new()
+	add_child(pad)
+	pad.setup(self)
+	pad.arm()
+	pad.confirm_timer.start(0.05)
+	pad.arm()
+	check("Повторный выбор перезапускает задержку",pad.confirm_timer.time_left>0.39 and pad.keys[7].mouse_filter==Control.MOUSE_FILTER_IGNORE)
+	await pad.confirm_timer.timeout
+	await get_tree().process_frame
+	check("Подтверждение доступно после задержки",pad.keys[7].mouse_filter==Control.MOUSE_FILTER_STOP)
+	pad.arm()
+	var timer_ref:WeakRef=weakref(pad.confirm_timer)
+	pad.free()
+	check("Таймер закрывается вместе с панелью",timer_ref.get_ref()==null)
 	seed(777)
 	var g = get_node("/root/G")
 	g_deep = int(g.T_DEEP)

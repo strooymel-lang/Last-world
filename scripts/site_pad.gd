@@ -5,6 +5,7 @@ const SIDE=54
 const DIRS=[Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]
 var keys:Array[Button]=[]
 var game
+var confirm_timer:=Timer.new()
 # Кнопки стоят на месте и не прыгают при повороте: крестовина слева, действия справа.
 # Значения - в шагах сетки кнопок от левого и правого нижних углов.
 const CROSS=[Vector2(0,1),Vector2(2,1),Vector2(1,2),Vector2(1,0)]
@@ -13,6 +14,10 @@ const STEP=SIDE+8
 
 func setup(owner_game)->void:
 	game=owner_game
+	confirm_timer.one_shot=true
+	confirm_timer.process_mode=Node.PROCESS_MODE_ALWAYS
+	add_child(confirm_timer)
+	confirm_timer.timeout.connect(_allow_confirm)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var titles:=["Влево","Вправо","Вверх","Вниз","Развернуть на 180°","Сменить ориентацию","Отменить","Подтвердить"]
@@ -77,11 +82,11 @@ func activate(i:int)->void:
 
 # Только что открытая рамка не принимает касание по ✓: второй тап по карточке не должен строить.
 func arm()->void:
-	var confirm:=keys[7]
-	confirm.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	if is_inside_tree():
-		get_tree().create_timer(0.4).timeout.connect(func():
-			if is_instance_valid(confirm): confirm.mouse_filter=Control.MOUSE_FILTER_STOP)
+	keys[7].mouse_filter=Control.MOUSE_FILTER_IGNORE
+	if is_inside_tree(): confirm_timer.start(0.4)
+
+func _allow_confirm()->void:
+	keys[7].mouse_filter=Control.MOUSE_FILTER_STOP
 
 func sync()->void:
 	var g:Dictionary=game.world.ghost
