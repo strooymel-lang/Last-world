@@ -87,6 +87,12 @@ static func run(root)->void:
 	root.check("Панель ресурсов",game.top_labels.has_all(["gold","emerald","crystal","copper"]) and game.top_labels.size()==16)
 	game._end_build()
 	game._story_page()
+	game._show_map()
+	root.check("Атлас · пауза",game.panel_kind=="atlas" and game.world.frozen and game.atlas.pins.size()==9)
+	game.atlas.pins[6].pressed.emit()
+	game._close_panel()
+	root.check("Атлас · возврат",not game.world.frozen and game.atlas==null)
+	game._story_page()
 	game._story_bake()
 	root.check("I · выпечка из журнала",not game.world.frozen and game.world.craft_queue.size()==1)
 	game._story_page()
@@ -97,6 +103,9 @@ static func run(root)->void:
 	G.endless=false
 	var standard=load("res://scenes/game.tscn").instantiate()
 	root.add_child(standard)
+	standard._show_map()
+	root.check("Стандартный · только мини-карта",standard.panel_kind=="map" and standard.atlas==null and not standard.world.atlas_cache())
+	standard._close_panel()
 	root.check("Стандартный после сюжета",standard.world.story.is_empty() and standard.story_button==null and standard.world.stronghold==null)
 	standard.free()
 	G.endless=old[0]
@@ -146,6 +155,15 @@ static func complete(root,w:World)->void:
 	root.check("Ключ · загрузка покупки",w.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and w.story.gate_key and not w.buy_gate_key())
 	root.check("Ключ · переход",w.enter_silence() and not w.enter_silence())
 	root.check("Ключ · по ту сторону",w.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and w.story.crossed)
+	root.check("Безмолвие · закрытая печать",not w.campaign_step() and not w.atlas_travel(4))
+	var at_gate:=JSON.parse_string(JSON.stringify(w.to_dict())) as Dictionary
+	for path in [1,2]:
+		root.check("Мост %d"%path,w.load_dict(at_gate) and w.atlas_travel(path) and not w.atlas_travel(3-path))
+		root.check("Кристалл %d"%path,not w.atlas_relic(3) and w.atlas_relic(2-path))
+		root.check("Круг памяти %d"%path,w.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and w.story.branch==path and w.story.trail==3 and not w.campaign_step())
+		root.check("Печать %d"%path,w.atlas_relic(2) and w.story.trail==4)
+	var medicine:=w.get_stock("medicine")
+	root.check("Оазис · однократная находка",w.atlas_cache() and not w.atlas_cache() and w.get_stock("medicine")==medicine+2)
 	root.check("Эпилог",w.campaign_step() and w.story.done and not w.campaign_step())
 	var snap:=w.to_dict()
 	var crystal:Vector2i=Vector2i(-1,-1)

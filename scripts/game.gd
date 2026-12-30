@@ -454,7 +454,7 @@ func _pinch_dist() -> float:
 
 
 func _on_touch(ev: InputEvent) -> void:
-	if over: return
+	if over or panel_kind=="atlas": return
 	if ev is InputEventScreenTouch:
 		if ev.pressed:
 			touches[ev.index] = ev.position
@@ -493,7 +493,7 @@ func _on_touch(ev: InputEvent) -> void:
 
 
 func _input(ev: InputEvent) -> void:
-	if panel_kind!="map":
+	if panel_kind not in ["map","atlas"]:
 		gesture.handle(ev,pscroll)
 
 
@@ -909,6 +909,12 @@ func _cycle_speed() -> void:
 
 # =================================================================== панели
 func _close_panel() -> void:
+	if atlas!=null:
+		if not over: world.frozen=atlas_paused
+		atlas.hide()
+		atlas.queue_free()
+		root.remove_child(atlas)
+		atlas=null
 	if panel_kind=="story" and not over:
 		world.frozen=story_was_frozen
 		world.story.opening=false
@@ -1644,7 +1650,36 @@ func _craft(rid:String,n:int=1)->void:
 	_refresh_inventory()
 
 
+var atlas:Control
+var atlas_paused:=false
+
 func _show_map() -> void:
+	if world.story.is_empty(): _local_map()
+	else: _atlas_open(world.story.crossed and not world.story.done)
+
+func _atlas_open(other:=false)->void:
+	if over or world.story.is_empty(): return
+	_close_panel()
+	if build_type!="": _end_build()
+	card.hide()
+	world.selected={}
+	touches.clear()
+	tap_info.clear()
+	atlas_paused=world.frozen
+	world.frozen=true
+	panel_kind="atlas"
+	holder.show()
+	story_button.hide()
+	var view=preload("res://scripts/campaign_atlas.gd").new()
+	atlas=view
+	root.add_child(view)
+	view.setup(self,other)
+
+func _atlas_save()->void:
+	if get_tree().current_scene==self and not save_game(true):
+		_toast("Сохраните мир через меню.")
+
+func _local_map() -> void:
 	var box := _open_panel("Карта", "map")
 	var img := world.make_minimap()
 	var tr := TextureRect.new()
@@ -2435,7 +2470,7 @@ func _story_status()->void:
 	if world.campaign_target(): goal="К метке"
 	elif ch==2 and not world.story_ready():
 		goal="Дом" if not d.house else ("Хлеб" if not d.bread else "До 06:00")
-	elif ch==10: goal="Печать" if d.crossed else ("Врата" if d.gate_key else "Ключ")
+	elif ch==10: goal=("Печать" if d.trail==4 else "Путь") if d.crossed else ("Врата" if d.gate_key else "Ключ")
 	elif ch==6: goal="Храм"
 	elif ch==7 and not ready: goal="Дозор"
 	elif ch==8 and world.raid_on: goal="Оборона"
@@ -2481,7 +2516,7 @@ func _story_page()->void:
 		return
 	if d.done:
 		_story_line(box,"ЭПИЛОГ   ·   ПОСЛЕДНИЙ ХРАНИТЕЛЬ",gold)
-		_story_line(box,"Эйден переходит порог Безмолвия. Изнутри он ставит пятый камень на место. Разлом смыкается.\nКаждый вечер Рейнар зажигает на стене фонарь. Однажды ему отвечают три огонька.",mint,22)
+		_story_line(box,"У последней печати Эйден ставит пятый камень на место. Разлом смыкается.\nКаждый вечер Рейнар зажигает на стене фонарь. Однажды ему отвечают три огонька.",mint,22)
 		box.add_child(_btn("Вернуться в поселение",_close_panel))
 	else:
 		_story_line(box,World.RECORDS[ch-1],Color("fff1d2"),21)
@@ -2542,7 +2577,7 @@ func _story_page()->void:
 	if ch>=3:
 		_story_line(box,"КАРТА ЭКСПЕДИЦИЙ     ·     %d / 5"%mini(d.found,5),gold,17)
 		if d.outcome!="": _story_line(box,d.outcome,mint,16)
-		_route(box)
+		box.add_child(_btn("Открыть карту мира",_atlas_open.bind(false),0,"BtnGo"))
 	if ch>1:
 		_story_line(box,"ЗАПИСИ ПУТИ",gold,17)
 		for j in range(ch-2,-1,-1):
@@ -2602,54 +2637,13 @@ func _story_finish(option:String)->void:
 		return
 	_refresh_campaign()
 
-func _route(box:VBoxContainer)->void:
-	var path:=Control.new()
-	path.custom_minimum_size.y=148
-	path.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	path.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	box.add_child(path)
-	path.draw.connect(_draw_route.bind(path))
-	path.resized.connect(path.queue_redraw)
-	if world.campaign_target() and world.story.chapter in [3,4]:
-		var pin:=_btn("◆",_story_ruin,44)
-		path.add_child(pin)
-		pin.tooltip_text="К месту раскопок"
-		var j:=int(world.story.found)
-		var place:=func(): pin.position=_node_point(path,j)-pin.size/2
-		path.resized.connect(place)
-		pin.resized.connect(place)
-		place.call()
-
-func _node_point(path:Control,j:int)->Vector2:
-	return Vector2(path.size.x*(0.1+j*0.2),54+36*(j%2))
-
-func _draw_route(path:Control)->void:
-	var f:=path.get_theme_font("font")
-	var colors:=[Color("7aba83"),Color("cbe9ff"),Color("67c8d6"),Color("eb885a"),Color("bc94e8")]
-	path.draw_rect(Rect2(Vector2.ZERO,path.size),Color("151d26"))
-	for i in 5:
-		var p:=_node_point(path,i)
-		var ink:Color=colors[i]
-		var acquired:bool=i<world.story.found
-		if i>0:
-			var last:=_node_point(path,i-1)
-			path.draw_dashed_line(last,p,ink if acquired else Color("958465"),2,6)
-		path.draw_circle(p,19,Color(ink,0.2))
-		path.draw_arc(p,16,0,TAU,36,ink,1.3,true)
-		var diamond:=PackedVector2Array([p+Vector2.UP*11,p+Vector2.RIGHT*7,p+Vector2.DOWN*11,p+Vector2.LEFT*7])
-		path.draw_colored_polygon(diamond,ink if acquired else Color("625a57"))
-		if acquired: path.draw_line(p+Vector2.UP*9,p+Vector2.LEFT*6,Color.WHITE,1.8,true)
-		var pos:=p+Vector2(-path.size.x*0.099,40 if i%2 else -28)
-		var width:=path.size.x*0.198
-		var sz:=clampi(int(width/12.5),11,16)
-		path.draw_string(f,pos,World.REGIONS[i],HORIZONTAL_ALIGNMENT_CENTER,width,sz,ink)
-		path.draw_string(f,p+Vector2(-width/2,-27 if i%2 else 43),World.RELICS[i].capitalize(),HORIZONTAL_ALIGNMENT_CENTER,width,sz,Color("d9d4c7"))
-
 func _buy_gate_key()->void:
 	if world.buy_gate_key(): _refresh_campaign()
 
 func _cross_gate()->void:
-	if world.enter_silence(): _refresh_campaign()
+	if world.enter_silence():
+		_atlas_save()
+		_atlas_open(true)
 
 func _other_side(box:VBoxContainer)->void:
 	_story_line(box,"БЕЗМОЛВИЕ    ·    ПО ТУ СТОРОНУ ВРАТ",Color("ffc684"),19)
@@ -2661,4 +2655,7 @@ func _other_side(box:VBoxContainer)->void:
 	view.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	box.add_child(view)
 	_story_line(box,"За спиной Эйдена смолкают шаги. В кольце ворот ещё виден дом. В замке осталось одно пустое гнездо.",Color("ebdbff"),19)
-	box.add_child(_btn("Вставить кристалл равновесия и запечатать разлом",_advance_story,0,"BtnGo"))
+	if world.story.trail==4:
+		box.add_child(_btn("Вставить кристалл равновесия и запечатать разлом",_advance_story,0,"BtnGo"))
+	else:
+		box.add_child(_btn("Карта Безмолвия   ·   Продолжить путь",_atlas_open.bind(true),0,"BtnGo"))

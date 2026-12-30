@@ -6426,6 +6426,11 @@ func load_dict(d: Dictionary) -> bool:
 			story.crossed=false
 		elif not story.gate_key:
 			story.crossed=false
+		story.trail=clampi(int(story.trail),0,4) if story.crossed else 0
+		story.branch=clampi(int(story.branch),0,2) if story.crossed else 0
+		if story.done: story.trail=4
+		elif story.trail in [1,2]: story.branch=story.trail
+		elif story.branch==0: story.trail=0
 		story.found=clampi(int(story.found),0,6)
 		story.lit=clampi(int(story.lit),0,5)
 		if not d.story.has("found") and story.choice!="":
@@ -6696,7 +6701,7 @@ func materials(cost:Dictionary)->String:
 
 # Кампания хранит только значения, без ссылок на объекты сцены.
 func story_defaults()->Dictionary:
-	return {"chapter":1,"gate_key":false,"crossed":false,"found":0,"lit":0,"battle":false,"victory":false,"flight":-1.0,"done":false,"house":false,"bread":false,"note":false,"reader":"","choice":"","x":0,"y":0,"opening":true,"outcome":""}
+	return {"chapter":1,"trail":0,"branch":0,"cache_taken":false,"gate_key":false,"crossed":false,"found":0,"lit":0,"battle":false,"victory":false,"flight":-1.0,"done":false,"house":false,"bread":false,"note":false,"reader":"","choice":"","x":0,"y":0,"opening":true,"outcome":""}
 
 func begin_story()->void:
 	if stronghold!=null or not story.is_empty(): return
@@ -6920,7 +6925,7 @@ func campaign_step()->bool:
 				return true
 			if time_s-story.flight<9: return false
 	if ch==10:
-		if not story.crossed or not story.gate_key or not gate_ready(): return false
+		if not story.crossed or not story.gate_key or not gate_ready() or story.trail!=4: return false
 		story.done=true
 		msg("Эйден вошёл в Безмолвие. Печать восстановлена.")
 		return true
@@ -6990,4 +6995,26 @@ func buy_gate_key()->bool:
 func enter_silence()->bool:
 	if not gate_ready() or not story.gate_key or story.crossed or story.done: return false
 	story.crossed=true
+	return true
+
+func atlas_cache()->bool:
+	if story.is_empty() or story.cache_taken or story.chapter<3: return false
+	if stock_cap()-get_stock("medicine")<2: return false
+	story.cache_taken=true
+	add_stock("medicine",2)
+	msg("Караван в оазисе передал два лекарства.")
+	return true
+
+func atlas_travel(destination:int)->bool:
+	if story.is_empty() or not story.crossed or not story.gate_key or story.done: return false
+	if story.trail!=0 or destination not in [1,2]: return false
+	story.trail=destination
+	story.branch=destination
+	return true
+
+func atlas_relic(index:int)->bool:
+	if story.is_empty() or not story.crossed or not story.gate_key or story.done: return false
+	var stage:=int(story.trail)
+	if stage not in [1,2,3] or index!=[-1,1,0,2][stage]: return false
+	story.trail=4 if stage==3 else 3
 	return true
