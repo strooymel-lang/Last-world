@@ -14,7 +14,12 @@ static func run(root)->void:
 	root.add_child(world)
 	world.new_world(341)
 	root.check("I · исходное выживание",world.story.is_empty())
+	var opening_stock:=world.stock.duplicate(true)
+	var opening_people:=world.villagers.size()
+	var opening_wave:=world.wave_size()
 	world.begin_story()
+	root.check("Основа сюжета · стандартный старт",world.stronghold==null and opening_stock==world.stock and opening_people==world.villagers.size() and opening_wave==world.wave_size())
+	root.check("Ключ · первая глава",world.story_gems()==0 and not world.buy_gate_key() and not world.enter_silence())
 	var loc:=Vector2i(world.story.x,world.story.y)
 	var o=world.obj_at(loc)
 	root.check("I · доступные руины",o!=null and o.t=="ruin" and world.path_any(world.center_of(world.spawn_cell),world.target_cells(loc))!=null)
@@ -55,6 +60,8 @@ static func run(root)->void:
 	var classic:=World.new()
 	root.add_child(classic)
 	root.check("I · старый мир без главы",classic.load_dict(save) and classic.story.is_empty())
+	classic.time_s=G.VICTORY_DAYS[classic.difficulty]*G.DAY_LEN
+	root.check("Стандартный · прежняя победа и нет ключа",classic.reached_goal() and classic.story_gems()==0 and not classic.buy_gate_key() and not classic.enter_silence())
 	classic.free()
 	world.free()
 	var fort:=World.new()
@@ -62,6 +69,7 @@ static func run(root)->void:
 	fort.new_world(341,true)
 	fort.begin_story()
 	root.check("I · крепость без главы",fort.story.is_empty())
+	root.check("Бесконечный · нет сюжетных трат",fort.story_gems()==0 and not fort.buy_gate_key() and not fort.enter_silence())
 	fort.free()
 	var old:=[G.endless,G.want_continue,G.next_story]
 	G.want_continue=false
@@ -85,6 +93,12 @@ static func run(root)->void:
 	game._story_ruin()
 	root.check("I · переход к метке",game.world.selected.get("kind")=="obj" and not game.world.frozen)
 	game.free()
+	G.want_continue=false
+	G.endless=false
+	var standard=load("res://scenes/game.tscn").instantiate()
+	root.add_child(standard)
+	root.check("Стандартный после сюжета",standard.world.story.is_empty() and standard.story_button==null and standard.world.stronghold==null)
+	standard.free()
 	G.endless=old[0]
 	G.want_continue=old[1]
 	G.next_story=old[2]
@@ -116,8 +130,22 @@ static func complete(root,w:World)->void:
 	root.check("IX · разлом",w.story.victory and w.campaign_step() and w.campaign_step() and not w.campaign_step())
 	w.time_s+=10.0
 	root.check("X · храм",w.campaign_step() and w.story.chapter==10)
+	root.check("Ключ · храм ещё закрыт",w.story_gems()==27 and not w.buy_gate_key())
 	var end=w.obj_at(Vector2i(w.story.x,w.story.y))
 	if end!=null: w.loot_obj(end,w.villagers[0])
+	root.check("Ключ · нельзя обойти ворота",w.story_gems()==30 and not w.enter_silence() and not w.campaign_step())
+	var legacy:=w.to_dict()
+	legacy.story.erase("gate_key")
+	legacy.story.erase("crossed")
+	root.check("Ключ · перенос 208",w.load_dict(JSON.parse_string(JSON.stringify(legacy))) and w.story_gems()==30)
+	for flag in ["house","bread","victory","note"]:
+		w.story[flag]=false
+		root.check("Ключ · без "+flag,not w.buy_gate_key())
+		w.story[flag]=true
+	root.check("Ключ · списание один раз",w.buy_gate_key() and w.story_gems()==0 and not w.buy_gate_key() and not w.campaign_step())
+	root.check("Ключ · загрузка покупки",w.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and w.story.gate_key and not w.buy_gate_key())
+	root.check("Ключ · переход",w.enter_silence() and not w.enter_silence())
+	root.check("Ключ · по ту сторону",w.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and w.story.crossed)
 	root.check("Эпилог",w.campaign_step() and w.story.done and not w.campaign_step())
 	var snap:=w.to_dict()
 	var crystal:Vector2i=Vector2i(-1,-1)

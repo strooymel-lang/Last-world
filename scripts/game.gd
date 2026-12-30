@@ -2435,6 +2435,7 @@ func _story_status()->void:
 	if world.campaign_target(): goal="К метке"
 	elif ch==2 and not world.story_ready():
 		goal="Дом" if not d.house else ("Хлеб" if not d.bread else "До 06:00")
+	elif ch==10: goal="Печать" if d.crossed else ("Врата" if d.gate_key else "Ключ")
 	elif ch==6: goal="Храм"
 	elif ch==7 and not ready: goal="Дозор"
 	elif ch==8 and world.raid_on: goal="Оборона"
@@ -2461,6 +2462,23 @@ func _story_page()->void:
 	box.add_theme_constant_override("separation",10)
 	var gold:=Color("ffcf83")
 	var mint:=Color("91d8b6")
+	if not d.done:
+		var purse:=HBoxContainer.new()
+		box.add_child(purse)
+		var gem:=TextureRect.new()
+		gem.texture=world.diamond()
+		gem.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+		gem.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		gem.custom_minimum_size=Vector2(28,28)
+		purse.add_child(gem)
+		var wallet:=Label.new()
+		wallet.add_theme_color_override("font_color",Color("96e3fa"))
+		wallet.add_theme_font_size_override("font_size",18)
+		wallet.text="Ключ Безмолвия у Эйдена   ·   Алмазы 0" if d.gate_key else "Алмазы %d / %d    ·    +3 за каждую главу    ·    Ключ откроется после всех заданий"%[world.story_gems(),World.KEY_COST]
+		purse.add_child(wallet)
+	if d.crossed and not d.done:
+		_other_side(box)
+		return
 	if d.done:
 		_story_line(box,"ЭПИЛОГ   ·   ПОСЛЕДНИЙ ХРАНИТЕЛЬ",gold)
 		_story_line(box,"Эйден переходит порог Безмолвия. Изнутри он ставит пятый камень на место. Разлом смыкается.\nКаждый вечер Рейнар зажигает на стене фонарь. Однажды ему отвечают три огонька.",mint,22)
@@ -2512,7 +2530,15 @@ func _story_page()->void:
 					else:
 						_story_line(box,"Игнар исчез в пламени. Разлом закрылся лишь на время.",mint)
 						box.add_child(_btn("Найти Эйдена",_advance_story))
-				10: box.add_child(_btn("Проводить Эйдена в Безмолвие",_advance_story))
+				10:
+					if not world.gate_ready():
+						_story_line(box,"Печать закрыта. Выполните задания всех глав.",gold)
+					elif d.gate_key:
+						_story_line(box,"Эйден вставляет ключ в замок. По ту сторону слышен звон колокола.",mint)
+						box.add_child(_btn("Открыть врата и войти в Безмолвие",_cross_gate,0,"BtnGo"))
+					else:
+						_story_line(box,"Все 10 глав пройдены. Пять кристаллов зажглись. У врат вас ждёт хранитель ключей.",mint)
+						box.add_child(_btn("Купить ключ Безмолвия  ·  %d алмазов"%World.KEY_COST,_buy_gate_key,0,"BtnGo"))
 	if ch>=3:
 		_story_line(box,"КАРТА ЭКСПЕДИЦИЙ     ·     %d / 5"%mini(d.found,5),gold,17)
 		if d.outcome!="": _story_line(box,d.outcome,mint,16)
@@ -2618,3 +2644,21 @@ func _draw_route(path:Control)->void:
 		var sz:=clampi(int(width/12.5),11,16)
 		path.draw_string(f,pos,World.REGIONS[i],HORIZONTAL_ALIGNMENT_CENTER,width,sz,ink)
 		path.draw_string(f,p+Vector2(-width/2,-27 if i%2 else 43),World.RELICS[i].capitalize(),HORIZONTAL_ALIGNMENT_CENTER,width,sz,Color("d9d4c7"))
+
+func _buy_gate_key()->void:
+	if world.buy_gate_key(): _refresh_campaign()
+
+func _cross_gate()->void:
+	if world.enter_silence(): _refresh_campaign()
+
+func _other_side(box:VBoxContainer)->void:
+	_story_line(box,"БЕЗМОЛВИЕ    ·    ПО ТУ СТОРОНУ ВРАТ",Color("ffc684"),19)
+	var view:=TextureRect.new()
+	view.texture=load("res://assets/silence.webp")
+	view.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	view.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	view.custom_minimum_size.y=clampf(get_viewport().get_visible_rect().size.y*0.36,154,340)
+	view.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	box.add_child(view)
+	_story_line(box,"За спиной Эйдена смолкают шаги. В кольце ворот ещё виден дом. В замке осталось одно пустое гнездо.",Color("ebdbff"),19)
+	box.add_child(_btn("Вставить кристалл равновесия и запечатать разлом",_advance_story,0,"BtnGo"))

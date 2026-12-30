@@ -6418,6 +6418,14 @@ func load_dict(d: Dictionary) -> bool:
 		for key in story:
 			if d.story.has(key): story[key]=d.story[key]
 		story.chapter=int(story.chapter)
+		if story.done:
+			story.gate_key=true
+			story.crossed=true
+		elif story.chapter<10:
+			story.gate_key=false
+			story.crossed=false
+		elif not story.gate_key:
+			story.crossed=false
 		story.found=clampi(int(story.found),0,6)
 		story.lit=clampi(int(story.lit),0,5)
 		if not d.story.has("found") and story.choice!="":
@@ -6688,7 +6696,7 @@ func materials(cost:Dictionary)->String:
 
 # Кампания хранит только значения, без ссылок на объекты сцены.
 func story_defaults()->Dictionary:
-	return {"chapter":1,"found":0,"lit":0,"battle":false,"victory":false,"flight":-1.0,"done":false,"house":false,"bread":false,"note":false,"reader":"","choice":"","x":0,"y":0,"opening":true,"outcome":""}
+	return {"chapter":1,"gate_key":false,"crossed":false,"found":0,"lit":0,"battle":false,"victory":false,"flight":-1.0,"done":false,"house":false,"bread":false,"note":false,"reader":"","choice":"","x":0,"y":0,"opening":true,"outcome":""}
 
 func begin_story()->void:
 	if stronghold!=null or not story.is_empty(): return
@@ -6912,6 +6920,7 @@ func campaign_step()->bool:
 				return true
 			if time_s-story.flight<9: return false
 	if ch==10:
+		if not story.crossed or not story.gate_key or not gate_ready(): return false
 		story.done=true
 		msg("Эйден вошёл в Безмолвие. Печать восстановлена.")
 		return true
@@ -6958,3 +6967,27 @@ func _mutation(a:Animal)->void:
 		draw_colored_polygon(PackedVector2Array([p-Vector2(2.5,0),spike,edge,p+Vector2(0,4)]),Color("553685"))
 		draw_colored_polygon(PackedVector2Array([p,spike,edge]),light)
 		if G.texture_slot()>0: draw_line(spike,edge,Color("d4f8ff"),0.55,true)
+
+# Story diamonds belong to the save. Deriving earnings from completed milestones
+# credits old saves and avoids re-awarding diamonds when reopening the journal.
+const KEY_COST:=30
+const CHAPTER_GEMS:=3
+
+func gate_ready()->bool:
+	if story.is_empty() or stronghold!=null or story.chapter!=10: return false
+	return story.house and story.bread and story_dawn() and story.choice in ["signal","silence"] and story.found==6 and story.lit==5 and story.victory and story.flight>=0 and time_s-story.flight>=9 and story.note
+
+func story_gems()->int:
+	if story.is_empty() or story.gate_key or story.done: return 0
+	return CHAPTER_GEMS*(int(story.chapter)-1+int(gate_ready()))
+
+func buy_gate_key()->bool:
+	if not gate_ready() or story.done or story.gate_key or story_gems()<KEY_COST: return false
+	story.gate_key=true
+	msg("Ключ Безмолвия куплен за %d алмазов."%KEY_COST)
+	return true
+
+func enter_silence()->bool:
+	if not gate_ready() or not story.gate_key or story.crossed or story.done: return false
+	story.crossed=true
+	return true

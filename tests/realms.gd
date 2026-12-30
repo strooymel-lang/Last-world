@@ -3,7 +3,10 @@ extends RefCounted
 static func run(root) -> void:
 	var picker := preload("res://scripts/mode_picker.gd").new()
 	root.add_child(picker)
-	root.check("Два режима при создании",picker.cards[0].name=="Стандартный" and picker.cards[1].name=="Бесконечный" and picker.cards[2].disabled)
+	root.check("Стандартный, бесконечный и закрытый онлайн",picker.cards[0].name=="Стандартный" and picker.cards[1].name=="Бесконечный" and picker.cards[2].disabled)
+	root.check("Сюжет слева",picker.cards.size()==4 and picker.cards[3].name=="Сюжет" and not picker.cards[3].disabled)
+	var story_choices:=[]
+	picker.campaign_chosen.connect(func(title):story_choices.append(title))
 	var choices := []
 	picker.chosen.connect(func(mode,title): choices.append([mode,title]))
 	picker.title.text = "  Зима "
@@ -11,9 +14,12 @@ static func run(root) -> void:
 		picker.cards[i].pressed.emit()
 		picker.play.pressed.emit()
 	root.check("Карточки передают название отдельно от режима",choices==[[false,"Зима"],[true,"Зима"]])
+	picker.cards[3].pressed.emit()
+	picker.play.pressed.emit()
+	root.check("Отдельный запуск кампании",story_choices==["Зима"] and choices.size()==2)
 	for dims in [Vector2(1280,576),Vector2(1024,576),Vector2(1440,810)]:
 		picker.size=dims
-		root.check("Границы карточек %s"%dims,picker.cards[0].position.x>=0 and picker.cards[2].get_rect().end.x<=dims.x and picker.cards[1].get_rect().end.y<picker.title.position.y)
+		root.check("Границы карточек %s"%dims,picker.cards[3].position.x>=0 and picker.cards[3].get_rect().end.x<picker.cards[0].position.x and picker.cards[2].get_rect().end.x<=dims.x and picker.cards[1].get_rect().end.y<picker.title.position.y)
 	picker.free()
 	var camera := Camera2D.new()
 	var cloud := preload("res://scripts/cloud_layer.gd").new()

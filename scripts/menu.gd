@@ -152,6 +152,7 @@ func _ready() -> void:
 	campaign.text="Сюжет"
 	campaign.size_flags_horizontal=SIZE_EXPAND_FILL
 	starts.add_child(campaign)
+	starts.move_child(campaign,0)
 	_style_action(campaign,true)
 	campaign.pressed.connect(func():
 		G.sfx("click")
@@ -240,6 +241,11 @@ func _ready() -> void:
 		picker.hide()
 		box.visible = not from_archive
 		archives.visible = from_archive)
+	picker.campaign_chosen.connect(func(title:String):
+		G.sfx("click")
+		picker.hide()
+		archives.show_mode("story")
+		archives.start_new(false,title if not title.is_empty() else "Пять хранителей",true))
 	picker.chosen.connect(func(endless:bool, title:String):
 		G.sfx("click")
 		picker.hide()
@@ -263,7 +269,7 @@ func _on_new() -> void:
 	G.sfx("click")
 	if archives.visible and archives.filter=="story":
 		G.next_difficulty=1
-		archives.start_new(false,"Последняя надежда",true)
+		archives.start_new(false,"Пять хранителей",true)
 		return
 	from_archive = archives.visible
 	archives.hide()
@@ -272,6 +278,7 @@ func _on_new() -> void:
 		archives.show()
 		archives.message.text = "Все 15 мест заняты. Сначала освободи одно место."
 		return
+	picker._select(0)
 	picker.show()
 
 
