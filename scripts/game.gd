@@ -2511,15 +2511,31 @@ func _story_page()->void:
 		wallet.add_theme_font_size_override("font_size",18)
 		wallet.text="Ключ Безмолвия у Эйдена   ·   Алмазы 0" if d.gate_key else "Алмазы %d / %d    ·    +3 за каждую главу    ·    Ключ откроется после всех заданий"%[world.story_gems(),World.KEY_COST]
 		purse.add_child(wallet)
+	var voice:=preload("res://scripts/story_voice.gd").new()
+	box.add_child(voice)
+	var records:=World.RECORDS.duplicate()
+	records.append("За спиной Эйдена смолкают шаги. В кольце ворот ещё виден дом. В замке осталось одно пустое гнездо.")
+	records.append("У последней печати Эйден ставит пятый камень на место. Разлом смыкается.\nКаждый вечер Рейнар зажигает на стене фонарь. Однажды ему отвечают три огонька.")
+	var current:=11 if d.done else (10 if d.crossed else ch-1)
+	voice.setup(current,records[current])
+	if current>0:
+		var archive:=OptionButton.new()
+		archive.custom_minimum_size.y=45
+		archive.fit_to_longest_item=false
+		box.add_child(archive)
+		for j in range(current,-1,-1):
+			var title:String=World.CHAPTERS[j] if j<10 else ("Безмолвие" if j==10 else "Эпилог")
+			archive.add_item(("Сейчас    ·    " if j==current else "Архив    ·    ")+title,j)
+		archive.item_selected.connect(func(n:int):
+			var chosen:=archive.get_item_id(n)
+			voice.select_record(chosen,records[chosen]))
 	if d.crossed and not d.done:
 		_other_side(box)
 		return
 	if d.done:
 		_story_line(box,"ЭПИЛОГ   ·   ПОСЛЕДНИЙ ХРАНИТЕЛЬ",gold)
-		_story_line(box,"У последней печати Эйден ставит пятый камень на место. Разлом смыкается.\nКаждый вечер Рейнар зажигает на стене фонарь. Однажды ему отвечают три огонька.",mint,22)
 		box.add_child(_btn("Вернуться в поселение",_close_panel))
 	else:
-		_story_line(box,World.RECORDS[ch-1],Color("fff1d2"),21)
 		if d.opening:
 			box.add_child(_btn("Осмотреть окрестности",_story_start))
 			return
@@ -2544,7 +2560,7 @@ func _story_page()->void:
 						box.add_child(_btn("Продолжить игру",_close_panel))
 				3,4,5:
 					if d.found>0: _story_line(box,d.reader+"   ·   "+World.FIELD_NOTES[d.found-1],mint)
-					box.add_child(_btn("Следующая экспедиция" if ch==3 and d.found<4 else "Читать дальше",_advance_story))
+					box.add_child(_btn("Следующая экспедиция" if ch==3 and d.found<4 else "Продолжить путь",_advance_story))
 				6:
 					_story_line(box,"Зажгите пять светильников в порядке из надписи. Горит %d / 5."%d.lit,gold)
 					if d.lit==5: box.add_child(_btn("Открыть храм",_advance_story))
@@ -2578,13 +2594,12 @@ func _story_page()->void:
 		_story_line(box,"КАРТА ЭКСПЕДИЦИЙ     ·     %d / 5"%mini(d.found,5),gold,17)
 		if d.outcome!="": _story_line(box,d.outcome,mint,16)
 		box.add_child(_btn("Открыть карту мира",_atlas_open.bind(false),0,"BtnGo"))
-	if ch>1:
-		_story_line(box,"ЗАПИСИ ПУТИ",gold,17)
-		for j in range(ch-2,-1,-1):
-			_story_line(box,World.CHAPTERS[j],mint,18)
-			_story_line(box,World.RECORDS[j],Color("d4c7af"),17)
-			if j==2:
-				for k in d.found: _story_line(box,World.FIELD_NOTES[k],mint,16)
+	if d.found>0:
+		var notes:=VBoxContainer.new()
+		box.add_child(_btn("Полевые записи   ·   %d"%d.found,func(): notes.visible=not notes.visible))
+		box.add_child(notes)
+		notes.hide()
+		for k in d.found: _story_line(notes,World.FIELD_NOTES[k],mint,17)
 
 func _light(index:int)->void:
 	if not world.ignite(index): _toast("Огни погасли. Начните с корней.")
@@ -2654,7 +2669,6 @@ func _other_side(box:VBoxContainer)->void:
 	view.custom_minimum_size.y=clampf(get_viewport().get_visible_rect().size.y*0.36,154,340)
 	view.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	box.add_child(view)
-	_story_line(box,"За спиной Эйдена смолкают шаги. В кольце ворот ещё виден дом. В замке осталось одно пустое гнездо.",Color("ebdbff"),19)
 	if world.story.trail==4:
 		box.add_child(_btn("Вставить кристалл равновесия и запечатать разлом",_advance_story,0,"BtnGo"))
 	else:

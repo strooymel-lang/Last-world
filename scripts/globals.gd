@@ -141,7 +141,9 @@ const STATION_NAME := {"sawmill": "лесопилка", "workshop": "масте�
 const NAMES_M := ["Артём", "Борис", "Глеб", "Дмитрий", "Егор", "Ждан", "Игорь", "Кирилл", "Лев", "Матвей", "Назар", "Олег", "Роман", "Семён", "Тимур", "Фёдор", "Яромир", "Захар", "Гордей", "Мирон"]
 const NAMES_F := ["Алиса", "Вера", "Дарина", "Ева", "Злата", "Ирина", "Лада", "Мира", "Нина", "Ольга", "Полина", "Руслана", "София", "Таисия", "Ульяна", "Фаина", "Яна", "Белла", "Варя", "Майя"]
 
-var settings := {"menu_track": -1, "low60": true, "music": 0.6, "sfx": 0.8, "amb": 0.7, "low_gfx": false, "pan": 0.5, "quality": 1, "detail": 1, "motion": 1, "light": 1, "frames": 2}
+var narrating := false
+var _voice_gain := 1.0
+var settings := {"voice": 1.0, "menu_track": -1, "low60": true, "music": 0.6, "sfx": 0.8, "amb": 0.7, "low_gfx": false, "pan": 0.5, "quality": 1, "detail": 1, "motion": 1, "light": 1, "frames": 2}
 var want_continue := false
 var _tex := {}
 const TRACKS := ["hearth","valley","watch","frost","iron","siege","vigil","march","breach","rampart","embers","triumph","giants","market","moonwall","crown","meadow","river","dawn","fair","orchard","road","fireflies","lullaby","stars","snowfall","sleigh","wolves","shields","storm"]
@@ -291,7 +293,8 @@ func _process(delta: float) -> void:
 	if _requested < 0:
 		return
 	if _mus_track == _pl_track: _pl_time += delta
-	var gain := float(settings.music) * 0.95
+	_voice_gain = move_toward(_voice_gain, 0.18 if narrating else 1.0, delta * (5.0 if narrating else 1.8))
+	var gain := float(settings.music) * 0.95 * _voice_gain
 	var menu_switch := _in_menu or _fade_out > 0.0
 	if menu_switch:
 		if _music_old.playing: _music_old.stop()
@@ -527,7 +530,7 @@ func load_settings() -> void:
 		settings.last_track = int(d.get("last_track",-1))
 		settings.menu_track = int(d.get("menu_track",-1))
 		var legacy := 0 if d.get("low_gfx",false) else 1
-		for k in ["music","sfx","amb","pan"]:
+		for k in ["music","sfx","amb","pan","voice"]:
 			settings[k] = clampf(float(d.get(k,settings[k])),0,1)
 		for k in ["quality","detail","motion","light"]:
 			settings[k] = clampi(int(d.get(k,legacy)),0,3)
@@ -884,6 +887,7 @@ func build_settings_box(parent: Control) -> void:
 	visual.add_child(tip)
 	_settings_row(audio,"pan","Ход камеры",[],clear)
 	_settings_row(audio,"music","Музыка",[],clear)
+	_settings_row(audio,"voice","Рассказчик",[],clear)
 	_settings_row(audio,"sfx","Звуки",[],clear)
 	_settings_row(audio,"amb","Окружение",[],clear)
 

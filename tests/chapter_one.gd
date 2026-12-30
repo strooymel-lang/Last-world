@@ -78,7 +78,24 @@ static func run(root)->void:
 	var game=load("res://scenes/game.tscn").instantiate()
 	root.add_child(game)
 	root.check("I · вступление",game.panel_kind=="story" and game.world.frozen and not G.next_story)
+	var voice=game.holder.find_child("StoryVoice",true,false)
+	var saved_voice=G.settings.voice
+	G.settings.voice=1.0
+	root.check("Голос · без автозапуска",not voice.player.playing and not voice.words.visible and not G.narrating)
+	for i in 12:
+		voice.select_record(i,"Тест")
+		root.check("Голос · запись %d"%(i+1),voice.player.stream!=null and voice.length>3 and not voice.player.stream.loop)
+	voice.select_record(0,"Тест")
+	voice.action.pressed.emit()
+	root.check("Голос · старт",G.narrating and voice.player.playing)
+	voice.action.pressed.emit()
+	root.check("Голос · пауза",not G.narrating and voice.player.stream_paused)
+	voice.action.pressed.emit()
+	voice.toggle.pressed.emit()
+	root.check("Голос · продолжение с текстом",G.narrating and not voice.player.stream_paused and voice.words.visible)
 	game._story_start()
+	root.check("Голос · выход",not G.narrating)
+	G.settings.voice=saved_voice
 	game._close_panel()
 	game._start_build("house")
 	var pad=game.site_pad
