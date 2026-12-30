@@ -1730,7 +1730,7 @@ func _ready() -> void:
 	menu.settings_panel.show()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	check("8 ползунков и компактная панель", menu.settings_panel.find_children("*","HSlider",true,false).size() == 8 and menu.settings_panel.size.y <= 576)
+	check("9 ползунков и компактная панель", menu.settings_panel.find_children("*","HSlider",true,false).size() == 9 and menu.settings_panel.size.y <= 576)
 	var fps_slider=menu.settings_panel.find_child("frames",true,false)
 	var original_settings:Dictionary=g.settings.duplicate(true)
 	var initial_fps:=Engine.max_fps
@@ -1753,6 +1753,9 @@ func _ready() -> void:
 	music_slider.value=0.373
 	check("Плавная громкость без шага 5%",is_equal_approx(g.settings.music,0.373))
 	music_slider.drag_ended.emit(true)
+	var narrator_slider=menu.settings_panel.find_child("voice",true,false)
+	narrator_slider.value=0.625
+	check("Независимая громкость рассказчика",is_equal_approx(g.settings.voice,0.625) and is_equal_approx(g.settings.music,0.373))
 	g.settings=original_settings
 	g.apply_settings()
 	g.save_settings()
