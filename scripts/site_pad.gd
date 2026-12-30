@@ -93,16 +93,16 @@ func sync()->void:
 	var half:Vector2=Vector2(footprint)*World.T*game.cam.zoom/2
 	var width:=6*STEP-8
 	var floor_y:=size.y-85-SIDE
-	var sy:float=point.y+half.y+38
+	var sy:float=point.y+half.y+53
 	if sy>floor_y: sy=point.y-half.y-SIDE-34
-	var start:=Vector2(clampf(point.x-width/2,10,maxf(10,size.x-width-10)),clampf(sy,126,maxf(126,floor_y))).round()
+	var start:=Vector2(clampf(point.x-width/2,10,maxf(10,size.x-width-10)),clampf(sy,144,maxf(144,floor_y))).round()
 	keys[4].hide()
 	keys[5].hide()
 	for i in [0,1,2,3,6,7]:
 		keys[i].position=start+Vector2((i if i<4 else i-2)*STEP,0)
 	var label:Label=game.build_label
-	label.size=Vector2(width,30)
-	label.position=start-Vector2(0,32)
+	label.size=Vector2(width,40)
+	label.position=start-Vector2(0,label.size.y+5)
 	var permitted:bool=game.world.placement_ok()
 	g.ok=permitted
 	keys[7].disabled=not permitted

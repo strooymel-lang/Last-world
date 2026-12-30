@@ -4944,6 +4944,18 @@ func _draw() -> void:
 		draw_circle(mark,11,Color("28192ee0"))
 		draw_colored_polygon(gem,Color("ffd782"))
 		draw_circle(mark,3,Color("8b4e23"))
+		var at:=center_of(Vector2i(story.x,story.y))+Vector2(0,6)
+		for j in 3:
+			var spot:=at+Vector2((j-1)*11,-abs(j-1)*4)
+			var pulse:=0.5+0.5*sin(anim_t*3.1+j*2)
+			var tint:=Color("ffbb57") if story.chapter==1 else Color("81dcff")
+			if story.chapter==1 and j==2: tint=Color("63524a")
+			draw_arc(spot,3,0,TAU,10,tint,0.75,true)
+			if story.chapter!=1 or j<2:
+				draw_circle(spot,1.3+pulse,tint)
+				if G.texture_slot()>0:
+					draw_circle(spot+Vector2(0,-pulse*8),0.73,Color(tint,1-pulse))
+					draw_texture_rect(G.tex("glow"),Rect2(spot-Vector2(10,10),Vector2(20,20)),false,Color(tint,0.46))
 	_ignar()
 	_draw_falls()
 	for wreck in wrecks:

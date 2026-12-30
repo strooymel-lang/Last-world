@@ -2400,6 +2400,7 @@ func buy_upgrade(key:String)->void:
 var story_button:Button
 var story_was_frozen:=false
 var story_last:=-1
+var updating_chapter:=false
 var story_pan:Tween
 
 func _setup_story()->void:
@@ -2423,13 +2424,23 @@ func _story_status()->void:
 	var d:=world.story
 	var ch:=int(d.chapter)
 	var count:=int(d.note)+int(d.house)+int(d.bread)+int(world.story_dawn())
-	var progress:=ch*1000+int(d.found)*100+int(d.lit)*10+count+int(d.victory)+int(d.done)
+	var ready:bool=world.has_watch() if ch==7 else (ch==9 and d.flight>=0 and world.time_s-d.flight>=9)
+	var progress:=ch*1000+int(d.found)*100+int(d.lit)*10+count+int(d.victory)+int(d.done)+int(ready)
 	if progress==story_last: return
-	if story_last>=0 and not holder.visible:
+	if story_last>=0 and not holder.visible and not updating_chapter:
 		_toast("Дневник обновлён · "+World.CHAPTERS[ch-1])
 		if get_tree().current_scene==self: save_game(true,true)
 	story_last=progress
-	story_button.text="Эпилог" if d.done else "Глава %d / 10  ·  Дневник"%ch
+	var goal:="Дневник"
+	if world.campaign_target(): goal="К метке"
+	elif ch==2 and not world.story_ready():
+		goal="Дом" if not d.house else ("Хлеб" if not d.bread else "До 06:00")
+	elif ch==6: goal="Храм"
+	elif ch==7 and not ready: goal="Дозор"
+	elif ch==8 and world.raid_on: goal="Оборона"
+	elif ch==9 and d.flight>=0 and not ready: goal="Игнар"
+	else: goal="Дальше"
+	story_button.text="Эпилог" if d.done else "Глава %d / 10  ·  "%ch+goal
 
 func _story_line(box:VBoxContainer,line:String,tone:Color=Color("f2e6d3"),size_px:int=20)->void:
 	var label:=Label.new()
@@ -2526,7 +2537,9 @@ func _advance_story()->void:
 
 func _refresh_campaign()->void:
 	_close_panel()
+	updating_chapter=true
 	_story_status()
+	updating_chapter=false
 	var d:=world.story
 	if not (d.battle and world.raid_on or d.chapter==9 and d.flight>=0 and world.time_s-d.flight<9): _story_page()
 	if get_tree().current_scene==self and not save_game(true): _toast("Сохраните мир через меню.")
