@@ -768,19 +768,27 @@ func _build_ui() -> void:
 	top.add_child(inset)
 	inset.add_child(hb)
 	var resources := GridContainer.new()
-	resources.columns = 6
+	resources.columns = 8
+	var resize_inventory:=func(): resources.columns=6 if root.size.x<1140 else 8
+	root.resized.connect(resize_inventory)
+	resize_inventory.call()
 	resources.add_theme_constant_override("v_separation", 1)
 	resources.add_theme_constant_override("h_separation", 4)
 	resources.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(resources)
-	for k in ["wood", "plank", "stone", "iron", "coal", "food", "bread", "medicine", "pickaxe", "spear", "axe", "grain"]:
+	for k in ["wood", "plank", "stone", "iron", "coal", "copper", "gold", "emerald", "food", "bread", "medicine", "pickaxe", "spear", "axe", "grain", "crystal"]:
 		var item := HBoxContainer.new()
 		item.add_theme_constant_override("separation", 3)
-		item.add_child(_icon("i_" + k, 22))
+		item.add_child(_icon("i_" + k, 19))
+		item.tooltip_text=G.RES_NAME.get(k,"Запасы еды")
+		var tile:=StyleBoxFlat.new()
+		tile.bg_color=Color("30283d") if k in ["gold","emerald","crystal"] else Color("202732")
+		tile.set_corner_radius_all(4)
+		item.draw.connect(func():item.draw_style_box(tile,Rect2(Vector2.ZERO,item.size)))
 		var l := Label.new()
 		l.text = "0"
 		l.add_theme_font_size_override("font_size", 15)
-		l.custom_minimum_size.x = 40
+		l.custom_minimum_size.x = 32
 		l.clip_text = true
 		item.add_child(l)
 		resources.add_child(item)
@@ -836,6 +844,15 @@ func _build_ui() -> void:
 	for d in defs:
 		var b := _btn(d[0], d[1], 0, d[2], d[3])
 		b.custom_minimum_size = Vector2(0, 54)
+		var accent:Color=[Color("b8da89"),Color("92bdea"),Color("f1c379"),Color("7cdcd1")][bb.get_child_count()]
+		b.icon_alignment=HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_color_override("font_color",accent)
+		for state in ["normal","hover","pressed"]:
+			var skin:=G._btn_style(Color("19232b").lerp(accent,0.06 if state=="normal" else 0.21),accent.darkened(0.35))
+			skin.set_border_width_all(1)
+			skin.border_width_top=3
+			skin.set_corner_radius_all(6)
+			b.add_theme_stylebox_override(state,skin)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 16)
 		bb.add_child(b)
@@ -846,10 +863,9 @@ func _build_ui() -> void:
 	site_pad.setup(self)
 	build_label=Label.new()
 	build_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	build_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	build_label.grow_horizontal=Control.GROW_DIRECTION_BOTH
-	build_label.grow_vertical=Control.GROW_DIRECTION_BEGIN
-	build_label.offset_bottom=-78
+	build_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	build_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	build_label.clip_text=true
 	build_label.add_theme_font_size_override("font_size",16)
 	build_label.add_theme_stylebox_override("normal",G._btn_style(Color("11151dec"),Color("bd9557")))
 	site_pad.add_child(build_label)
@@ -2233,7 +2249,7 @@ func _update_hud() -> void:
 			n = world.food_total()
 		else:
 			n = world.get_stock(k)
-		(top_labels[k] as Label).text = str(n) if n < 10000 else "%dк" % int(n / 1000)
+		(top_labels[k] as Label).text = str(n) if n < 1000 else "%dк" % int(n / 1000)
 	var h := world.hour()
 	var phase := "Ночь"
 	if h >= 5.0 and h < 11.0:
@@ -2405,14 +2421,15 @@ func _setup_story()->void:
 func _story_status()->void:
 	story_button.visible=not holder.visible and build_type=="" and not over
 	var d:=world.story
-	var progress:=int(d.house)+int(d.bread)+int(d.note)+int(world.story_dawn())
-	if d.choice!="": progress=5
+	var ch:=int(d.chapter)
+	var count:=int(d.note)+int(d.house)+int(d.bread)+int(world.story_dawn())
+	var progress:=ch*1000+int(d.found)*100+int(d.lit)*10+count+int(d.victory)+int(d.done)
 	if progress==story_last: return
-	if progress>story_last and story_last>=0 and progress<=4:
-		_toast("Глава I · "+("Время решить судьбу лодки" if progress==4 else "Выполнено %d из 4"%progress))
+	if story_last>=0 and not holder.visible:
+		_toast("Дневник обновлён · "+World.CHAPTERS[ch-1])
 		if get_tree().current_scene==self: save_game(true,true)
 	story_last=progress
-	story_button.text="Глава I  ·  %d / 4"%progress if progress<4 else ("Глава I  ·  Выбор" if progress==4 else "Глава I  ·  Итог")
+	story_button.text="Эпилог" if d.done else "Глава %d / 10  ·  Дневник"%ch
 
 func _story_line(box:VBoxContainer,line:String,tone:Color=Color("f2e6d3"),size_px:int=20)->void:
 	var label:=Label.new()
@@ -2425,45 +2442,94 @@ func _story_line(box:VBoxContainer,line:String,tone:Color=Color("f2e6d3"),size_p
 func _story_page()->void:
 	if over or world.story.is_empty(): return
 	var d:=world.story
-	var box:=_open_panel("Глава I   /   Последняя надежда","story")
+	var ch:=int(d.chapter)
+	var box:=_open_panel("%d / 10    ·    "%ch+World.CHAPTERS[ch-1],"story")
 	story_was_frozen=world.frozen
 	world.frozen=true
 	story_button.hide()
 	box.add_theme_constant_override("separation",10)
 	var gold:=Color("ffcf83")
 	var mint:=Color("91d8b6")
-	if d.opening:
-		_story_line(box,"ЗАПИСЬ ИЗ СУДОВОГО ЖУРНАЛА     •     ДЕНЬ 1",gold,17)
-		_story_line(box,"Вчера нас было сорок. Сегодня у огня сидят четверо. Волна разбила лодку о камни, а вместе с ней унесла и карту.",Color("fff1d2"),23)
-		_story_line(box,"«Видишь каменную трубу за деревьями? Кто-то жил здесь до нас. Я бы хотел знать, почему он ушёл».",mint,22)
-		_story_line(box,"Постройте дом и испеките хлеб. Отправьте жителя к золотой метке и узнайте, что случилось с прежними поселенцами.")
-		box.add_child(_btn("Разбить лагерь",_story_start))
-		return
-	if d.choice!="":
-		_story_line(box,"ГЛАВА ЗАВЕРШЕНА     •     "+("СИГНАЛ" if d.choice=="signal" else "ТИШИНА"),gold)
-		_story_line(box,d.outcome,mint,22)
-		_story_line(box,"На обратной стороне письма проступают слова «Если камень запоёт, уходите до темноты».")
-		_story_line(box,"Продолжайте развивать поселение. Следующая глава пока недоступна.")
+	if d.done:
+		_story_line(box,"ЭПИЛОГ   ·   ПОСЛЕДНИЙ ХРАНИТЕЛЬ",gold)
+		_story_line(box,"Эйден переходит порог Безмолвия. Изнутри он ставит пятый камень на место. Разлом смыкается.\nКаждый вечер Рейнар зажигает на стене фонарь. Однажды ему отвечают три огонька.",mint,22)
 		box.add_child(_btn("Вернуться в поселение",_close_panel))
+	else:
+		_story_line(box,World.RECORDS[ch-1],Color("fff1d2"),21)
+		if d.opening:
+			box.add_child(_btn("Осмотреть окрестности",_story_start))
+			return
+		if world.campaign_target():
+			var place:String={1:"Спящие врата",5:"Подземный ход",10:"Храм пяти хранителей"}.get(ch,World.REGIONS[mini(4,d.found)])
+			_story_line(box,"Цель   ·   "+place+". Выберите метку и нажмите «Отправить исследовать».",gold)
+			box.add_child(_btn("Показать на карте   ·   "+place,_story_ruin))
+		else:
+			match ch:
+				1:
+					_story_line(box,d.reader+" находит у ворот лоскут плаща Рейнара. Ткань ещё тёплая.",mint)
+					box.add_child(_btn("Вернуться к костру",_advance_story))
+				2:
+					if world.story_ready():
+						_story_line(box,"Рейнар может остаться в поселении или передать снаряжение и уйти вперёд.",gold)
+						box.add_child(_btn("Принять Рейнара в разведку",_story_finish.bind("signal")))
+						box.add_child(_btn("Забрать снаряжение  ·  18 дерева и 2 лекарства",_story_finish.bind("silence")))
+					else:
+						if not d.house: box.add_child(_btn("Построить дом",_show_build))
+						if not d.bread: box.add_child(_btn("Испечь хлеб  ·  3 зерна",_story_bake))
+						if not world.story_dawn(): _story_line(box,"Дождитесь 06:00 второго дня.",gold)
+						box.add_child(_btn("Продолжить игру",_close_panel))
+				3,4,5:
+					if d.found>0: _story_line(box,d.reader+"   ·   "+World.FIELD_NOTES[d.found-1],mint)
+					box.add_child(_btn("Следующая экспедиция" if ch==3 and d.found<4 else "Читать дальше",_advance_story))
+				6:
+					_story_line(box,"Зажгите пять светильников в порядке из надписи. Горит %d / 5."%d.lit,gold)
+					if d.lit==5: box.add_child(_btn("Открыть храм",_advance_story))
+					else:
+						var row:=HFlowContainer.new()
+						box.add_child(row)
+						for i in [3,0,4,2,1]:
+							row.add_child(_btn(World.RELICS[i].capitalize(),_light.bind(i),145))
+				7:
+					if world.has_watch(): box.add_child(_btn("Выставить дозор",_advance_story))
+					else: box.add_child(_btn("Построить башню или казарму",_show_build))
+				8:
+					if d.battle and world.raid_on: box.add_child(_btn("К обороне поселения",_close_panel))
+					else: box.add_child(_btn("Выйти к разлому" if d.victory else "Начать оборону",_advance_story))
+				9:
+					if d.flight<0: box.add_child(_btn("Позвать Игнара",_advance_story))
+					elif world.time_s-d.flight<9: box.add_child(_btn("Вернуться к Игнару",_close_panel))
+					else:
+						_story_line(box,"Игнар исчез в пламени. Разлом закрылся лишь на время.",mint)
+						box.add_child(_btn("Найти Эйдена",_advance_story))
+				10: box.add_child(_btn("Проводить Эйдена в Безмолвие",_advance_story))
+	if ch>=3:
+		_story_line(box,"КАРТА ЭКСПЕДИЦИЙ     ·     %d / 5"%mini(d.found,5),gold,17)
+		if d.outcome!="": _story_line(box,d.outcome,mint,16)
+		_route(box)
+	if ch>1:
+		_story_line(box,"ЗАПИСИ ПУТИ",gold,17)
+		for j in range(ch-2,-1,-1):
+			_story_line(box,World.CHAPTERS[j],mint,18)
+			_story_line(box,World.RECORDS[j],Color("d4c7af"),17)
+			if j==2:
+				for k in d.found: _story_line(box,World.FIELD_NOTES[k],mint,16)
+
+func _light(index:int)->void:
+	if not world.ignite(index): _toast("Огни погасли. Начните с корней.")
+	_refresh_campaign()
+
+func _advance_story()->void:
+	if not world.campaign_step():
+		_toast("Пока нет пути к поселению. Попробуйте снова.")
 		return
-	if d.note:
-		_story_line(box,str(d.reader)+"   /   Обрывок письма",gold,18)
-		_story_line(box,"«Мы три ночи жгли огни на берегу. На четвёртую нам ответили из-под земли. Если увидите лодку, решайте сами, стоит ли зажигать факел».")
-	if world.story_ready():
-		_story_line(box,"У берега качается лодка. В ней человек. Он дважды прикрывает фонарь ладонью и ждёт ответа.",mint,22)
-		box.add_child(_btn("Подать сигнал  ·  принять исследователя",_story_finish.bind("signal")))
-		box.add_child(_btn("Сохранить тишину  ·  дерево +18, лекарства +2",_story_finish.bind("silence")))
-		return
-	var goals:=[["Завершить строительство дома",d.house],["Испечь хлеб у костра",d.bread],["Найти письмо в руинах",d.note],["Дожить до 06:00 второго дня",world.story_dawn()]]
-	for g in goals:
-		_story_line(box,("Готово   ·   " if g[1] else "—   ")+str(g[0]),mint if g[1] else gold)
-	var row:=HBoxContainer.new()
-	box.add_child(row)
-	if not d.house: row.add_child(_btn("Стройка",_show_build,160))
-	if not d.bread: row.add_child(_btn("Испечь хлеб  ·  3 зерна",_story_bake,225))
-	if not d.note: row.add_child(_btn("Показать руины",_story_ruin,188))
-	if not d.note: _story_line(box,"Выберите «Показать руины», затем «Отправить исследовать».",Color("d4c7af"),17)
-	if d.bread and d.house and d.note: row.add_child(_btn("Продолжить игру",_close_panel,210))
+	_refresh_campaign()
+
+func _refresh_campaign()->void:
+	_close_panel()
+	_story_status()
+	var d:=world.story
+	if not (d.battle and world.raid_on or d.chapter==9 and d.flight>=0 and world.time_s-d.flight<9): _story_page()
+	if get_tree().current_scene==self and not save_game(true): _toast("Сохраните мир через меню.")
 
 func _story_start()->void:
 	world.story.opening=false
@@ -2495,6 +2561,47 @@ func _story_finish(option:String)->void:
 	if not world.story_decide(option):
 		_toast("Нужно место на складе или свободная клетка у поселения.")
 		return
-	_story_page()
-	_story_status()
-	if get_tree().current_scene==self and not save_game(true): _toast("Сохраните мир через меню.")
+	_refresh_campaign()
+
+func _route(box:VBoxContainer)->void:
+	var path:=Control.new()
+	path.custom_minimum_size.y=148
+	path.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	path.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	box.add_child(path)
+	path.draw.connect(_draw_route.bind(path))
+	path.resized.connect(path.queue_redraw)
+	if world.campaign_target() and world.story.chapter in [3,4]:
+		var pin:=_btn("◆",_story_ruin,44)
+		path.add_child(pin)
+		pin.tooltip_text="К месту раскопок"
+		var j:=int(world.story.found)
+		var place:=func(): pin.position=_node_point(path,j)-pin.size/2
+		path.resized.connect(place)
+		pin.resized.connect(place)
+		place.call()
+
+func _node_point(path:Control,j:int)->Vector2:
+	return Vector2(path.size.x*(0.1+j*0.2),54+36*(j%2))
+
+func _draw_route(path:Control)->void:
+	var f:=path.get_theme_font("font")
+	var colors:=[Color("7aba83"),Color("cbe9ff"),Color("67c8d6"),Color("eb885a"),Color("bc94e8")]
+	path.draw_rect(Rect2(Vector2.ZERO,path.size),Color("151d26"))
+	for i in 5:
+		var p:=_node_point(path,i)
+		var ink:Color=colors[i]
+		var acquired:bool=i<world.story.found
+		if i>0:
+			var last:=_node_point(path,i-1)
+			path.draw_dashed_line(last,p,ink if acquired else Color("958465"),2,6)
+		path.draw_circle(p,19,Color(ink,0.2))
+		path.draw_arc(p,16,0,TAU,36,ink,1.3,true)
+		var diamond:=PackedVector2Array([p+Vector2.UP*11,p+Vector2.RIGHT*7,p+Vector2.DOWN*11,p+Vector2.LEFT*7])
+		path.draw_colored_polygon(diamond,ink if acquired else Color("625a57"))
+		if acquired: path.draw_line(p+Vector2.UP*9,p+Vector2.LEFT*6,Color.WHITE,1.8,true)
+		var pos:=p+Vector2(-path.size.x*0.099,40 if i%2 else -28)
+		var width:=path.size.x*0.198
+		var sz:=clampi(int(width/12.5),11,16)
+		path.draw_string(f,pos,World.REGIONS[i],HORIZONTAL_ALIGNMENT_CENTER,width,sz,ink)
+		path.draw_string(f,p+Vector2(-width/2,-27 if i%2 else 43),World.RELICS[i].capitalize(),HORIZONTAL_ALIGNMENT_CENTER,width,sz,Color("d9d4c7"))

@@ -6,10 +6,6 @@ const DIRS=[Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]
 var keys:Array[Button]=[]
 var game
 var confirm_timer:=Timer.new()
-# Кнопки стоят на месте и не прыгают при повороте: крестовина слева, действия справа.
-# Значения - в шагах сетки кнопок от левого и правого нижних углов.
-const CROSS=[Vector2(0,1),Vector2(2,1),Vector2(1,2),Vector2(1,0)]
-const ACTIONS=[Vector2(1,1),Vector2(0,1),Vector2(1,0),Vector2(0,0)]
 const STEP=SIDE+8
 
 func setup(owner_game)->void:
@@ -73,8 +69,7 @@ func activate(i:int)->void:
 	if game.world.ghost.is_empty(): return
 	G.sfx("click")
 	match i:
-		4: game._rotate_build()
-		5: game._change_axis()
+		4,5: return
 		6: game._end_build()
 		7: game._place_ghost()
 		_: game._nudge(DIRS[i])
@@ -93,12 +88,21 @@ func sync()->void:
 	visible=not g.is_empty() and not game.holder.visible
 	if not visible: return
 	var footprint:Vector2i=game.world.rot_size(g.type,g.rot)
-	var base:=size.y-86-SIDE
-	for i in 4:
-		keys[i].position=Vector2(16+CROSS[i].x*STEP,base-CROSS[i].y*STEP).round()
-		keys[i+4].position=Vector2(size.x-16-SIDE-ACTIONS[i].x*STEP,base-ACTIONS[i].y*STEP).round()
-	keys[4].visible=g.type!="wall" and not World.fixed_roof(g.type)
-	keys[5].visible=footprint.x!=footprint.y and not World.fixed_roof(g.type)
+	var center:Vector2=(Vector2(g.cell)+Vector2(footprint)*0.5)*World.T
+	var point:=get_viewport().get_canvas_transform()*center
+	var half:Vector2=Vector2(footprint)*World.T*game.cam.zoom/2
+	var width:=6*STEP-8
+	var floor_y:=size.y-85-SIDE
+	var sy:float=point.y+half.y+38
+	if sy>floor_y: sy=point.y-half.y-SIDE-34
+	var start:=Vector2(clampf(point.x-width/2,10,maxf(10,size.x-width-10)),clampf(sy,126,maxf(126,floor_y))).round()
+	keys[4].hide()
+	keys[5].hide()
+	for i in [0,1,2,3,6,7]:
+		keys[i].position=start+Vector2((i if i<4 else i-2)*STEP,0)
+	var label:Label=game.build_label
+	label.size=Vector2(width,30)
+	label.position=start-Vector2(0,32)
 	var permitted:bool=game.world.placement_ok()
 	g.ok=permitted
-	if keys[7].disabled==permitted: keys[7].disabled=not permitted
+	keys[7].disabled=not permitted

@@ -8,6 +8,7 @@ static func run(root)->void:
 	archive.filter="standard"
 	root.check("I · старый формат",archive.shown({"seed":1}) and not archive.shown({"story":true}))
 	root.check("I · метка по данным мира",archive.mode_name({"story":{"chapter":1}})=="Сюжетный" and archive.mode_name({"story":{}})=="Стандартный")
+	root.check("X · архив",archive.mode_name({"story":{"chapter":10}})=="Сюжетный")
 	archive.free()
 	var world:=World.new()
 	root.add_child(world)
@@ -27,6 +28,7 @@ static func run(root)->void:
 	root.check("I · хлеб испечён",world.story.bread)
 	if o!=null: world.loot_obj(o,world.villagers[0])
 	root.check("I · письмо до рассвета",world.story.note and not world.story_ready())
+	root.check("II · переход",world.campaign_step() and world.story.chapter==2)
 	world.time_s=G.DAY_LEN*1.25-0.01
 	world._sim(0.05)
 	var save:Dictionary=JSON.parse_string(JSON.stringify(world.to_dict()))
@@ -46,6 +48,7 @@ static func run(root)->void:
 		var fresh:=World.new()
 		root.add_child(fresh)
 		root.check("I · решение сохраняется "+option,fresh.load_dict(JSON.parse_string(JSON.stringify(other.to_dict()))) and fresh.story.choice==option and not fresh.story_decide("signal"))
+		if option=="signal": complete(root,fresh)
 		fresh.free()
 		other.free()
 	save.erase("story")
@@ -77,3 +80,43 @@ static func run(root)->void:
 	G.endless=old[0]
 	G.want_continue=old[1]
 	G.next_story=old[2]
+
+static func complete(root,w:World)->void:
+	var archive:=w.to_dict()
+	archive.story={"choice":"signal","chapter":1,"house":true,"note":true,"bread":true,"opening":false}
+	var old:=World.new()
+	root.add_child(old)
+	root.check("Перенос 206 без повтора награды",old.load_dict(archive) and old.story.chapter==3 and old.villagers.size()==w.villagers.size() and not old.story_decide("signal"))
+	old.free()
+	for n in 6:
+		var site=w.obj_at(Vector2i(w.story.x,w.story.y))
+		root.check("Экспедиция %d"%n,site!=null and site.t=="ruin" and not w.campaign_step())
+		if site==null: return
+		w.loot_obj(site,w.villagers[0])
+		root.check("Находка %d"%n,w.story.found==n+1 and w.campaign_step())
+	root.check("Храм · ошибка",w.story.chapter==6 and not w.ignite(3) and w.story.lit==0)
+	for n in 5: root.check("Светильник %d"%n,w.ignite(n))
+	root.check("VII · Игнар",w.campaign_step() and not w.campaign_step())
+	var cell=root.find_free(w,"tower",0,[])
+	if cell!=null:
+		var tower=w.place_building("tower",cell,true)
+		w.finish_building(tower)
+	root.check("VIII · оборона",w.campaign_step() and w.campaign_step() and w.raid_on and w.story.battle)
+	for a in w.animals:
+		if a.raider: a.alive=false
+	w._raid_tick(0.05)
+	root.check("IX · разлом",w.story.victory and w.campaign_step() and w.campaign_step() and not w.campaign_step())
+	w.time_s+=10.0
+	root.check("X · храм",w.campaign_step() and w.story.chapter==10)
+	var end=w.obj_at(Vector2i(w.story.x,w.story.y))
+	if end!=null: w.loot_obj(end,w.villagers[0])
+	root.check("Эпилог",w.campaign_step() and w.story.done and not w.campaign_step())
+	var snap:=w.to_dict()
+	var crystal:Vector2i=Vector2i(-1,-1)
+	for o in snap.objs:
+		if o[2]=="crystal":
+			o[4]=50
+			crystal=Vector2i(o[0],o[1])
+			break
+	root.check("Эпилог после загрузки",w.load_dict(JSON.parse_string(JSON.stringify(snap))) and w.story.done)
+	root.check("Кристаллы · остаток",G.OBJ.crystal.amt==2 and (crystal.x<0 or w.obj_at(crystal).amt==2))

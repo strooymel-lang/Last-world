@@ -12,7 +12,7 @@ var save_name:Button
 
 func is_story(data:Dictionary)->bool:
 	var flag=data.get("story",false)
-	return flag.get("chapter")==1 if flag is Dictionary else flag==true
+	return int(flag.get("chapter",0)) in range(1,11) if flag is Dictionary else flag==true
 
 func mode_name(data:Dictionary)->String:
 	if is_story(data): return "Сюжетный"
@@ -148,9 +148,9 @@ func refresh() -> void:
 		list.add_child(card(i,d,name_text))
 	slot.select(G.active_slot)
 	new_row.get_child(0).text="Начать главу I" if filter=="story" else "Новый мир"
-	header_label.text={"story":"СЮЖЕТ   /   ПОСЛЕДНЯЯ НАДЕЖДА","":"ХРОНИКИ   /   15 МИРОВ","standard":"ВЫЖИВАНИЕ   /   МИРЫ","endless":"БЕСКОНЕЧНЫЕ МИРЫ"}[filter]
+	header_label.text={"story":"СЮЖЕТ   /   ПЯТЬ ХРАНИТЕЛЕЙ","":"ХРОНИКИ   /   15 МИРОВ","standard":"ВЫЖИВАНИЕ   /   МИРЫ","endless":"БЕСКОНЕЧНЫЕ МИРЫ"}[filter]
 	if list.get_child_count()==0:
-		message.text={"story":"Четверо выживших. Один костёр. А за рекой кто-то зажигает второй.","":"Пока нет миров. Выбери режим и нажми «Создать».","standard":"Пока нет миров выживания. Нажми «Новый мир».","endless":"Пока нет бесконечных миров. Нажми «Новый мир»."}[filter]
+		message.text={"story":"Морвен рассказывает легенду о пяти хранителях. У старых врат загорается первый огонь.","":"Пока нет миров. Выбери режим и нажми «Создать».","standard":"Пока нет миров выживания. Нажми «Новый мир».","endless":"Пока нет бесконечных миров. Нажми «Новый мир»."}[filter]
 	elif filter=="story" or message.text.begins_with("Пока нет"): message.text=""
 
 # Мир с нечитаемыми данными не имеет режима — показываем в обоих списках, чтобы не потерять.

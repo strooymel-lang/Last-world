@@ -94,7 +94,7 @@ const OBJ := {
 	"rock": {"name": "Камень", "res": "stone", "time": 5.5, "yield": 2, "solid": true, "amt": 50},
 	"iron": {"name": "Железная руда", "res": "iron", "time": 7.0, "yield": 1, "solid": true, "amt": 50},
 	"coal": {"name": "Уголь", "res": "coal", "time": 6.0, "yield": 1, "solid": true, "amt": 50},
-	"crystal": {"name": "Кристалл", "res": "crystal", "time": 9.0, "yield": 1, "solid": true, "amt": 50},
+	"crystal": {"name": "Кристалл", "res": "crystal", "time": 9.0, "yield": 1, "solid": true, "amt": 2},
 	"bush": {"name": "Ягодный куст", "res": "berries", "time": 2.5, "yield": 1, "solid": false, "amt": 1},
 	"mush": {"name": "Грибы", "res": "mushrooms", "time": 2.0, "yield": 1, "solid": false, "amt": 3},
 	"apple": {"name": "Яблоня", "res": "apples", "time": 3.0, "yield": 2, "solid": false, "amt": 0},

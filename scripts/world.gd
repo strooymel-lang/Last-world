@@ -1975,9 +1975,7 @@ func rank_needs(list: Array) -> Array:
 
 func loot_obj(o: Dictionary, v) -> void:
 	if not story.is_empty() and not story.note and o.t=="ruin" and o.amt>0 and o.x==story.x and o.y==story.y:
-		story.note=true
-		story.reader=v.vname
-		msg("В руинах найдена записка. Откройте журнал главы.")
+		campaign_find(v.vname)
 	o.amt = 0
 	poi.erase(o)
 	var c := Vector2i(o.x, o.y)
@@ -3639,10 +3637,10 @@ func _sim(dt: float) -> void:
 		var sunset:=G.DAY_LEN*0.8
 		var dawn:=G.DAY_LEN*1.25
 		if time_s>=sunset and time_s-dt<sunset:
-			villagers[0].bubble("Видели? Там, на воде, огонёк!",5.0)
+			villagers[0].bubble("У врат вспыхнул второй огонь!",5.0)
 			msg("Сумерки. За деревьями дважды вспыхивает огонь.")
 		if time_s>=dawn and time_s-dt<dawn:
-			villagers[-1].bubble("Лодка у берега. Кто там?",5.0)
+			villagers[-1].bubble("Рейнар принёс карту!",5.0)
 			msg("Рассвет. Проверьте записи в журнале главы.")
 	if not won and reached_goal():
 		won=true
@@ -4040,6 +4038,9 @@ func _raid_tick(dt: float) -> void:
 	if raid_on:
 		raid_t += real_dt(dt)
 		if raiders_alive() == 0:
+			if not story.is_empty() and story.chapter==8 and story.battle:
+				story.victory=true
+				story.battle=false
 			raid_on = false
 			raid_cd = randf_range(RAID_DELAY_MIN, RAID_DELAY_MAX)
 			msg("ПОБЕДА! Волна отбита, звери побеждены.")
@@ -4128,6 +4129,8 @@ func _start_raid() -> void:
 			if _raid_cell_ok(c2):
 				sc = c2
 				break
+		if not story.is_empty() and story.chapter>=8 and idx%2==0:
+			kd="dwarf" if idx%4==0 else "elf"
 		var a := spawn_animal(str(kd), center_of(sc))
 		a.raider = true
 		a.rhome = center_of(pick)
@@ -4887,8 +4890,20 @@ func _draw() -> void:
 	for worker in villagers:
 		if worker.state=="work" and worker.work_kind=="lane" and worker.gdata.has("start"):
 			var start:=center_of(worker.gdata.start)
-			var color:Color=[Color("aa855a"),Color("cdaa7a"),Color("cdb98d")][G.texture_slot()]
-			draw_line(start,worker.pos,Color(color,smoothstep(0,8,worker.pos.distance_to(start))),9)
+			var delta:Vector2=worker.pos-start
+			if delta.length_squared()<1: continue
+			var dir:=delta.normalized()
+			var normal:=dir.orthogonal()
+			var quality:=G.texture_slot()
+			for i in int(delta.length()/3.5):
+				var mid:=start+dir*(i*3.5+1.75)
+				var offset:=normal*(4.4+sin(i*2.7)*0.42)
+				draw_line(mid-offset,mid+offset,Color("836548"),3.65,true)
+				var seam:=normal*(1.3 if i%2 else -1.3)
+				var tint:=Color("c9b993" if quality>0 else "b89468")
+				draw_line(mid-offset*0.93,mid+seam,tint,3.0,true)
+				draw_line(mid+seam+normal*0.45,mid+offset*0.92,tint.darkened(0.06),3.0,true)
+				if quality==2: draw_line(mid-offset*0.8-dir,mid+seam-dir,Color("ecdbb8"),0.4,true)
 	var cached:=_trees_cached()
 	if cached:
 		for i in _near_cells(buckets,x0,x1,y0,y1):
@@ -4923,12 +4938,13 @@ func _draw() -> void:
 						if horse_rest>0: sleeping_horse(horse_pos,horse_side)
 						else: art.horse(self,horse_pos,horse_side,horse_phase if horse_moving else 0.0,false,0.0,0.0 if horse_moving else horse_wait)
 	for bird in flying: _combat_sprite(bird,false)
-	if not story.is_empty() and not story.note:
+	if campaign_target():
 		var mark:=center_of(Vector2i(story.x,story.y))-Vector2(0,51+sin(anim_t*3)*3)
 		var gem:=PackedVector2Array([mark+Vector2.UP*9,mark+Vector2.RIGHT*6,mark+Vector2.DOWN*9,mark+Vector2.LEFT*6])
 		draw_circle(mark,11,Color("28192ee0"))
 		draw_colored_polygon(gem,Color("ffd782"))
 		draw_circle(mark,3,Color("8b4e23"))
+	_ignar()
 	_draw_falls()
 	for wreck in wrecks:
 		if revealed[wreck.cell]==0 or absf(wreck.p.x-cp.x)>vs.x*0.5+64 or absf(wreck.p.y-cp.y)>vs.y*0.5+96: continue
@@ -5635,7 +5651,10 @@ func far_view() -> bool:
 const FARM_WALK:=preload("res://assets/farm_walk.png")
 
 func _draw_animal(a: Animal) -> void:
-	if a.kind in ["goat","rooster","hen"]:
+	if a.kind in ["goat","ram","sheep"]:
+		_herd(a)
+		return
+	if a.kind in ["rooster","hen"]:
 		var row:=0 if a.kind=="goat" else (1 if a.kind=="rooster" else 2)
 		var frame:=int(a.frame*0.5)%4 if a.moving else 1
 		var size:=Vector2(34,29) if row==0 else Vector2.ONE*(20 if row==1 else 18)
@@ -5646,19 +5665,6 @@ func _draw_animal(a: Animal) -> void:
 			feet.y+=sin(anim_t*5)*1.2
 		else: _shadow(a.pos,9 if row==0 else 5)
 		_blit(FARM_WALK,Rect2(frame*128,row*128,128,128),size,feet,a.face==-1,Color("cceaff") if wet else Color.WHITE)
-		return
-	if a.kind=="ram":
-		var tex:=Skins.atlas("village")
-		var size:=Vector2(36,28)*Skins.scale()
-		var index:=1+int(a.frame)%8 if a.moving else 0
-		var frame:=Rect2(Vector2(index,0)*size,size)
-		var feet:=a.pos+Vector2(a.face*1.5*sin(a.attack_pose/0.18*PI),1)
-		var swimming:=in_water_px(a.pos)
-		if swimming:
-			_swim_ripples(a.pos,a.swim,int(a.get_instance_id()%97),-32)
-			feet.y+=sin(anim_t*5)*1.2
-		else: _shadow(a.pos,9)
-		_blit(tex,frame,Vector2(31,24),feet,a.face==-1,Color(0.82,0.92,1.0) if swimming else Color.WHITE)
 		return
 	if a.kind in province.EXTRA:
 		province.draw_creature(a)
@@ -5890,31 +5896,39 @@ static func brick_count(size: Vector2) -> Vector2i:
 
 # Кладка снизу вверх: кирпич за кирпичиком, ряд вправо, следующий влево.
 func _draw_bricks(art: Texture2D, src: Rect2, size: Vector2, feet: Vector2, flip: bool, progress: float, bounded:=false) -> void:
-	var grid := brick_count(size)
-	var total := grid.x * grid.y
-	var exact := clampf(progress, 0.0, 1.0) * total
-	var laid := int(exact)
-	draw_set_transform(feet, 0.0, Vector2(-1 if flip else 1, 1))
-	var cell := Vector2(size.x / grid.x, size.y / grid.y)
-	var src_cell := Vector2(src.size.x / grid.x, src.size.y / grid.y)
-	for i in mini(laid + 1, total):
-		var row := i / grid.x
-		var col := i % grid.x
-		if row % 2 == 1:
-			col = grid.x - 1 - col
-		var at := Vector2(-size.x * 0.5 + col * cell.x, -(row + 1) * cell.y)
-		var part := Rect2(src.position + Vector2(col * src_cell.x, src.size.y - (row + 1) * src_cell.y), src_cell)
-		var falling := i == laid
-		if falling:
-			# следующий кирпич опускается на место
-			at.y -= (1.0 - (exact - laid)) * 14.0
-			if bounded: at.y=maxf(at.y,-size.y)
-			draw_rect(Rect2(at, cell), Color("a8603c"))
-		draw_texture_rect_region(art, Rect2(at, cell), part)
-		# швы видны на свежей кладке
-		if falling or row >= (laid / grid.x) - 1:
-			draw_rect(Rect2(at, cell), Color(0.12, 0.07, 0.04, 0.55), false, 0.8)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var reveal:=clampf(progress,0,1)
+	if reveal<=0: return
+	var piece:=Rect2(src.position+Vector2(0,src.size.y*(1-reveal)),Vector2(src.size.x,src.size.y*reveal))
+	_blit(art,piece,Vector2(size.x,size.y*reveal),feet,flip)
+
+func _timber(p:Vector2,q:Vector2,width:float)->void:
+	draw_line(p,q,Color("4b2c20"),width,true)
+	draw_line(p,q,Color("b67a46"),width*0.64,true)
+	if G.texture_slot()>0: draw_line(p-Vector2(0.35,0.45),q-Vector2(0.35,0.45),Color("efb978"),width*0.17,true)
+
+func _frame_site(base:Vector2,w:float,h:float,p:float,roof:bool)->void:
+	var span:=w*0.41
+	var n:=maxi(3,int(w/8))
+	var x:=span*2/n
+	var start:=base-Vector2(span,4)
+	for i in n:
+		var a:=start+Vector2(i*x,0)
+		if i>p*8*n: break
+		draw_rect(Rect2(a,Vector2(x,4)),Color("503e32"))
+		draw_rect(Rect2(a+Vector2(0.27,0.25),Vector2(x-0.55,3.2)),Color("a69781" if i%2 else "8c7c69"))
+		if G.texture_slot()>0: draw_line(a,a+Vector2(x-0.4,0),Color("ddc7a6"),0.55)
+	if p<0.1 or not roof: return
+	var rise:=h*0.52*smoothstep(0.1,0.42,p)
+	for i in 4:
+		var foot:=start+Vector2(i*span*2/3,0)
+		_timber(foot,foot-Vector2(0,rise),2.6)
+		if i!=3 and p>0.22: _timber(foot,foot+Vector2(span*2/3,-rise),1.35)
+	var eave:=start-Vector2(0,rise)
+	_timber(eave,eave+Vector2(2*span,0),2.3)
+	if p>0.44:
+		var peak:=eave+Vector2(span,-h*0.29*smoothstep(0.44,0.71,p))
+		_timber(eave,peak,2.1)
+		_timber(peak,eave+Vector2(span*2,0),2.1)
 
 
 # Сколько камней и палок уже лежит при таком прогрессе стройки.
@@ -6008,8 +6022,18 @@ func _structure_fx(b:Dictionary)->void:
 	if wounds<=0: return
 	var stage:=mini(3,int(wounds*4/maxf(1,max_hp(b))))
 	for j in stage:
-		var from:=base-Vector2(10-9*j,21-j*2)
-		draw_polyline(PackedVector2Array([from,from+Vector2(4,6),from+Vector2(1,9),from+Vector2(4,16)]),Color("302529"),1.6)
+		var from:=base-Vector2(8-7*j,17-j*1.6)
+		var prev:=from
+		for n in 6:
+			var end:=prev+Vector2(sin(j*11+n*4.2+1)*1.6,1.35+0.44*cos(n*2))
+			var thickness:=0.86-n*0.105
+			if G.texture_slot()>0: draw_line(prev+Vector2(0.35,0.2),end+Vector2(0.35,0.2),Color("ebbe8999"),thickness,true)
+			draw_line(prev,end,Color("462d24e0"),thickness,true)
+			if n==2 or (n==4 and G.texture_slot()==2):
+				var tip:=end+Vector2(1.7 if j%2 else -1.7,0.55)
+				draw_line(end,tip,Color("543828"),0.43,true)
+				draw_line(tip,tip+Vector2(-0.25,1.25),Color("57382c"),0.24,true)
+			prev=end
 		var u:=fmod(anim_t*0.72+j*0.36,1.0)
 		disc(from+Vector2(2,u*20),1.5,Color(0.53,0.45,0.37,1-u))
 		if stage>=2: disc(from-Vector2(-u*8,u*34),2+4*u,Color(0.12,0.1,0.09,0.4*(1-u)))
@@ -6111,16 +6135,13 @@ func _draw_building(b: Dictionary) -> void:
 	else:
 		var p := float(b.prog)
 		var bc := Vector2(bx, by).round()
+		if p<0.94: _frame_site(bc,minf(fw,float(b.sx*T)),fh,p,b.type not in ["wall","gate","well"])
 		var art := _building_art(b, blv, tex, fw, fh)
 		if art.is_empty():
 			# длинные повёрнутые здания растут целыми рядами
 			_long_building(tex_name,b.type,blv,tex,bc,bflip,floorf(p*14.0)/14.0,Color(1,1,1,0.95))
 		else:
 			_draw_bricks(art[0], art[1], art[2], bc, bflip, p,b.type in ["clinic","glasshouse"])
-		var sc: Texture2D = G.tex("b_scaffold")
-		var sw: float = maxf(int(b.sx) * T, 32)
-		var sh: float = maxf(fh * 0.85, 32.0)
-		draw_texture_rect(sc, Rect2(bc + Vector2(-sw * 0.5, -sh), Vector2(sw, sh)), false, Color(1, 1, 1, 0.35))
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32, 4)), Color(0, 0, 0, 0.75))
 		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32.0 * p, 4)), Color(0.95, 0.75, 0.25))
 		# у длинного забора десятки участков: подписи налезали друг на друга
@@ -6153,10 +6174,12 @@ func _draw_building(b: Dictionary) -> void:
 		var next_art := _building_art(b, next_lv, G.tex(next_name), fw, fh)
 		if not next_art.is_empty() and not (b.type=="gate" and vertical_gate(Vector2i(b.x,b.y))):
 			_draw_bricks(next_art[0], next_art[1], next_art[2], Vector2(bx, by).round(), bflip, 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t)),b.type in ["clinic","glasshouse"])
-		var scf: Texture2D = G.tex("b_scaffold")
-		var scw: float = maxf(int(b.sx) * T, 32)
-		var sch: float = maxf(fh * 0.8, 32.0)
-		draw_texture_rect(scf, Rect2(bx - scw * 0.5, by - sch, scw, sch), false, Color(1, 1, 1, 0.55))
+		var sch:=maxf(fh*0.8,32)
+		var span:=minf(fw,b.sx*T)*0.4
+		for side in [-1,1]:
+			var anchor:=Vector2(bx+span*side,by)
+			_timber(anchor,anchor-Vector2(0,sch),1.85)
+		_timber(Vector2(bx-span-2,by-sch*0.54),Vector2(bx+span+2,by-sch*0.54),2.4)
 		if time_s - float(b.upg_stamp) < 0.45 and b.upg_stamp > 0.0:
 			var swing := sin(anim_t * 8.0)
 			var pivot := Vector2(bx, by - sch * 0.6)
@@ -6378,10 +6401,17 @@ func to_dict() -> Dictionary:
 
 func load_dict(d: Dictionary) -> bool:
 	story={}
-	if not d.get("endless",false) and d.get("story") is Dictionary and d.story.get("chapter")==1:
+	if not d.get("endless",false) and d.get("story") is Dictionary and int(d.story.get("chapter",0)) in range(1,11):
 		story=story_defaults()
 		for key in story:
 			if d.story.has(key): story[key]=d.story[key]
+		story.chapter=int(story.chapter)
+		story.found=clampi(int(story.found),0,6)
+		story.lit=clampi(int(story.lit),0,5)
+		if not d.story.has("found") and story.choice!="":
+			story.chapter=3
+			story.note=true
+			story.outcome="Решение и награда из прежнего мира сохранены."
 		story.x=clampi(int(story.x),0,W-1)
 		story.y=clampi(int(story.y),0,H-1)
 	hint_log.clear()
@@ -6430,7 +6460,7 @@ func load_dict(d: Dictionary) -> bool:
 					mined_cells[i]=true
 					continue
 				var capacity:=int(G.OBJ[t].amt)
-				remaining=capacity if old_ore else mini(capacity,remaining)
+				remaining=capacity if old_ore and t!="crystal" else mini(capacity,remaining)
 			if t=="bush" or t=="mush": regrowth_cells[i]=true
 			objs[i] = {"t": t, "x": int(e[0]), "y": int(e[1]), "amt": mini(1,remaining) if t=="bush" else remaining, "v": int(e[3]), "rg": float(e[5])}
 			if bool(G.OBJ[t].solid):
@@ -6539,7 +6569,9 @@ func _combat_sprite(unit,human:bool)->void:
 		unit.pos=unit.render_prev.lerp(original,blend)
 	unit.pos.x+=offset*unit.recoil
 	if human: _draw_villager(unit)
-	else: _draw_animal(unit)
+	else:
+		_draw_animal(unit)
+		if not story.is_empty() and (unit.raider or unit.enemy!=""): _mutation(unit)
 	var displayed:Vector2=unit.pos
 	unit.pos=original
 	var p:=displayed+Vector2(0,-11)
@@ -6644,7 +6676,7 @@ func materials(cost:Dictionary)->String:
 
 # Кампания хранит только значения, без ссылок на объекты сцены.
 func story_defaults()->Dictionary:
-	return {"chapter":1,"house":false,"bread":false,"note":false,"reader":"","choice":"","x":0,"y":0,"opening":true,"outcome":""}
+	return {"chapter":1,"found":0,"lit":0,"battle":false,"victory":false,"flight":-1.0,"done":false,"house":false,"bread":false,"note":false,"reader":"","choice":"","x":0,"y":0,"opening":true,"outcome":""}
 
 func begin_story()->void:
 	if stronghold!=null or not story.is_empty(): return
@@ -6669,7 +6701,7 @@ func story_dawn()->bool:
 	return time_s>=G.DAY_LEN*1.25
 
 func story_ready()->bool:
-	return not story.is_empty() and story.house and story.bread and story.note and story_dawn() and story.choice==""
+	return not story.is_empty() and story.chapter==2 and story.house and story.bread and story.note and story_dawn() and story.choice==""
 
 func story_decide(option:String)->bool:
 	if not story_ready() or option not in ["signal","silence"]: return false
@@ -6678,8 +6710,9 @@ func story_decide(option:String)->bool:
 		if shore.is_empty(): return false
 		var guest:=add_villager(shore[0],"explorer")
 		guest.job_locked=true
-		guest.bubble("Спасибо за свет!",4.0)
-		story.outcome="На рассвете к костру выходит "+guest.vname+". В отряд вступает исследователь. На его карте отмечен ещё один лагерь."
+		guest.vname="Рейнар"
+		guest.bubble("Я поведу экспедицию!",4.0)
+		story.outcome="Рейнар присоединился к разведчикам."
 	else:
 		var timber:=add_stock("wood",18)
 		var meds:=add_stock("medicine",2)
@@ -6687,7 +6720,229 @@ func story_decide(option:String)->bool:
 			take_stock("wood",timber)
 			take_stock("medicine",meds)
 			return false
-		story.outcome="К утру лодка исчезает. Под перевёрнутой скамьёй вы находите тайник. Дерево +18, лекарства +2. На крышке вырезан тот же знак, что и на письме."
+		story.outcome="Рейнар передал запасы отряда. Дерево +18, лекарства +2."
 	story.choice=option
-	msg("Глава I завершена. "+str(story.outcome))
+	msg(str(story.outcome))
+	story.chapter=3
+	campaign_site(0)
 	return true
+
+# Local coordinates in world pixels. A hoof stays planted for the stance half of each step.
+func _herd(a:Animal)->void:
+	var goat:=a.kind=="goat"
+	var ram:=a.kind=="ram"
+	var tier:=0 if far_view() else G.texture_slot()
+	var phase:=a.frame*TAU/Animal.WALK_FRAMES
+	var walk:=1.0 if a.moving else 0.0
+	var breath:=anim_t*2.35+float(a.get_instance_id()%71)
+	var wet:=in_water_px(a.pos)
+	var thrust:=sin(clampf(a.attack_pose/0.18,0,1)*PI)
+	var bob:=0.22*sin(breath)-absf(sin(phase))*walk*0.68
+	var scale_f:=1.06 if ram else (1.0 if goat else 0.93)
+	if wet: _swim_ripples(a.pos,a.swim,int(a.get_instance_id()%97),-32)
+	else: _shadow(a.pos,10)
+	draw_set_transform(a.pos+Vector2(a.face*thrust*1.6,sin(breath)*0.7 if wet else 0.0),0,Vector2(a.face,1)*scale_f)
+	var fur:=Color("c68a54") if goat else Color("e6d4ad")
+	var legs:=Color("79472d") if goat else Color("493c37")
+	var ink:=Color("312528")
+	var h:=-11.2+bob
+	if not wet:
+		for j in 4:
+			var side:=1 if j%2 else -1
+			var stride:=phase+j*PI*0.5
+			var foot:=Vector2(side*6.2+(-1.6 if j<2 else 1.1)+sin(stride)*2.7*walk,-0.75-maxf(0,cos(stride))*2.45*walk)
+			var hip:=Vector2(side*6.2,h+1)
+			var knee:=hip.lerp(foot,0.54)+Vector2(side*1.25,0)
+			var tint:=legs.darkened(0.26) if j<2 else legs
+			draw_line(hip,knee,tint,2.7,true)
+			draw_line(knee,foot,tint,1.58,true)
+			draw_line(foot-Vector2(0.9,0),foot+Vector2(1.19,0),ink,1.45,true)
+			if tier>0: draw_line(knee+Vector2(0.35,0),foot+Vector2(0.4,-1),Color("c29367"),0.54,true)
+	var tail:=Vector2(-11.5,h+(-4 if goat else 1.5)+sin(breath*1.4)*0.8)
+	draw_line(Vector2(-7,h-1),tail,fur.darkened(0.18),2.6,true)
+	var back:=Vector2(-5.4,h)
+	var chest:=Vector2(5.1,h-0.4)
+	var radius:=4.35 if goat else 5.3
+	draw_line(back,chest,fur.darkened(0.35),radius*2,true)
+	for j in 5:
+		var p:=back.lerp(chest,j*0.25)
+		draw_circle(p,radius,fur.darkened(0.26))
+		draw_circle(p-Vector2(0.25,0.9),radius-0.58,fur)
+		if tier>0 and not goat:
+			draw_circle(p-Vector2(0.6,3.8+0.38*sin(j*4)),2.15,Color("f7e9c9"))
+			draw_arc(p+Vector2(-0.4,1.75),1.6,0.4,2.6,6,Color("b8987466"),0.56,true)
+	if goat:
+		draw_line(back-Vector2(0,3.4),chest-Vector2(0,3.5),Color("72412b"),1.4,true)
+		draw_line(back+Vector2(0,2),chest+Vector2(0,2),Color("f6ce93"),2,true)
+	if tier==2:
+		for j in 13:
+			var v:=back+Vector2(j-1,sin(j*3.2)*1.6)
+			draw_line(v,v+Vector2(0.76,0.74),fur.lightened(0.36),0.47,true)
+	var graze:=smoothstep(0.72,0.97,sin(breath*0.32))*(1-walk)
+	var skull:=Vector2(10+thrust+graze*1.6,h-(4.8 if goat else 2.4)+thrust*3+graze*9+sin(breath)*0.42)
+	draw_line(chest,skull,fur.darkened(0.15),6.3,true)
+	draw_line(chest-Vector2(0,2),skull-Vector2(0,1.6),fur,3.6,true)
+	var muzzle:=skull+Vector2(3.55,2.58)
+	draw_circle(skull,3.5,legs)
+	draw_line(skull,muzzle,legs,4.0,true)
+	draw_circle(muzzle,1.92,ink)
+	draw_line(skull-Vector2(1,1.1),skull-Vector2(5.2,0.1+sin(breath)*0.6),legs,1.9,true)
+	if goat:
+		draw_colored_polygon(PackedVector2Array([muzzle+Vector2(-3,0),muzzle+Vector2(-1,5),muzzle+Vector2(0,1)]),Color("543729"))
+		draw_line(skull-Vector2(0,-0.8),muzzle-Vector2(0,0.5),Color("f6d7a4"),1.34,true)
+		for j in 2:
+			var root:=skull+Vector2(1-j*2,-2)
+			for k in 6:
+				var tip:=root+Vector2(-0.4-0.23*k,-1.7+0.3*k)
+				draw_line(root,tip,Color("50332a"),2.45-k*0.37,true)
+				if tier>0: draw_line(root-Vector2(0.18,0.32),tip-Vector2(0.18,0.32),Color("d4ac78"),0.81-k*0.12,true)
+				root=tip
+	elif ram:
+		var center:=skull-Vector2(2.4,0.75)
+		for j in 17:
+			var u:=float(j)/17
+			var p:=center+Vector2.from_angle(-0.45-6.55*u)*(4.2-3.1*u)
+			var q:=center+Vector2.from_angle(-0.45-6.55*(u+1.0/17))*(4.2-3.1*(u+1.0/17))
+			draw_line(p,q,Color("71432c"),3.4-1.6*u,true)
+			draw_line(p,q,Color("edbf77" if tier==2 and j%2 else "c89052"),2.14-1.3*u,true)
+	else: draw_circle(skull-Vector2(0.7,2.6),2.15,fur)
+	var eye:=skull+Vector2(1.44,-0.27)
+	draw_circle(eye,0.84,ink)
+	if tier>0: draw_circle(eye-Vector2(0.18,0.21),0.33,Color.WHITE)
+	draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
+	health_strip(a.pos-Vector2(0,26),a.hp,a.maxhp,selected.get("kind")=="animal" and selected.ref==a,a.hostile(),a)
+
+
+const CHAPTERS:=["Мир до забвения","Начало поселения","Искатель и пять артефактов","Предательство друга","По ту сторону мира","Пробуждение Тёмной материи","Первый защитник","День великого раскола","Последний полёт Игнара","Тот, кого не ждали"]
+const REGIONS:=["Забытый лес","Морозный предел","Затонувшее королевство","Пепельные земли","Долина Безмолвия"]
+const RELICS:=["жизни","времени","глубин","пламени","равновесия"]
+const RECORDS:=[
+	"Морвен у костра\n«Когда-то пять хранителей заперли Ноктара за каменными вратами. На этих камнях три огня. Первый вспыхивает, если кто-то по ту сторону произнесёт твоё имя».\nИз леса доносится голос Рейнара. У ворот горит уже второй огонь.",
+	"Рейнар\n«Я искал тебя у старой дороги. У врат я впервые. Как ты мог слышать мой голос?»\nДо заката нужно укрыть людей и приготовить еду. Морвен остаётся у огня. Ночью он рисует на земле карту.",
+	"Шахтёр ставит перед стариком ларец. Печать ещё цела.\nМорвен шепчет «Пятый оставьте в земле».\nРейнар ломает воск. Внутри пять пустых гнёзд. Откуда Морвен знал их число?",
+	"Рейнар\n«Я доверил ему карту. А он выкрал ключ от храма и ушёл за пятым камнем. Я догнал его у разлома».\nМорвен опускает ключ в щель. «Ты бы тоже открыл, если бы услышал тех, кого потерял».",
+	"Из дневника Морвена\n«Я шёл за собственной тенью. Под нашим поселением стоит второе. В окнах ни огонька. Ноктар вернул силу моим рукам. Теперь они открывают двери, даже когда я сжимаю кулаки».",
+	"Рейнар\n«На месте Морвена мы нашли только его останки и дневник. Вчера тёмные жилы дошли до стен. Но возле каждого камня остался круг чистой земли».\nВ Храме пяти хранителей сохранилась надпись. «Сначала корни, потом годы. Волна остудит огонь. Последним вернётся равновесие».",
+	"Третий огонь поднимается в небо. Над поселением расправляет крылья Игнар.\n«Я дал слово вернуться, когда загорятся все три. Поставьте дозор. Пока я держу небо, земля остаётся за вами».",
+	"Из разлома выходит Крейгард. За его спиной шевелится кристаллическое войско.\n«Ваши хранители заперли дверь с нашей стороны. Сегодня Ноктар войдёт через ваши ворота».\nРейнар бьёт в колокол.",
+	"Крейгард отступил. Но в расколотом небе уже видна рука Ноктара.\nИгнар опускает голову к Эйдену. «Сохрани их имена. Я удержу разлом, пока ты найдёшь дорогу».",
+	"В храме остался отпечаток крыла. Камни гаснут один за другим и загораются вновь в ладони Эйдена.\nРейнар узнаёт знак последнего хранителя. «Ты знал?»\n«Нет. Я думал, кто-нибудь придёт нас спасать».",
+]
+const FIELD_NOTES:=[
+	"Между корнями мёртвого дуба пробился зелёный побег. На коре вырезано имя Морвена.",
+	"В ледяном зеркале Рейнар видит себя стариком. За спиной стоит всё тот же Морвен.",
+	"Когда отступила вода, под колокольней открылась дорога к храму.",
+	"В золе уцелела чешуя Игнара. Камень нагревается в ладони.",
+	"Под сломанным замком лежит пятый камень. На обратной стороне ключа написано имя Ноктара.",
+	"На последней странице дневника дрожащей рукой нарисован порядок светильников храма."
+]
+func campaign_target()->bool:
+	return not story.is_empty() and not story.note and int(story.chapter) in [1,3,4,5,10] and not story.done
+
+func campaign_site(index:int)->void:
+	story.note=false
+	story.reader=""
+	var origin:=center_of(spawn_cell)
+	for radius in [10,9,8,7,6,5,4,3,11,12]:
+		for i in 32:
+			var c:=spawn_cell+Vector2i((Vector2.from_angle((i+index*7)*TAU/32)*radius).round())
+			if not _cell_free(c.x,c.y) or not revealed[c.y*W+c.x] or not settlement_area_contains(c) or path_any(origin,target_cells(c))==null: continue
+			_put(c.x,c.y,"ruin",0)
+			_set_blocked(c,true)
+			poi.append(obj_at(c))
+			story.x=c.x
+			story.y=c.y
+			return
+	# A confined or completely built-up island can still finish the campaign.
+	campaign_find("Вестник у костра")
+
+func campaign_find(who:String)->void:
+	if not campaign_target(): return
+	story.note=true
+	story.reader=who
+	if int(story.chapter) in [3,4,5]:
+		story.found=int(story.found)+1
+		msg(who+" возвращается. Новая запись в дневнике.")
+	else: msg(who+" нашёл знак хранителей. Откройте главу.")
+
+func has_watch()->bool:
+	for b in buildings.values():
+		if b.done and b.type in ["tower","barracks"]: return true
+	return false
+
+func campaign_step()->bool:
+	if story.is_empty() or story.done: return false
+	var ch:=int(story.chapter)
+	match ch:
+		1,4,5,10:
+			if not story.note: return false
+		2:
+			return false # Chapter II proceeds through story_decide only.
+		3:
+			if not story.note: return false
+			if story.found<4:
+				campaign_site(int(story.found))
+				return true
+		6:
+			if story.lit!=5: return false
+		7:
+			if not has_watch(): return false
+		8:
+			if not story.victory:
+				if not raid_on: _start_raid()
+				if not raid_on: return false
+				story.battle=true
+				return true
+		9:
+			if story.flight<0:
+				story.flight=time_s
+				banner.emit("ПОСЛЕДНИЙ ПОЛЁТ ИГНАРА","win")
+				return true
+			if time_s-story.flight<9: return false
+	if ch==10:
+		story.done=true
+		msg("Эйден вошёл в Безмолвие. Печать восстановлена.")
+		return true
+	story.chapter=ch+1
+	if story.chapter in [3,4,5,10]: campaign_site(int(story.found))
+	msg("Глава %d. "%story.chapter+CHAPTERS[story.chapter-1])
+	return true
+
+func ignite(index:int)->bool:
+	if story.is_empty() or story.chapter!=6 or story.lit>=5: return false
+	if story.lit!=index:
+		story.lit=0
+		return false
+	story.lit+=1
+	return true
+
+func _ignar()->void:
+	if story.is_empty() or story.chapter not in [7,9] or camera==null: return
+	var final_flight:bool=story.chapter==9
+	if final_flight and story.flight<0: return
+	var clock:=time_s-float(story.flight) if final_flight else fmod(time_s,28)
+	if clock<0 or clock>9: return
+	var u:=clock/9
+	var span:=get_viewport_rect().size/camera.zoom
+	var pos:=camera.get_screen_center_position()+span*Vector2(0.69-u*1.38,-0.16+sin(u*TAU)*0.065)
+	var frame:int=[0,1,2,3,4,5,2,1][int(clock*10)%8]
+	var extent:=Vector2(192,85)*0.75/camera.zoom
+	if final_flight:
+		var fire:=smoothstep(0.3,0.65,u)*(1-smoothstep(0.65,0.93,u))
+		draw_texture_rect(G.tex("glow"),Rect2(pos-extent,extent*2),false,Color(1,0.56,0.16,fire))
+	draw_texture_rect_region(preload("res://assets/wyvern.webp"),Rect2(pos-extent*0.5,extent),Rect2(frame%2*192,frame/2*85,192,85),Color(1,1,1,1-smoothstep(0.5,0.72,u) if final_flight else 1.0))
+
+func _mutation(a:Animal)->void:
+	var stage:=(int(story.chapter)-1)/2
+	if stage<1 or story.done: return
+	var root:=a.pos+Vector2(0,-10)
+	var light:=Color("b1f5ff").lerp(Color("ac7af9"),0.5+0.5*sin(anim_t*4+root.x))
+	draw_polyline(PackedVector2Array([root+Vector2(-6,2),root+Vector2(1,-2),root+Vector2(3,0),root+Vector2(7,-3)]),light,0.85,true)
+	if stage==1: return
+	for j in 2*stage-2:
+		var p:=root+Vector2((j-stage+1)*3.1,sin(j*2.7)*2+3)
+		var spike:=p+Vector2((j-stage)*1.6,-stage*3.1+sin(a.frame+j)*1.3-a.attack_pose*12)
+		var edge:=p+Vector2(3.3,0)
+		draw_colored_polygon(PackedVector2Array([p-Vector2(2.5,0),spike,edge,p+Vector2(0,4)]),Color("553685"))
+		draw_colored_polygon(PackedVector2Array([p,spike,edge]),light)
+		if G.texture_slot()>0: draw_line(spike,edge,Color("d4f8ff"),0.55,true)

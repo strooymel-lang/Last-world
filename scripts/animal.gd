@@ -231,9 +231,22 @@ func _herd_tick(dt: float) -> bool:
 	timer -= dt
 	if timer <= 0.0:
 		timer = randf_range(2.0, 6.0)
-		target = room.position + Vector2(randf() * room.size.x, randf() * room.size.y)
+		var clearance:=-1.0
+		var pen_mates:=[]
+		for other in w.animals:
+			if other!=self and other.pen==pen and other.alive: pen_mates.append(other.pos)
+		for j in 7:
+			var candidate:=room.position+Vector2(randf()*room.size.x,randf()*room.size.y)
+			var nearest:=INF
+			for pt in pen_mates:
+				var gap:Vector2=(pt-candidate)*Vector2(0.7,1.3)
+				nearest=minf(nearest,gap.length_squared())
+			if nearest>clearance:
+				clearance=nearest
+				target=candidate
+			if nearest>360: break
 	if pos.distance_to(target) > 3.0 and room.has_point(target):
-		_glide(target, 14.0, dt)
+		_glide(target, minf(14.0,pos.distance_to(target)*2.5), dt)
 	else:
 		state = "idle"
 	return true
@@ -245,7 +258,7 @@ func _glide(to: Vector2, speed: float, dt: float) -> void:
 	moving = true
 	step_requested = true
 	gait_velocity = (to - pos).normalized() * speed
-	frame += dt * speed / 5.0
+	frame = fmod(frame + dt * speed * WALK_FRAMES / (18.0 if kind=="goat" else 21.0),float(WALK_FRAMES))
 	state = "wander"
 
 

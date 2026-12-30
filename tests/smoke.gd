@@ -455,11 +455,12 @@ func check_rotation_ui(gs) -> void:
 		b.prog = 0.45
 		var before := w.footprint_cells(b)
 		gs._start_move(b)
-		rotate_button.pressed.emit()
-		check(kind+" разворот на месте",w.ghost.cell==c and gs.build_rot==2 and w.rot_size(kind,gs.build_rot)==Vector2i(3,2))
-		rotate_button.pressed.emit()
-		axis.pressed.emit()
-		check(kind+" кнопка меняет схему на 2×3", w.rot_size(kind,gs.build_rot) == Vector2i(2,3) and w.ghost.cell == c and w.footprint_cells(b)==before)
+		gs._rotate_build()
+		check(kind+" поворот скрыт",not rotate_button.visible and not axis.visible)
+		check(kind+" старый формат 180°",w.ghost.cell==c and gs.build_rot==2 and w.rot_size(kind,gs.build_rot)==Vector2i(3,2))
+		gs._rotate_build()
+		gs._change_axis()
+		check(kind+" загрузка схемы на 2×3", w.rot_size(kind,gs.build_rot) == Vector2i(2,3) and w.ghost.cell == c and w.footprint_cells(b)==before)
 		var obstacle = w.place_building("wall",c+Vector2i(0,2),true)
 		confirm.pressed.emit()
 		check(kind+" отказ на занятой клетке не сдвигает здание", w.footprint_cells(b)==before and not w.ghost.is_empty())
@@ -480,7 +481,7 @@ func check_rotation_ui(gs) -> void:
 			check("повёрнутая ферма и урожай после загрузки",ok and saved!=null and restored.footprint_cells(saved)==after and saved.stage==2 and saved.grow==17.0 and saved.rot==1)
 			restored.queue_free()
 		gs._start_move(b)
-		axis.pressed.emit()
+		gs._change_axis()
 		confirm.pressed.emit()
 		check(kind+" обратный поворот без смещения",w.footprint_cells(b)==before and b.rot==0)
 		w.demolish(b)
@@ -491,11 +492,11 @@ func check_rotation_ui(gs) -> void:
 		h.lvl = 3
 		var target: Vector2i = site
 		gs._start_move(h)
-		rotate_button.pressed.emit()
+		gs._rotate_build()
 		check("дом 180° остаётся в тех же клетках",w.ghost.cell==target and h.y==site.y)
-		rotate_button.pressed.emit()
+		gs._rotate_build()
 		check("два нажатия возвращают дом точно назад",w.ghost.cell==site and gs.build_rot==0)
-		rotate_button.pressed.emit()
+		gs._rotate_build()
 		confirm.pressed.emit()
 		check("дом развёрнут без переноса",h.y==target.y and h.rot==2 and h.lvl==3 and not w.can_place("house",site) and w.bgrid[site.y*w.W+site.x]==h.id)
 		w.demolish(h)
@@ -504,10 +505,10 @@ func check_rotation_ui(gs) -> void:
 	w.stock.stone = 20
 	gs._start_build("farm")
 	w.ghost.cell = c
-	axis.pressed.emit()
+	gs._change_axis()
 	confirm.pressed.emit()
 	var farm = w.get_building(w.bgrid[c.y*World.W+c.x])
-	check("новая ферма ставится вертикально кнопкой",farm!=null and farm.sx==2 and farm.sy==3 and farm.rot==1)
+	check("совместимость с вертикальной фермой",farm!=null and farm.sx==2 and farm.sy==3 and farm.rot==1)
 	if farm!=null:
 		w.demolish(farm)
 	w.stock = stock
