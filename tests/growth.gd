@@ -110,7 +110,7 @@ static func pens(root, endless: bool) -> void:
 	for y in range(-10, 11):
 		for x in range(-10, 11):
 			var c: Vector2i = w.spawn_cell + Vector2i(x, y)
-			var i := c.y * World.W + c.x
+			var i := c.y * w.map_w + c.x
 			w.revealed[i] = 1
 			w.objs[i] = null
 			w.solid[i] = 0

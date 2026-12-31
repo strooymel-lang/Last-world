@@ -70,8 +70,8 @@ static func storm(root, endless: bool) -> void:
 	var hit_building := false
 	for i in 120:
 		var spot = w.province.strike_point()
-		open = open and spot != null and w.revealed[spot.y * World.W + spot.x] == 1
-		hit_building = hit_building or (spot != null and w.bgrid[spot.y * World.W + spot.x] != 0)
+		open = open and spot != null and w.revealed[spot.y * w.map_w + spot.x] == 1
+		hit_building = hit_building or (spot != null and w.bgrid[spot.y * w.map_w + spot.x] != 0)
 	root.check("Удары только по открытой территории (%s)" % mode, open)
 	root.check("Постройки иногда под ударом (%s)" % mode, hit_building)
 	w.free()
@@ -156,11 +156,11 @@ static func choice(root, endless: bool) -> void:
 	for i in 5:
 		w.province.repair_clock = 0.0
 		w.province.tick(0.1)
-	root.check("Сами не отстраивают (%s)" % mode, w.bgrid[cell.y * World.W + cell.x] == 0 and w.restore_queue().size() == 1)
+	root.check("Сами не отстраивают (%s)" % mode, w.bgrid[cell.y * w.map_w + cell.x] == 0 and w.restore_queue().size() == 1)
 	w.restore_all()
 	w.province.repair_clock = 0.0
 	w.province.tick(0.1)
-	var site = w.get_building(w.bgrid[cell.y * World.W + cell.x])
+	var site = w.get_building(w.bgrid[cell.y * w.map_w + cell.x])
 	root.check("«Отстроить всё» возвращает разрушенное (%s)" % mode, site != null and not site.done and w.restore_queue().is_empty() and not w.restore_order)
 	if site != null:
 		var farmer = w.add_villager(w.access_cells(site)[0], "farmer")

@@ -28,7 +28,7 @@ static func run(root)->void:
 	root.check("Сохранение выработанной карты",w.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))))
 	for kind in cells:
 		var c:Vector2i=cells[kind]
-		root.check("Исчезает без обломков "+kind,w.obj_at(c)==null and w.remains_at(c)==null and w.mined_cells.has(c.y*World.W+c.x))
+		root.check("Исчезает без обломков "+kind,w.obj_at(c)==null and w.remains_at(c)==null and w.mined_cells.has(c.y*w.map_w+c.x))
 	var v:Villager=w.villagers[0]
 	v.prof="swordsman"
 	v.hp=v.hp_limit()

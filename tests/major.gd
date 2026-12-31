@@ -70,7 +70,7 @@ func _ready()->void:
 		var obj=village.objs[i]
 		if obj!=null and obj.t=="rock":
 			village.objs[i]=null
-			village._set_blocked(Vector2i(i%World.W,i/World.W),false)
+			village._set_blocked(Vector2i(i%village.map_w,i/village.map_w),false)
 	village.stock.stone=0
 	fence._recover_quarry()
 	fence._recover_quarry()
@@ -260,7 +260,7 @@ func run_case(endless:bool,level:int,profile:int)->void:
 		verify(total==6 and logger.carry.get("wood",0)==15,tag+" wood")
 		break
 	var wet:=w.tiles.find(G.T_SHALLOW)
-	actor.pos=w.center_of(Vector2i(wet%World.W,wet/World.W))
+	actor.pos=w.center_of(Vector2i(wet%w.map_w,wet/w.map_w))
 	actor.swim=100
 	actor.hp=90
 	actor._swim_tick(19.99)

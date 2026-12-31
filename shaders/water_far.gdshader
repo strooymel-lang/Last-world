@@ -16,7 +16,7 @@ void vertex() {
 void fragment() {
 	vec2 cell = p / 32.0;
 	vec2 warp = vec2(textureLod(art, cell / 9.0, 1.0).b, textureLod(art, cell.yx / 7.0 + vec2(0.37, 0.61), 1.0).b) - 0.5;
-	vec4 m = textureLod(mask, (cell + warp * (tier == 0 ? 0.35 : 0.48)) / 120.0, 0.0);
+	vec4 m = textureLod(mask, (cell + warp * (tier == 0 ? 0.35 : 0.48)) / vec2(textureSize(mask, 0)), 0.0);
 	float wet = m.r;
 	float own = texelFetch(mask, ivec2(cell), 0).r;
 	float time = t * motion;

@@ -38,12 +38,12 @@ func expand_if_ready()->void:
 	if w.raid_on or w.hall_level()<2 or w.free_beds()<1 or w.food_total()<3*w.villagers.size(): return
 	if w.get_stock("wood")<30 or w.get_stock("stone")<10: return
 	var radius:=int(data.get("radius",R))
-	if radius>=maxi(w.W,w.H): return
+	if radius>=maxi(w.map_w,w.map_h): return
 	var available:=[]
 	for side in SIDES:
 		for lane in [0,-7,7]:
 			var next:Vector2i=w.spawn_cell+side*(radius+1)+Vector2i(-side.y,side.x)*lane
-			if w.in_map(next) and w.tiles[next.y*w.W+next.x]>G.T_SHALLOW and w.walkable_px(w.center_of(next)):
+			if w.in_map(next) and w.tiles[next.y*w.map_w+next.x]>G.T_SHALLOW and w.walkable_px(w.center_of(next)):
 				available.append(next)
 	if not available.is_empty() and w.path_any(w.center_of(w.spawn_cell),available)!=null:
 		data.radius=radius+1
@@ -56,7 +56,7 @@ func foundation() -> void:
 	for y in range(-R-2,R+3):
 		for x in range(-R-2,R+3):
 			var c: Vector2i=w.spawn_cell+Vector2i(x,y)
-			var i: int=c.y*w.W+c.x
+			var i: int=c.y*w.map_w+c.x
 			var dist:=maxi(absi(x),absi(y))
 			if dist>R and dist>R+1+sin(x*0.57+y*0.46): continue
 			w.objs[i]=null
@@ -96,7 +96,7 @@ func start() -> void:
 		var cell:Vector2i=w.spawn_cell+Vector2i(layout[kind][0],layout[kind][1])
 		var b=ready_build(kind,cell)
 		if kind=="mine":
-			for fc in w.footprint_cells(b): w.tiles[fc.y*w.W+fc.x]=G.T_STONE
+			for fc in w.footprint_cells(b): w.tiles[fc.y*w.map_w+fc.x]=G.T_STONE
 	for x in [-5,3]:
 		for y in [-12,-4]:
 			if x==-5 and y==-4: continue
@@ -165,7 +165,7 @@ func found_village() -> void:
 	for y in range(-12,-8):
 		for x in range(9,13):
 			var c: Vector2i=w.spawn_cell+Vector2i(x,y)
-			w.tiles[c.y*w.W+c.x]=G.T_STONE
+			w.tiles[c.y*w.map_w+c.x]=G.T_STONE
 	var keep: Array=[]
 	for kind in SLOTS:
 		var size: Array=G.BUILD[kind].size
@@ -227,7 +227,7 @@ func _beside_fence(c:Vector2i)->bool:
 	for side in SIDES:
 		var n:Vector2i=c+side
 		if not w.in_map(n): continue
-		var b=w.buildings.get(w.bgrid[n.y*w.W+n.x])
+		var b=w.buildings.get(w.bgrid[n.y*w.map_w+n.x])
 		if b!=null and b.type=="wall" and b.done: return true
 	return false
 
@@ -237,7 +237,7 @@ func _perimeter_site() -> bool:
 		if b.type in ["wall","gate"] and not b.done: open+=1
 	for c in ring():
 		if open>=4: break
-		if w.bgrid[c.y*w.W+c.x]!=0 or data.get("gaps",[]).any(func(g):return Vector2i(g[1],g[2])==c): continue
+		if w.bgrid[c.y*w.map_w+c.x]!=0 or data.get("gaps",[]).any(func(g):return Vector2i(g[1],g[2])==c): continue
 		var offset:Vector2i=c-w.spawn_cell
 		var crossing:=offset.x==0 or offset.y==0
 		if crossing and not _beside_fence(c): continue
@@ -251,7 +251,7 @@ func _perimeter_site() -> bool:
 	return open>0
 
 func perimeter_left() -> int:
-	return ring().filter(func(c):return w.bgrid[c.y*w.W+c.x]==0 and w.can_place("wall",c)).size()
+	return ring().filter(func(c):return w.bgrid[c.y*w.map_w+c.x]==0 and w.can_place("wall",c)).size()
 
 func _place_planned(kind: String) -> bool:
 	for at in SLOTS.get(kind,[]):
@@ -279,11 +279,11 @@ func _recover_quarry()->void:
 	for y in range(-R+1,R):
 		for x in range(-R+1,R):
 			var cell:Vector2i=w.spawn_cell+Vector2i(x,y)
-			var obj=w.objs[cell.y*w.W+cell.x]
+			var obj=w.objs[cell.y*w.map_w+cell.x]
 			if obj!=null and obj.t=="rock" and obj.amt>0: return
 	for offset in [Vector2i(12,-12),Vector2i(9,-12),Vector2i(12,-9),Vector2i(9,-9)]:
 		var c:Vector2i=w.spawn_cell+offset
-		if w.mined_cells.has(c.y*w.W+c.x): continue
+		if w.mined_cells.has(c.y*w.map_w+c.x): continue
 		if not w._cell_free(c.x,c.y) or w.villagers.any(func(v):return v.cell()==c): continue
 		if w.path_any(w.center_of(w.spawn_cell),w.target_cells(c))==null: continue
 		w._put(c.x,c.y,"rock",0)
@@ -375,7 +375,7 @@ func worksite(kind:String) -> bool:
 		var clear:=true
 		for y in range(-1,G.BUILD[kind].size[1]+1):
 			for x in range(-1,G.BUILD[kind].size[0]+1):
-				if w.bgrid[(c.y+y)*w.W+c.x+x]!=0: clear=false
+				if w.bgrid[(c.y+y)*w.map_w+c.x+x]!=0: clear=false
 		if clear:
 			var site=w.place_building(kind,c)
 			if site!=null:
@@ -567,7 +567,7 @@ func enemy_tick(a:Animal,dt:float) -> void:
 	var tangent:=Vector2i(-normal.y,normal.x)
 	var lane:=0 if normal==Vector2i.DOWN else (7 if Vector2(tangent).dot(a.rhome-w.center_of(w.spawn_cell))>0 else -7)
 	var middle_cell:Vector2i=w.spawn_cell+normal*R
-	var passage=w.buildings.get(w.bgrid[middle_cell.y*w.W+middle_cell.x])
+	var passage=w.buildings.get(w.bgrid[middle_cell.y*w.map_w+middle_cell.x])
 	if passage==null or (passage.type=="gate" and not w.gate_alarm): lane=0
 	var breach:Vector2i=middle_cell+tangent*lane
 	var target=null
@@ -579,7 +579,7 @@ func enemy_tick(a:Animal,dt:float) -> void:
 	if distant:
 		a._raid_walk(w.center_of(breach)+Vector2(normal)*32+spread,SPEED[a.enemy],dt)
 		return
-	var b=w.buildings.get(w.bgrid[breach.y*w.W+breach.x])
+	var b=w.buildings.get(w.bgrid[breach.y*w.map_w+breach.x])
 	a.focus_t-=dt
 	target=w.victim(a,INF,reach,true)
 	if target!=null: best=a.pos.distance_to(target.pos)

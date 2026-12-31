@@ -33,12 +33,12 @@ func _draw() -> void:
 	drawn = glow
 	drawn_size = size
 	if glow <= 0.0 or mask_tex == null: return
-	var height:=float(World.H*World.T)
+	var height:=float(world.map_h*World.T)
 	var slant := height * 0.42
 	var bright := Color(TINT, PEAK * glow)
 	var faint := Color(TINT, PEAK * glow * 0.35)
 	var clear := Color(TINT, 0.0)
-	for i in range(-ceili(slant/380),ceili(World.W*World.T/380.0)):
+	for i in range(-ceili(slant/380),ceili(world.map_w*World.T/380.0)):
 		var x:=380.0*i+95.0
 		var top := 70.0 if i % 2 == 0 else 50.0
 		var low := top * 2.0

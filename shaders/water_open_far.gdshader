@@ -13,7 +13,7 @@ void vertex() {
 }
 
 void fragment() {
-	float deep = smoothstep(0.08, 0.92, textureLod(mask, p / 3840.0, 0.0).g);
+	float deep = smoothstep(0.08, 0.92, textureLod(mask, p / (32.0 * vec2(textureSize(mask, 0))), 0.0).g);
 	vec3 col = mix(vec3(0.17, 0.43, 0.49), vec3(0.055, 0.155, 0.265), deep);
 	col += (textureLod(art, p / 128.0 + vec2(t * motion * 0.022, t * motion * 0.012), 1.0).r - 0.5) * 0.28;
 	col = mix(col, vec3(0.40, 0.52, 0.60), snow * 0.34);

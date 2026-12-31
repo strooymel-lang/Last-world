@@ -158,10 +158,10 @@ static func run(root)->void:
 			blocked_yard.y=close_cell.y-1
 			var previous:={}
 			for point in town.access_cells(blocked_yard):
-				previous[point]=town.solid[point.y*World.W+point.x]
-				town.solid[point.y*World.W+point.x]=1
+				previous[point]=town.solid[point.y*town.map_w+point.x]
+				town.solid[point.y*town.map_w+point.x]=1
 			root.check("V6 доступный стройдвор вместо перекрытого",mover._request_supply(request) and mover.gdata.source==yard.id)
-			for point in previous: town.solid[point.y*World.W+point.x]=previous[point]
+			for point in previous: town.solid[point.y*town.map_w+point.x]=previous[point]
 			mover.interrupt()
 		else: root.check("V6 место для проверки стройдвора",false)
 		town.free()

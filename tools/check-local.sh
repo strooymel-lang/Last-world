@@ -17,3 +17,4 @@ check() {
 check import 300 'Godot Engine v4\.3\.' --import
 check smoke 700 '^ИТОГО: пройдено [1-9][0-9]*, провалено 0$' res://tests/smoke.tscn
 check major 300 '^MAJOR checks=[1-9][0-9]* failures=0$' res://tests/major.tscn
+check regions 300 '^PASS region mode 2$' res://tests/regions.tscn

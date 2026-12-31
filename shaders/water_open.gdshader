@@ -11,7 +11,7 @@ void vertex() {
 }
 
 void fragment() {
-	float deep = smoothstep(0.08, 0.92, texture(mask, p / 3840.0).g);
+	float deep = smoothstep(0.08, 0.92, texture(mask, p / (32.0 * vec2(textureSize(mask, 0)))).g);
 	vec3 col = open_water(p, deep);
 	col = mix(col, vec3(0.40, 0.52, 0.60), snow * 0.34);
 	COLOR = vec4(col, 1.0);

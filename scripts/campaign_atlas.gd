@@ -66,6 +66,7 @@ func setup(owner_game,other:bool)->void:
 	sidebar.add_child(actions)
 	sidebar.add_child(HSeparator.new())
 	if w.story.crossed: sidebar.add_child(_button("Карта мира" if beyond else "Безмолвие",_switch))
+	sidebar.add_child(_button("Биомы и походы",game._region_map))
 	sidebar.add_child(_button("Дневник",game._story_page))
 	sidebar.add_child(_button("Мини-карта поселения",game._local_map))
 	heading.text="Безмолвие" if beyond else "Карта мира"

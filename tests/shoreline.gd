@@ -75,7 +75,7 @@ static func run(root)->void:
 		var spot:=w.spawn_cell
 		for axis in [Vector2i.RIGHT,Vector2i.DOWN]:
 			var at:Vector2i=spot+axis
-			var i:int=at.y*w.W+at.x
+			var i:int=at.y*w.map_w+at.x
 			var prev:=w.bgrid[i]
 			w.buildings[9999]={"type":"wall"}
 			w.bgrid[i]=9999
@@ -98,7 +98,7 @@ static func run(root)->void:
 		var lamb=w.spawn_animal("sheep",w.center_of(w.spawn_cell))
 		var bank:=w.spawn_cell+Vector2i.RIGHT
 		w._set_blocked(bank,false)
-		w.tiles[bank.y*w.W+bank.x]=G.T_SHALLOW
+		w.tiles[bank.y*w.map_w+bank.x]=G.T_SHALLOW
 		root.check(tag+" bank",not lamb._can_step(w.center_of(bank)))
 		for profile in [0,1,3]:
 			G.choose_profile(profile)

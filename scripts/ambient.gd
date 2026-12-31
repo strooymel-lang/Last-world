@@ -40,9 +40,9 @@ func _water_near() -> float:
 		for dx in range(-12, 13, 2):
 			var x: int = c.x + dx
 			var y: int = c.y + dy
-			if x < 0 or y < 0 or x >= world.W or y >= world.H:
+			if x < 0 or y < 0 or x >= world.map_w or y >= world.map_h:
 				continue
-			var t: int = world.tiles[y * world.W + x]
+			var t: int = world.tiles[y * world.map_w + x]
 			if t == G.T_SHALLOW or t == G.T_DEEP:
 				best = minf(best, sqrt(float(dx * dx + dy * dy)))
 	return clampf(1.0 - best / 12.0, 0.0, 1.0)

@@ -77,7 +77,7 @@ static func run(root:Node)->void:
 	var target:=-1
 	for y in range(at.y*w.CHUNK,at.y*w.CHUNK+w.CHUNK):
 		for x in range(at.x*w.CHUNK,at.x*w.CHUNK+w.CHUNK):
-			if target<0 and w.objs[y*w.W+x]!=null: target=y*w.W+x
+			if target<0 and w.objs[y*w.map_w+x]!=null: target=y*w.map_w+x
 	if target>=0 and w.chunks.has(at):
 		var before_mark:Array=w.chunks[at].tree_key
 		w.objs[target]=null

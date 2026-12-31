@@ -2,7 +2,8 @@ extends Control
 # Главное меню.
 
 var t := 1.0
-var film = preload("res://scripts/menu_film.gd").new()
+var film = null
+var _simple := false
 var render_in := 0.0
 var box: VBoxContainer
 var settings_panel: PanelContainer
@@ -93,7 +94,35 @@ func _fade_in() -> void:
 	tween.tween_callback(veil.queue_free)
 
 
+
+
+func _sync_film() -> void:
+	_simple = G.StartProfile.simple_menu(G.compact_device, int(G.settings.detail))
+	if _simple:
+		film = null
+	elif film == null:
+		var script = load("res://scripts/menu_film.gd")
+		if script != null:
+			film = script.new()
+	queue_redraw()
+
+func _quiet_sky() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color("10192b"))
+	var moon := size * Vector2(0.78, 0.29)
+	for i in range(5, 0, -1):
+		draw_circle(moon, 44.0 + i * 12.0, Color(1, 0.8, 0.5, 0.035))
+	draw_circle(moon, 44.0, Color("f6dcaa"))
+	for layer in 3:
+		var ridge := PackedVector2Array([Vector2(0, size.y)])
+		for i in 41:
+			var h := 0.57 + layer * 0.13 + sin(i * 0.42 + layer) * 0.07 + sin(i * 1.7) * 0.025
+			ridge.append(Vector2(size.x * i / 40.0, size.y * h))
+		ridge.append(size)
+		draw_colored_polygon(ridge, [Color("354562"), Color("23334b"), Color("101723")][layer])
+
 func _ready() -> void:
+	G.graphics_changed.connect(_sync_film)
+	_sync_film()
 	G.menu_music()
 	_fade_in.call_deferred()
 	theme = G.make_theme()
@@ -287,7 +316,7 @@ func _input(event:InputEvent)->void:
 
 
 func _process(delta: float) -> void:
-	if settings_panel.visible:
+	if settings_panel.visible or film == null:
 		return
 	t += delta
 	render_in -= delta
@@ -297,4 +326,7 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	film.paint(self, t)
+	if film == null:
+		_quiet_sky()
+	else:
+		film.paint(self, t)

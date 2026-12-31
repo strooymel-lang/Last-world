@@ -28,6 +28,14 @@ const TL_DIRT := 5
 const TL_STONE := 6
 const W := 120
 const H := 120
+var map_w:=W
+var map_h:=H
+var wilds=preload("res://scripts/wilds.gd").new()
+
+func set_dimensions(wide:bool)->void:
+	map_w=225 if wide else W
+	map_h=128 if wide else H
+	spawn_cell=Vector2i(73,80) if wide else Vector2i(60,60)
 
 # [текстура, ширина кадра, высота кадра, число кадров]
 const OBJ_SPR := {
@@ -163,7 +171,7 @@ func release_mount(v: Villager) -> void:
 func _horse_clear(c: Vector2i) -> bool:
 	if not in_map(c) or (stronghold!=null and not stronghold.inside(c)):
 		return false
-	var i := c.y*W+c.x
+	var i := c.y*map_w+c.x
 	return revealed[i] != 0 and solid[i] == 0 and bgrid[i] == 0 and tiles[i] > G.T_SHALLOW and objs[i] == null
 
 
@@ -269,24 +277,24 @@ func _plan_wood(origin:Vector2i)->void:
 		var c:Vector2i=v.gdata.cell
 		var obj=obj_at(c)
 		if obj!=null and obj.t in ["tree","dead"]:
-			wood_plan.append(c.y*W+c.x)
+			wood_plan.append(c.y*map_w+c.x)
 			need-=wood_yield(obj)
 	if need<=0: return
-	var area:=Rect2i(origin-Vector2i(45,45),Vector2i(91,91)).intersection(Rect2i(0,0,W,H))
+	var area:=Rect2i(origin-Vector2i(45,45),Vector2i(91,91)).intersection(Rect2i(0,0,map_w,map_h))
 	if stronghold!=null:
 		var edge:Vector2i=Vector2i.ONE*(stronghold.R-1)
 		area=area.intersection(Rect2i(spawn_cell-edge,edge*2+Vector2i.ONE))
 	var candidates:Array[int]=[]
 	for y in range(area.position.y,area.end.y):
 		for x in range(area.position.x,area.end.x):
-			var i:=y*W+x
+			var i:=y*map_w+x
 			var obj=objs[i]
 			if obj==null or revealed[i]==0 or obj.t not in ["tree","dead"] or obj.amt<=0: continue
 			if claimed.has(i) or i in wood_plan or float(avoid.get(i,0))>time_s: continue
-			candidates.append(origin.distance_squared_to(Vector2i(x,y))*W*H+i)
+			candidates.append(origin.distance_squared_to(Vector2i(x,y))*map_w*map_h+i)
 	candidates.sort()
 	for key in candidates:
-		var i:=key%(W*H)
+		var i:=key%(map_w*map_h)
 		wood_plan.append(i)
 		need-=wood_yield(objs[i])
 		if need<=0: break
@@ -460,7 +468,7 @@ func ambient_temp() -> float:
 
 
 func cell_of(p: Vector2) -> Vector2i:
-	return Vector2i(clampi(int(floor(p.x / T)), 0, W - 1), clampi(int(floor(p.y / T)), 0, H - 1))
+	return Vector2i(clampi(int(floor(p.x / T)), 0, map_w - 1), clampi(int(floor(p.y / T)), 0, map_h - 1))
 
 
 func center_of(c: Vector2i) -> Vector2:
@@ -468,20 +476,20 @@ func center_of(c: Vector2i) -> Vector2:
 
 
 func in_map(c: Vector2i) -> bool:
-	return c.x >= 0 and c.y >= 0 and c.x < W and c.y < H
+	return c.x >= 0 and c.y >= 0 and c.x < map_w and c.y < map_h
 
 
 func motion_tile(p:Vector2)->int:
 	var c:=cell_of(p)
-	return tiles[c.y*W+c.x]
+	return tiles[c.y*map_w+c.x]
 
 func animal_step_allowed(pos:Vector2,p:Vector2,avoid_shallow:=false)->bool:
 	# Test the destination once per movement substep. Only a deep
 	# destination needs the source tile (animals may swim out).
 	var x:=floori(p.x/T)
 	var y:=floori(p.y/T)
-	if x<0 or y<0 or x>=W or y>=H: return false
-	var index:=y*W+x
+	if x<0 or y<0 or x>=map_w or y>=map_h: return false
+	var index:=y*map_w+x
 	if solid[index]!=0: return false
 	var tile:=tiles[index]
 	if tile>G.T_SHALLOW: return true
@@ -493,12 +501,12 @@ func walkable_px(p: Vector2) -> bool:
 	var c := Vector2i(int(floor(p.x / T)), int(floor(p.y / T)))
 	if not in_map(c):
 		return false
-	return solid[c.y * W + c.x] == 0
+	return solid[c.y * map_w + c.x] == 0
 
 
 func is_shallow_px(p: Vector2) -> bool:
 	var c := cell_of(p)
-	return tiles[c.y * W + c.x] == G.T_SHALLOW
+	return tiles[c.y * map_w + c.x] == G.T_SHALLOW
 
 
 func msg(t: String) -> void:
@@ -957,7 +965,7 @@ func get_building(id: int) -> Variant:
 func obj_at(c: Vector2i) -> Variant:
 	if not in_map(c):
 		return null
-	return objs[c.y * W + c.x]
+	return objs[c.y * map_w + c.x]
 
 
 func footprint_cells(b: Dictionary) -> Array:
@@ -1005,7 +1013,7 @@ func target_cells(c: Vector2i) -> Array:
 
 func _set_blocked(c: Vector2i, on: bool) -> void:
 	terrain_revision+=1
-	var i := c.y * W + c.x
+	var i := c.y * map_w + c.x
 	solid[i] = 1 if on else 0
 	if astar_ready:
 		paths_cache.clear()
@@ -1026,12 +1034,12 @@ func _cell_weight(i: int) -> float:
 
 func in_water_px(p: Vector2) -> bool:
 	var c := cell_of(p)
-	return in_map(c) and tiles[c.y * W + c.x] <= G.T_SHALLOW
+	return in_map(c) and tiles[c.y * map_w + c.x] <= G.T_SHALLOW
 
 
 func in_deep_px(p: Vector2) -> bool:
 	var c := cell_of(p)
-	return in_map(c) and tiles[c.y * W + c.x] == G.T_DEEP
+	return in_map(c) and tiles[c.y * map_w + c.x] == G.T_DEEP
 
 
 func nearest_land_px(p: Vector2) -> Variant:
@@ -1044,7 +1052,7 @@ func nearest_land_px(p: Vector2) -> Variant:
 				if maxi(absi(dx), absi(dy)) != r:
 					continue
 				var n := c + Vector2i(dx, dy)
-				if in_map(n) and tiles[n.y * W + n.x] > G.T_SHALLOW and solid[n.y * W + n.x] == 0 and bgrid[n.y * W + n.x] == 0:
+				if in_map(n) and tiles[n.y * map_w + n.x] > G.T_SHALLOW and solid[n.y * map_w + n.x] == 0 and bgrid[n.y * map_w + n.x] == 0:
 					var d := float(dx * dx + dy * dy)
 					if d < bd:
 						bd = d
@@ -1062,7 +1070,7 @@ func land_cells_near(p: Vector2, rad: int = 10, limit: int = 8) -> Array:
 		for dx in range(-rad, rad + 1):
 			var n := c + Vector2i(dx, dy)
 			if in_map(n):
-				var i := n.y * W + n.x
+				var i := n.y * map_w + n.x
 				if tiles[i] > G.T_SHALLOW and solid[i] == 0 and bgrid[i] == 0:
 					found.append(n)
 	found.sort_custom(func(a, b): return (a - c).length_squared() < (b - c).length_squared())
@@ -1075,7 +1083,7 @@ func _free_neighbor(c: Vector2i) -> Variant:
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var n := c + Vector2i(dx, dy)
-			if in_map(n) and solid[n.y * W + n.x] == 0:
+			if in_map(n) and solid[n.y * map_w + n.x] == 0:
 				return n
 	return null
 
@@ -1083,7 +1091,7 @@ func _free_neighbor(c: Vector2i) -> Variant:
 const MAX_FORD := 3
 
 func _astar_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
-	var key:=Vector3i(from.y*W+from.x,to.y*W+to.x,int(guard_query))
+	var key:=Vector3i(from.y*map_w+from.x,to.y*map_w+to.x,int(guard_query))
 	if paths_cache.has(key): return paths_cache[key].duplicate()
 	var result:=_compute_route(from,to)
 	if paths_cache.size()>=512: paths_cache.clear()
@@ -1093,7 +1101,7 @@ func _astar_path(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 func _compute_route(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var f := from
-	if solid[f.y * W + f.x] == 1:
+	if solid[f.y * map_w + f.x] == 1:
 		var nb = _free_neighbor(f)
 		if nb == null:
 			return out
@@ -1110,7 +1118,7 @@ func _compute_route(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 	var run:=0
 	for k in p.size():
 		var pc:Vector2i=p[k]
-		var tile:=tiles[pc.y*W+pc.x]
+		var tile:=tiles[pc.y*map_w+pc.x]
 		if tile==G.T_DEEP:
 			if left_deep: return PackedVector2Array()
 		else: left_deep=true
@@ -1130,13 +1138,13 @@ func _compute_route(from: Vector2i, to: Vector2i) -> PackedVector2Array:
 func guard_path(pos: Vector2, cell: Vector2i):
 	for gate in alarm_gates:
 		astar.set_point_solid(Vector2i(gate.x,gate.y),false)
-		solid[gate.y*W+gate.x]=0
+		solid[gate.y*map_w+gate.x]=0
 	guard_query=true
 	var route=path_any(pos,[cell])
 	guard_query=false
 	for gate in alarm_gates:
 		astar.set_point_solid(Vector2i(gate.x,gate.y),raid_on)
-		solid[gate.y*W+gate.x]=1
+		solid[gate.y*map_w+gate.x]=1
 	return route
 
 
@@ -1144,7 +1152,7 @@ func path_any(pos: Vector2, cands: Array) -> Variant:
 	var from := cell_of(pos)
 	var list: Array = []
 	for c in cands:
-		if in_map(c) and solid[c.y * W + c.x] == 0:
+		if in_map(c) and solid[c.y * map_w + c.x] == 0:
 			list.append(c)
 	if list.is_empty():
 		return null
@@ -1184,7 +1192,8 @@ func _notification(what: int) -> void:
 		drop_links()
 
 
-func new_world(sd: int, endless := false, garrisoned := false, level := 1) -> void:
+func new_world(sd: int, endless := false, garrisoned := false, level := 1, wide:=false) -> void:
+	set_dimensions(wide)
 	story={}
 	hint_log.clear()
 	_restore_dialogues({})
@@ -1199,6 +1208,7 @@ func new_world(sd: int, endless := false, garrisoned := false, level := 1) -> vo
 	rng.seed = sd
 	_alloc()
 	_gen_terrain()
+	if wide: wilds.shape_land(self)
 	_gen_objects()
 	if endless:
 		stronghold=preload("res://scripts/stronghold.gd").new(self)
@@ -1216,6 +1226,7 @@ func new_world(sd: int, endless := false, garrisoned := false, level := 1) -> vo
 	_plant_apples()
 	_restock_flock()
 	_root_plants()
+	wilds.setup(self,{})
 
 # После окончательной раскладки шахт и ресурсов. Не меняет последовательность генератора.
 func _root_plants()->void:
@@ -1223,14 +1234,14 @@ func _root_plants()->void:
 		if tiles[i]!=G.T_STONE: continue
 		var plant=objs[i]
 		if plant==null or plant.t not in ["tree","bush","mush","dead"]: continue
-		var home:=Vector2i(i%W,i/W)
+		var home:=Vector2i(i%map_w,i/map_w)
 		for r in range(1,13):
 			if objs[i]==null: break
 			for y in range(home.y-r,home.y+r+1):
 				if objs[i]==null: break
 				for x in range(home.x-r,home.x+r+1):
 					if maxi(absi(x-home.x),absi(y-home.y))!=r or not _cell_free(x,y): continue
-					var j:=y*W+x
+					var j:=y*map_w+x
 					if tiles[j] not in [G.T_GRASS,G.T_DARK,G.T_DIRT]: continue
 					if stronghold!=null and stronghold.streets.has(Vector2i(x,y)): continue
 					objs[j]=plant
@@ -1239,8 +1250,13 @@ func _root_plants()->void:
 					objs[i]=null
 					if regrowth_cells.erase(i): regrowth_cells[j]=true
 					break
+		# Широкие каменные гряды: свободной земли рядом может не быть, тогда земля под растением.
+		if map_w!=W and objs[i]!=null: tiles[i]=G.T_DIRT
 
 func _alloc() -> void:
+	wilds.sites.clear()
+	wilds.decor.clear()
+	wilds.colors.clear()
 	mined_cells.clear()
 	stones.clear()
 	wrecks.clear()
@@ -1252,7 +1268,7 @@ func _alloc() -> void:
 	heat_sources.clear()
 	warmth_tick=0
 	bear_year=-1
-	var n := W * H
+	var n := map_w * map_h
 	tiles.resize(n)
 	tvar.resize(n)
 	revealed.resize(n)
@@ -1276,7 +1292,7 @@ func _noise(sd: int, freq: float, oct: int) -> FastNoiseLite:
 
 
 func _gen_terrain() -> void:
-	var n := W * H
+	var n := map_w * map_h
 	var ne := _noise(seed_val, 0.03, 4)
 	var nm := _noise(seed_val + 101, 0.05, 3)
 	var nr := _noise(seed_val + 202, 0.018, 2)
@@ -1289,9 +1305,9 @@ func _gen_terrain() -> void:
 	mv.resize(n)
 	rv.resize(n)
 	fv.resize(n)
-	for y in H:
-		for x in W:
-			var i := y * W + x
+	for y in map_h:
+		for x in map_w:
+			var i := y * map_w + x
 			ev[i] = ne.get_noise_2d(x, y)
 			mv[i] = nm.get_noise_2d(x, y)
 			rv[i] = absf(nr.get_noise_2d(x, y))
@@ -1305,11 +1321,11 @@ func _gen_terrain() -> void:
 	var q_rdeep := _quantile(rv, 0.035)
 	var q_rshal := _quantile(rv, 0.065)
 	var q_ford := _quantile(fv, 0.70)
-	for y in H:
-		for x in W:
-			var i := y * W + x
+	for y in map_h:
+		for x in map_w:
+			var i := y * map_w + x
 			var e: float = ev[i]
-			var edge := mini(mini(x, y), mini(W - 1 - x, H - 1 - y))
+			var edge := mini(mini(x, y), mini(map_w - 1 - x, map_h - 1 - y))
 			if edge < 7:
 				e -= float(7 - edge) * 0.07
 			var d := Vector2(x - spawn_cell.x, y - spawn_cell.y).length()
@@ -1338,18 +1354,18 @@ func _gen_terrain() -> void:
 			tiles[i] = t
 			tvar[i] = rng.randi() % 4
 	# песок у берегов
-	for y in range(1, H - 1):
-		for x in range(1, W - 1):
-			var i2 := y * W + x
+	for y in range(1, map_h - 1):
+		for x in range(1, map_w - 1):
+			var i2 := y * map_w + x
 			var t2 := int(tiles[i2])
 			if t2 == G.T_GRASS or t2 == G.T_DARK:
-				if tiles[i2 - 1] <= G.T_SHALLOW or tiles[i2 + 1] <= G.T_SHALLOW or tiles[i2 - W] <= G.T_SHALLOW or tiles[i2 + W] <= G.T_SHALLOW:
+				if tiles[i2 - 1] <= G.T_SHALLOW or tiles[i2 + 1] <= G.T_SHALLOW or tiles[i2 - map_w] <= G.T_SHALLOW or tiles[i2 + map_w] <= G.T_SHALLOW:
 					if rng.randf() < 0.75 and Vector2(x - spawn_cell.x, y - spawn_cell.y).length() > 9.0:
 						tiles[i2] = G.T_SAND
 
 
 func _put(cx: int, cy: int, t: String, v: int = -1) -> void:
-	var i := cy * W + cx
+	var i := cy * map_w + cx
 	var o := {"t": t, "x": cx, "y": cy, "amt": int(G.OBJ[t].amt), "v": (v if v >= 0 else rng.randi() % 6), "rg": 0.0}
 	objs[i] = o
 	if t=="bush" or t=="mush": regrowth_cells[i]=true
@@ -1373,7 +1389,7 @@ func _plant_apples() -> void:
 		var spot := Vector2.from_angle(gen.randf() * TAU) * gen.randf_range(6.0, reach)
 		var c := spawn_cell + Vector2i(roundi(spot.x), roundi(spot.y))
 		if not _cell_free(c.x, c.y) or doors.has(c): continue
-		var i := c.y * W + c.x
+		var i := c.y * map_w + c.x
 		if int(tiles[i]) != G.T_GRASS and int(tiles[i]) != G.T_DARK: continue
 		if stronghold != null and stronghold.streets.has(c): continue
 		_put(c.x, c.y, "apple", gen.randi() % 6)
@@ -1389,9 +1405,9 @@ func _season_apples() -> void:
 			o.amt = amt
 
 func _cell_free(cx: int, cy: int) -> bool:
-	if cx < 2 or cy < 2 or cx >= W - 2 or cy >= H - 2:
+	if cx < 2 or cy < 2 or cx >= map_w - 2 or cy >= map_h - 2:
 		return false
-	var i := cy * W + cx
+	var i := cy * map_w + cx
 	return objs[i] == null and tiles[i] > G.T_SHALLOW and solid[i] == 0 and bgrid[i] == 0
 
 
@@ -1408,9 +1424,9 @@ func _scatter_near(t: String, count: int, rmin: float, rmax: float) -> void:
 
 
 func _gen_objects() -> void:
-	for y in range(3, H - 3):
-		for x in range(3, W - 3):
-			var i := y * W + x
+	for y in range(3, map_h - 3):
+		for x in range(3, map_w - 3):
+			var i := y * map_w + x
 			if objs[i] != null:
 				continue
 			var d := Vector2(x - spawn_cell.x, y - spawn_cell.y).length()
@@ -1476,12 +1492,12 @@ func _gen_outcrop() -> void:
 	var cands := [Vector2i(-13, -7), Vector2i(13, -8), Vector2i(-12, 9), Vector2i(12, 10), Vector2i(0, -15), Vector2i(0, 15)]
 	for off in cands:
 		var c: Vector2i = spawn_cell + off
-		var t := int(tiles[c.y * W + c.x])
+		var t := int(tiles[c.y * map_w + c.x])
 		if t == G.T_GRASS or t == G.T_DARK or t == G.T_DIRT:
 			for dy in range(-3, 4):
 				for dx in range(-3, 4):
 					if Vector2(dx, dy).length() <= 3.4:
-						var i := (c.y + dy) * W + c.x + dx
+						var i := (c.y + dy) * map_w + c.x + dx
 						if tiles[i] > G.T_SHALLOW:
 							tiles[i] = G.T_DIRT
 							objs[i] = null
@@ -1508,7 +1524,7 @@ func _gen_ruins() -> void:
 	var centers: Array = []
 	while made < 6 and tries < 600:
 		tries += 1
-		var c := Vector2i(rng.randi_range(14, W - 15), rng.randi_range(14, H - 15))
+		var c := Vector2i(rng.randi_range(14, map_w - 15), rng.randi_range(14, map_h - 15))
 		if Vector2(c - spawn_cell).length() < 24.0:
 			continue
 		var ok := true
@@ -1517,7 +1533,7 @@ func _gen_ruins() -> void:
 				ok = false
 		if not ok:
 			continue
-		var t0 := int(tiles[c.y * W + c.x])
+		var t0 := int(tiles[c.y * map_w + c.x])
 		if t0 != G.T_GRASS and t0 != G.T_DARK and t0 != G.T_DIRT:
 			continue
 		centers.append(c)
@@ -1526,7 +1542,7 @@ func _gen_ruins() -> void:
 			for dx in range(-5, 6):
 				var x := c.x + dx
 				var y := c.y + dy
-				var i := y * W + x
+				var i := y * map_w + x
 				if tiles[i] <= G.T_SHALLOW or tiles[i] == G.T_STONE:
 					continue
 				if Vector2(dx, dy).length() < 5.2:
@@ -1555,11 +1571,11 @@ func _gen_ruins() -> void:
 
 func _gen_caves() -> void:
 	var cands: Array = []
-	for y in range(8, H - 8):
-		for x in range(8, W - 8):
-			var i := y * W + x
+	for y in range(8, map_h - 8):
+		for x in range(8, map_w - 8):
+			var i := y * map_w + x
 			if tiles[i] == G.T_STONE and objs[i] == null:
-				if tiles[i - 1] != G.T_STONE or tiles[i + 1] != G.T_STONE or tiles[i - W] != G.T_STONE or tiles[i + W] != G.T_STONE:
+				if tiles[i - 1] != G.T_STONE or tiles[i + 1] != G.T_STONE or tiles[i - map_w] != G.T_STONE or tiles[i + map_w] != G.T_STONE:
 					if Vector2(x - spawn_cell.x, y - spawn_cell.y).length() > 20.0:
 						cands.append(Vector2i(x, y))
 	cands.shuffle()
@@ -1634,10 +1650,10 @@ func _gen_animals() -> void:
 		var tries := 0
 		while made < int(ANIMAL_TARGET[kind]) and tries < 2500:
 			tries += 1
-			var c := Vector2i(rng.randi_range(5, W - 6), rng.randi_range(5, H - 6))
+			var c := Vector2i(rng.randi_range(5, map_w - 6), rng.randi_range(5, map_h - 6))
 			var d := Vector2(c - spawn_cell).length()
-			var t := int(tiles[c.y * W + c.x])
-			if solid[c.y * W + c.x] == 1 or t <= G.T_SHALLOW:
+			var t := int(tiles[c.y * map_w + c.x])
+			if solid[c.y * map_w + c.x] == 1 or t <= G.T_SHALLOW:
 				continue
 			if stronghold!=null and stronghold.inside(c,3): continue
 			if not _biome_ok(kind, t, d):
@@ -1679,14 +1695,14 @@ func _finish_setup() -> void:
 			poi.append(o)
 	paths_cache.clear()
 	astar = AStarGrid2D.new()
-	astar.region = Rect2i(0, 0, W, H)
+	astar.region = Rect2i(0, 0, map_w, map_h)
 	astar.cell_size = Vector2(1, 1)
 	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	astar.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	astar.update()
-	for i in W * H:
-		var c := Vector2i(i % W, i / W)
+	for i in map_w * map_h:
+		var c := Vector2i(i % map_w, i / map_w)
 		if solid[i] == 1:
 			astar.set_point_solid(c, true)
 		else:
@@ -1695,11 +1711,11 @@ func _finish_setup() -> void:
 				astar.set_point_weight_scale(c, wgt)
 	astar_ready = true
 	bank_cells.clear()
-	for y in range(2, H - 2):
-		for x in range(2, W - 2):
-			var i2 := y * W + x
+	for y in range(2, map_h - 2):
+		for x in range(2, map_w - 2):
+			var i2 := y * map_w + x
 			if tiles[i2] > G.T_SHALLOW and solid[i2] == 0:
-				if tiles[i2 - 1] <= G.T_SHALLOW or tiles[i2 + 1] <= G.T_SHALLOW or tiles[i2 - W] <= G.T_SHALLOW or tiles[i2 + W] <= G.T_SHALLOW:
+				if tiles[i2 - 1] <= G.T_SHALLOW or tiles[i2 + 1] <= G.T_SHALLOW or tiles[i2 - map_w] <= G.T_SHALLOW or tiles[i2 + map_w] <= G.T_SHALLOW:
 					bank_cells.append(Vector2i(x, y))
 
 
@@ -1709,7 +1725,7 @@ func _ensure_path(a: Vector2i, b: Vector2i) -> void:
 	var steps := int(Vector2(b - a).length()) + 1
 	for k in steps + 1:
 		var c := Vector2i(Vector2(a).lerp(Vector2(b), float(k) / steps).round())
-		var i := c.y * W + c.x
+		var i := c.y * map_w + c.x
 		if tiles[i] == G.T_DEEP:
 			tiles[i] = G.T_SHALLOW
 		if tiles[i] == G.T_STONE:
@@ -1728,7 +1744,7 @@ func _starter_mine()->void:
 	for y in 2:
 		for x in 2:
 			var c:=site+Vector2i(x,y)
-			tiles[c.y*W+c.x]=G.T_STONE
+			tiles[c.y*map_w+c.x]=G.T_STONE
 	# Supply missing materials in harvestable seams, never in the stockpile.
 	var need:Dictionary=G.build_cost("mine")
 	for kind in ["iron","rock","coal"]:
@@ -1738,8 +1754,8 @@ func _starter_mine()->void:
 			if missing<=0: break
 			for dx in range(-8,9):
 				var c:=spawn_cell+Vector2i(dx,dy)
-				var o=objs[c.y*W+c.x]
-				if o!=null and o.t==kind and revealed[c.y*W+c.x] and path_any(center_of(spawn_cell+Vector2i(0,2)),target_cells(c))!=null:
+				var o=objs[c.y*map_w+c.x]
+				if o!=null and o.t==kind and revealed[c.y*map_w+c.x] and path_any(center_of(spawn_cell+Vector2i(0,2)),target_cells(c))!=null:
 					missing-=int(o.amt)
 					if missing<=0: break
 		for offset in [Vector2i(-4,-1),Vector2i(-4,1),Vector2i(-1,-4),Vector2i(1,-4),Vector2i(4,-1)]:
@@ -1754,7 +1770,7 @@ func _start_settlement() -> void:
 	# проходимость стартовой зоны
 	for off in [Vector2i(-13, -7), Vector2i(13, -8), Vector2i(-12, 9), Vector2i(12, 10)]:
 		var c: Vector2i = spawn_cell + off
-		if tiles[c.y * W + c.x] == G.T_DIRT:
+		if tiles[c.y * map_w + c.x] == G.T_DIRT:
 			_ensure_path(spawn_cell + Vector2i(0, 2), c)
 	stock = {"wood": 30, "stone": 12, "berries": 14, "mushrooms": 6, "grain": 6}
 	reveal(spawn_cell, 11)
@@ -1806,8 +1822,8 @@ func reveal(c: Vector2i, r: int) -> void:
 			if dx * dx + dy * dy <= r * r + r:
 				var x := c.x + dx
 				var y := c.y + dy
-				if x >= 0 and y >= 0 and x < W and y < H:
-					if not revealed[y * W + x]:
+				if x >= 0 and y >= 0 and x < map_w and y < map_h:
+					if not revealed[y * map_w + x]:
 						terrain_revision+=1
 						var at:=Vector2i(x,y)/CHUNK
 						if chunks.has(at): chunks[at].dirty=true
@@ -1815,7 +1831,7 @@ func reveal(c: Vector2i, r: int) -> void:
 						for side in [Vector2i(-1,-1),Vector2i(1,-1),Vector2i(-1,1),Vector2i(1,1)]:
 							var adjacent:Vector2i=(Vector2i(x,y)+side)/CHUNK
 							if chunks.has(adjacent): chunks[adjacent].dirty=true
-					revealed[y * W + x] = 1
+					revealed[y * map_w + x] = 1
 
 
 func _near_revealed(c: Vector2i, r: int) -> bool:
@@ -1823,7 +1839,7 @@ func _near_revealed(c: Vector2i, r: int) -> bool:
 		for dx in range(-r, r + 1):
 			var x := c.x + dx
 			var y := c.y + dy
-			if x >= 0 and y >= 0 and x < W and y < H and revealed[y * W + x] == 1:
+			if x >= 0 and y >= 0 and x < map_w and y < map_h and revealed[y * map_w + x] == 1:
 				return true
 	return false
 
@@ -1831,7 +1847,7 @@ func _near_revealed(c: Vector2i, r: int) -> bool:
 func remains_at(c: Vector2i) -> Variant:
 	if not in_map(c):
 		return null
-	var i := c.y*W+c.x
+	var i := c.y*map_w+c.x
 	if revealed[i]==0 or bgrid[i]!=0:
 		return null
 	var obj = objs[i]
@@ -1870,7 +1886,7 @@ func _clear_footprint(c: Vector2i) -> void:
 
 
 func remove_obj(c: Vector2i) -> void:
-	var i := c.y * W + c.x
+	var i := c.y * map_w + c.x
 	var o = objs[i]
 	objs[i] = null
 	wood_plan.erase(i)
@@ -1888,13 +1904,13 @@ func remove_obj(c: Vector2i) -> void:
 func deplete_obj(o: Dictionary) -> void:
 	if o.t=="apple":
 		o.amt=0
-		_trees_changed(int(o.y)*W+int(o.x))
+		_trees_changed(int(o.y)*map_w+int(o.x))
 		return
 	if o.t in MINERALS:
-		mined_cells[int(o.y)*W+int(o.x)]=true
+		mined_cells[int(o.y)*map_w+int(o.x)]=true
 	if o.t == "bush" or o.t == "mush":
 		o.rg = 0.0
-		_trees_changed(int(o.y)*W+int(o.x))
+		_trees_changed(int(o.y)*map_w+int(o.x))
 	else:
 		if o.t == "tree" or o.t == "dead":
 			milestone.emit("trees")
@@ -1908,7 +1924,7 @@ func deplete_obj(o: Dictionary) -> void:
 
 func claim_obj(o: Dictionary, v) -> void:
 	release_claim(v)
-	v.claim_idx = int(o.y) * W + int(o.x)
+	v.claim_idx = int(o.y) * map_w + int(o.x)
 	claimed[v.claim_idx] = v.id
 
 
@@ -1928,13 +1944,13 @@ func find_resource(res: String, pos: Vector2, vid: int, maxd: int = 45) -> Varia
 	var pc := cell_of(pos)
 	var best = null
 	var bd := 1e9
-	var area:=Rect2i(pc-Vector2i.ONE*maxd,Vector2i.ONE*(2*maxd+1)).intersection(Rect2i(0,0,W,H))
+	var area:=Rect2i(pc-Vector2i.ONE*maxd,Vector2i.ONE*(2*maxd+1)).intersection(Rect2i(0,0,map_w,map_h))
 	if stronghold!=null:
 		var edge:Vector2i=Vector2i.ONE*(stronghold.R-1)
 		area=area.intersection(Rect2i(spawn_cell-edge,edge*2+Vector2i.ONE))
 	for y in range(area.position.y,area.end.y):
 		for x in range(area.position.x,area.end.x):
-			var i := y * W + x
+			var i := y * map_w + x
 			var o = objs[i]
 			if o == null or revealed[i] == 0 or int(o.amt) <= 0:
 				continue
@@ -2056,7 +2072,7 @@ func _draw_range(c: Vector2, r: float, col: Color) -> void:
 func _is_wall_cell(c: Vector2i) -> bool:
 	if not in_map(c):
 		return false
-	var id: int = int(bgrid[c.y * W + c.x])
+	var id: int = int(bgrid[c.y * map_w + c.x])
 	if id == 0:
 		return false
 	var wb = buildings.get(id)
@@ -2096,9 +2112,10 @@ func can_place(t: String, c: Vector2i, rot: int = 0) -> bool:
 		for dx in sx:
 			var x := c.x + dx
 			var y := c.y + dy
-			if x < 2 or y < 2 or x >= W - 2 or y >= H - 2:
+			if x < 2 or y < 2 or x >= map_w - 2 or y >= map_h - 2:
 				return false
-			var i := y * W + x
+			var i := y * map_w + x
+			if Vector2i(x,y) in wilds.sites: return false
 			if revealed[i] == 0 or solid[i] == 1 or bgrid[i] != 0 or objs[i] != null:
 				return false
 			if tiles[i] <= G.T_SHALLOW:
@@ -2390,7 +2407,7 @@ func place_building(t: String, c: Vector2i, free: bool = false, rot: int = 0, re
 	terrain_key.clear()
 	for fc in footprint_cells(b):
 		_clear_footprint(fc)
-		bgrid[fc.y * W + fc.x] = b.id
+		bgrid[fc.y * map_w + fc.x] = b.id
 		if bool(info.solid):
 			_set_blocked(fc, true)
 	if t=="gate" and gate_alarm: sync_gates()
@@ -2404,14 +2421,14 @@ func can_move_to(b: Dictionary, c: Vector2i, rot: int) -> bool:
 	var own := footprint_cells(b)
 	var solid_own: bool = bool(G.BUILD[b.type].solid)
 	for fc in own:
-		bgrid[fc.y * W + fc.x] = 0
+		bgrid[fc.y * map_w + fc.x] = 0
 		if solid_own:
-			solid[fc.y * W + fc.x] = 0
+			solid[fc.y * map_w + fc.x] = 0
 	var ok := can_place(str(b.type), c, rot)
 	for fc in own:
-		bgrid[fc.y * W + fc.x] = int(b.id)
+		bgrid[fc.y * map_w + fc.x] = int(b.id)
 		if solid_own:
-			solid[fc.y * W + fc.x] = 1
+			solid[fc.y * map_w + fc.x] = 1
 	return ok
 
 
@@ -2441,7 +2458,7 @@ func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 	b.users = 0
 	b.tender = 0
 	for fc in footprint_cells(b):
-		bgrid[fc.y * W + fc.x] = 0
+		bgrid[fc.y * map_w + fc.x] = 0
 		if t=="gate" or bool(G.BUILD[t].solid):
 			_set_blocked(fc, false)
 	var rs := rot_size(t, rot)
@@ -2453,7 +2470,7 @@ func move_building(b: Dictionary, c: Vector2i, rot: int = 0) -> bool:
 	terrain_key.clear()
 	for fc in footprint_cells(b):
 		_clear_footprint(fc)
-		bgrid[fc.y * W + fc.x] = int(b.id)
+		bgrid[fc.y * map_w + fc.x] = int(b.id)
 		if bool(G.BUILD[t].solid):
 			_set_blocked(fc, true)
 	if t=="gate": sync_gates()
@@ -2498,7 +2515,7 @@ func demolish(b: Dictionary,destroyed:=false) -> void:
 	terrain_key.clear()
 	if destroyed and b.done:
 		if wrecks.size()>=14: wrecks.pop_front()
-		wrecks.append({"p":Vector2((b.x+b.sx*0.5)*T,(b.y+b.sy)*T-2),"age":0.0,"size":minf(48,b.sx*14.0),"cell":b.y*W+b.x})
+		wrecks.append({"p":Vector2((b.x+b.sx*0.5)*T,(b.y+b.sy)*T-2),"age":0.0,"size":minf(48,b.sx*14.0),"cell":b.y*map_w+b.x})
 	if b.type=="gate": alarm_gates.erase(b)
 	var frac := 0.0 if destroyed else refund_fraction(b)
 	# возврат от той цены, что была заплачена: старые постройки стоили полную
@@ -2508,8 +2525,8 @@ func demolish(b: Dictionary,destroyed:=false) -> void:
 	for k in paid:
 		add_stock(str(k), int(floor(float(paid[k]) * frac * int(b.get("price_scale",1))/3.0)))
 	for fc in footprint_cells(b):
-		bgrid[fc.y * W + fc.x] = 0
-		if tiles[fc.y * W + fc.x] != G.T_DEEP and objs[fc.y * W + fc.x] == null:
+		bgrid[fc.y * map_w + fc.x] = 0
+		if tiles[fc.y * map_w + fc.x] != G.T_DEEP and objs[fc.y * map_w + fc.x] == null:
 			_set_blocked(fc, false)
 	if lights.has(b.id):
 		lights[b.id].queue_free()
@@ -2729,11 +2746,11 @@ func update_thaw(dt:float)->void:
 	var hot:Dictionary={}
 	for source in heat_sources:
 		var cell:=cell_of(Vector2(source.x,source.y))
-		for y in range(maxi(0,cell.y-3),mini(H,cell.y+4)):
-			for x in range(maxi(0,cell.x-3),mini(W,cell.x+4)):
+		for y in range(maxi(0,cell.y-3),mini(map_h,cell.y+4)):
+			for x in range(maxi(0,cell.x-3),mini(map_w,cell.x+4)):
 				var d:=Vector2i(x,y).distance_squared_to(cell)
 				var power:=1.0-float(d*T*T)/(source.z*source.z)
-				var index:=y*W+x
+				var index:=y*map_w+x
 				if power>0: hot[index]=maxf(power,hot.get(index,0.0))
 	var changed:=false
 	for i in thaw.keys():
@@ -2750,7 +2767,7 @@ func update_thaw(dt:float)->void:
 
 # Углы соседних клеток берут среднее, поэтому задеты и куски в одной клетке от этой.
 func _touch_heat(i:int)->void:
-	var cell:=Vector2i(i%W,i/W)
+	var cell:=Vector2i(i%map_w,i/map_w)
 	var seen:={}
 	for off in [Vector2i(-1,-1),Vector2i(1,-1),Vector2i(-1,1),Vector2i(1,1)]:
 		var at:Vector2i=(cell+off)/CHUNK
@@ -2886,7 +2903,7 @@ func water_spots(pos: Vector2, include_wells:=true) -> Array:
 	var picks: Array = []
 	for c in bank_cells:
 		if stronghold!=null and not stronghold.territory(c): continue
-		if revealed[c.y * W + c.x] == 0:
+		if revealed[c.y * map_w + c.x] == 0:
 			continue
 		var d: int = (c.x - pc.x) * (c.x - pc.x) + (c.y - pc.y) * (c.y - pc.y)
 		if d > 2500:
@@ -2903,12 +2920,12 @@ func find_bank(pos: Vector2) -> Variant:
 	var picks: Array = []
 	for c in bank_cells:
 		if stronghold!=null and not stronghold.inside(c): continue
-		if revealed[c.y * W + c.x] == 0:
+		if revealed[c.y * map_w + c.x] == 0:
 			continue
 		var d: int = (c.x - pc.x) * (c.x - pc.x) + (c.y - pc.y) * (c.y - pc.y)
-		if d > 2500 or objs[c.y * W + c.x] != null:
+		if d > 2500 or objs[c.y * map_w + c.x] != null:
 			continue
-		var near_deep := tiles[c.y * W + c.x - 1] == G.T_DEEP or tiles[c.y * W + c.x + 1] == G.T_DEEP or tiles[c.y * W + c.x - W] == G.T_DEEP or tiles[c.y * W + c.x + W] == G.T_DEEP
+		var near_deep := tiles[c.y * map_w + c.x - 1] == G.T_DEEP or tiles[c.y * map_w + c.x + 1] == G.T_DEEP or tiles[c.y * map_w + c.x - map_w] == G.T_DEEP or tiles[c.y * map_w + c.x + map_w] == G.T_DEEP
 		picks.append([d - (400 if near_deep else 0), c])
 	if picks.is_empty():
 		return null
@@ -2920,7 +2937,7 @@ func nearest_water_cell(c: Vector2i) -> Vector2i:
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var n := c + Vector2i(dx, dy)
-			if in_map(n) and tiles[n.y * W + n.x] <= G.T_SHALLOW:
+			if in_map(n) and tiles[n.y * map_w + n.x] <= G.T_SHALLOW:
 				return n
 	return c
 
@@ -2968,7 +2985,7 @@ func find_explore(pos: Vector2, vid: int) -> Variant:
 		var oc := Vector2i(int(o.x), int(o.y))
 		if not settlement_area_contains(oc):
 			continue
-		var i := int(o.y) * W + int(o.x)
+		var i := int(o.y) * map_w + int(o.x)
 		if revealed[i] == 0 or (claimed.has(i) and claimed[i] != vid):
 			continue
 		var d := Vector2(o.x - pc.x, o.y - pc.y).length()
@@ -2983,11 +3000,11 @@ func find_explore(pos: Vector2, vid: int) -> Variant:
 		var ang := rng.randf() * TAU
 		var r := rng.randf_range(4.0, 15.0)
 		var c := Vector2i(int(pc.x + cos(ang) * r), int(pc.y + sin(ang) * r))
-		if c.x < 3 or c.y < 3 or c.x >= W - 3 or c.y >= H - 3:
+		if c.x < 3 or c.y < 3 or c.x >= map_w - 3 or c.y >= map_h - 3:
 			continue
 		if not settlement_area_contains(c):
 			continue
-		var i2 := c.y * W + c.x
+		var i2 := c.y * map_w + c.x
 		if revealed[i2] == 1 or solid[i2] == 1 or tiles[i2] <= G.T_SHALLOW or not _near_revealed(c, 3):
 			continue
 		var d2 := Vector2(c - pc).length()
@@ -3096,14 +3113,14 @@ func _separate_raiders() -> void:
 	for a:Animal in _targets(true):
 		if not a.alive or not a.raider: continue
 		var cell := cell_of(a.pos)
-		var index := cell.x + cell.y * W
+		var index := cell.x + cell.y * map_w
 		var nearby: Array = []
 		# Only consider bins intersecting the 14 px separation circle.
 		var low:=cell_of(a.pos-Vector2(14,14))
 		var high:=cell_of(a.pos+Vector2(14,14))
 		for y in range(low.y,high.y+1):
 			for x in range(low.x,high.x+1):
-				var key:=y*W+x
+				var key:=y*map_w+x
 				if bins.has(key): nearby.append_array(bins[key])
 		if not bins.has(index): bins[index] = []
 		bins[index].append(a)
@@ -3140,7 +3157,7 @@ func find_prey(pos: Vector2) -> Variant:
 			# начинал погоню за тем же зверем сразу после отказа от неё.
 			if not settlement_area_contains(c):
 				continue
-			if revealed[c.y * W + c.x] == 0:
+			if revealed[c.y * map_w + c.x] == 0:
 				continue
 			var d: float = a.pos.distance_to(pos)
 			if d<bd: options.append([d,a])
@@ -3163,8 +3180,8 @@ const HEAVY_SOURCES := ["петарды", "Гном с дубинкой", "Эл�
 func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 	if not v.alive or v.hp <= 0.0:
 		return
-	if stronghold!=null: dmg*=1.0-0.05*int(stronghold.data.get("armor",0))
-	if G.is_fighter(v.prof) and v.armor > 0.0:
+	if src!="Яд ведьмы" and stronghold!=null: dmg*=1.0-0.05*int(stronghold.data.get("armor",0))
+	if src!="Яд ведьмы" and G.is_fighter(v.prof) and v.armor > 0.0:
 		# динамит, дубинки гномов и стрелы эльфов разбивают броню втрое быстрее зубов
 		var wear := 3.0 if src in HEAVY_SOURCES else 1.0
 		v.armor = maxf(0.0, v.armor - dmg * wear)
@@ -3194,7 +3211,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 	v.death_cause = "нападения (%s)" % src
 	damage_fx(v,actual_loss)
 	sfx_at(v.pos, ("hurt_f" if v.female else "hurt_m") + str(rng.randi_range(1, 3)), float(v.vpitch))
-	if v.state != "hunt" and v.goal!="shore":
+	if src!="Яд ведьмы" and v.state != "hunt" and v.goal!="shore":
 		v.interrupt()
 
 
@@ -3600,11 +3617,11 @@ func _separate_villagers() -> void:
 				v.interrupt()
 				v.pos = center_of(free_cells[0])
 		var cell:=cell_of(v.pos)
-		var index:=cell.x+cell.y*W
+		var index:=cell.x+cell.y*map_w
 		var nearby:Array=[]
 		for dy in range(-1,2):
 			for dx in range(-1,2):
-				var key:=index+dy*W+dx
+				var key:=index+dy*map_w+dx
 				if bins.has(key): nearby.append_array(bins[key])
 		if not bins.has(index): bins[index]=[]
 		bins[index].append(v)
@@ -3629,6 +3646,7 @@ func _sim(dt: float) -> void:
 	for i in range(wrecks.size()-1,-1,-1):
 		wrecks[i].age+=dt
 		if wrecks[i].age>=6 or bgrid[wrecks[i].cell]!=0: wrecks.remove_at(i)
+	wilds.tick(self,real_dt(dt))
 	_advance_stones(dt)
 	var in_flight := shots.size()
 	var old_season:=season()
@@ -3888,6 +3906,8 @@ func _regrow(dt: float) -> void:
 
 
 func _kill_villager(v) -> void:
+	wilds.team.erase(str(v.id))
+	wilds.poison.erase(str(v.id))
 	v.alive = false
 	release_claim(v)
 	var b = get_building(v.claim_b)
@@ -3954,7 +3974,7 @@ func _paint_litter(canvas: Node2D, cells: Rect2i) -> void:
 	var leaf := Foliage.leaf_texture()
 	for y in range(cells.position.y, cells.end.y):
 		for x in range(cells.position.x, cells.end.x):
-			var i := y * W + x
+			var i := y * map_w + x
 			var o = objs[i]
 			if o == null or o.t != "tree" or not revealed[i] or bgrid[i] != 0 or not deciduous(int(o.v)):
 				continue
@@ -4072,9 +4092,9 @@ func _raid_tick(dt: float) -> void:
 
 
 func _raid_cell_ok(c: Vector2i) -> bool:
-	if c.x < 6 or c.y < 6 or c.x >= W - 6 or c.y >= H - 6:
+	if c.x < 6 or c.y < 6 or c.x >= map_w - 6 or c.y >= map_h - 6:
 		return false
-	var i := c.y * W + c.x
+	var i := c.y * map_w + c.x
 	return solid[i] == 0 and tiles[i] > G.T_SHALLOW
 
 
@@ -4217,11 +4237,11 @@ func _events(dt: float) -> void:
 				var bc := base_center()
 				var ang := rng.randf() * TAU
 				var c2 := Vector2i(int(bc.x + cos(ang) * 22), int(bc.y + sin(ang) * 22))
-				c2 = Vector2i(clampi(c2.x, 4, W - 5), clampi(c2.y, 4, H - 5))
+				c2 = Vector2i(clampi(c2.x, 4, map_w - 5), clampi(c2.y, 4, map_h - 5))
 				var made := 0
 				for k in 12:
 					var cc := c2 + Vector2i(rng.randi_range(-3, 3), rng.randi_range(-3, 3))
-					if in_map(cc) and solid[cc.y * W + cc.x] == 0 and tiles[cc.y * W + cc.x] > G.T_SHALLOW and made < 1:
+					if in_map(cc) and solid[cc.y * map_w + cc.x] == 0 and tiles[cc.y * map_w + cc.x] > G.T_SHALLOW and made < 1:
 						spawn_animal("wolf", center_of(cc))
 						made += 1
 				if made > 0:
@@ -4294,8 +4314,8 @@ func _respawn_animals() -> void:
 		var added := 0
 		var gap := int(want * 0.7) - int(have.get(kind, 0))
 		for k in 90:
-			var c := Vector2i(rng.randi_range(5, W - 6), rng.randi_range(5, H - 6))
-			var i := c.y * W + c.x
+			var c := Vector2i(rng.randi_range(5, map_w - 6), rng.randi_range(5, map_h - 6))
+			var i := c.y * map_w + c.x
 			if revealed[i] == 1 or solid[i] == 1 or tiles[i] <= G.T_SHALLOW:
 				continue
 			if not _biome_ok(kind, int(tiles[i]), Vector2(c - spawn_cell).length()):
@@ -4451,8 +4471,8 @@ func _refresh_ground()->void:
 	if camera==null or tile_tex.is_empty() or terrain==null: return
 	var cp:=camera.get_screen_center_position()
 	var half:=get_viewport_rect().size/camera.zoom*0.5
-	var view:=Rect2i(Vector2i(((cp-half)/T).floor()),Vector2i((half*2/T).ceil())+Vector2i(2,2)).intersection(Rect2i(0,0,W,H))
-	if not terrain_view.encloses(view): terrain_view=view.grow(4).intersection(Rect2i(0,0,W,H))
+	var view:=Rect2i(Vector2i(((cp-half)/T).floor()),Vector2i((half*2/T).ceil())+Vector2i(2,2)).intersection(Rect2i(0,0,map_w,map_h))
+	if not terrain_view.encloses(view): terrain_view=view.grow(4).intersection(Rect2i(0,0,map_w,map_h))
 	var fog_key:=[terrain_view,terrain_revision,stronghold!=null]
 	if mist_key!=fog_key:
 		mist_key=fog_key
@@ -4534,8 +4554,8 @@ func _tree_stamp(at:Vector2i)->Array:
 	var mark:=0
 	for y in range(cells.position.y,cells.end.y):
 		for x in range(cells.position.x,cells.end.x):
-			var o=objs[y*W+x]
-			if o!=null and revealed[y*W+x]:
+			var o=objs[y*map_w+x]
+			if o!=null and revealed[y*map_w+x]:
 				mark=(mark*31+hash(o.t)+int(o.v)*8+(1 if int(o.amt)>0 else 0)+x*64+y)&0x3fffffff
 	return [mark,int(_snow_alpha()*20),G.ultra!=null,G.texture_slot(),season()]
 
@@ -4563,7 +4583,7 @@ func _check_trees(at:Vector2i)->void:
 
 # Объект убран: его кусок обновляется в этом же кадре.
 func _trees_changed(i:int)->void:
-	var at:=Vector2i(i%W,i/W)/CHUNK
+	var at:=Vector2i(i%map_w,i/map_w)/CHUNK
 	if chunks.has(at):
 		chunks[at].tree_key=[]
 		if leaf_litter>0.0: chunks[at].over.queue_redraw()
@@ -4574,8 +4594,8 @@ func _paint_trees(at:Vector2i)->void:
 	var cells:=_chunk_cells(at)
 	for y in range(cells.position.y,cells.end.y):
 		for x in range(cells.position.x,cells.end.x):
-			var o=objs[y*W+x]
-			if o!=null and revealed[y*W+x]: _paint_obj_still(canvas,o)
+			var o=objs[y*map_w+x]
+			if o!=null and revealed[y*map_w+x]: _paint_obj_still(canvas,o)
 
 func _paint_obj_still(canvas:Node2D,o:Dictionary)->void:
 	var t:String=o.t
@@ -4600,7 +4620,7 @@ func _near_cells(buckets:Array,x0:int,x1:int,y0:int,y1:int)->Dictionary:
 				right=cx+1
 			for y in range(y0+ry,mini(y1,y0+ry+2)+1):
 				for x in range(maxi(x0,left),mini(x1,right)+1):
-					near[y*W+x]=true
+					near[y*map_w+x]=true
 	# Draw foreground canopies over stumps and saplings just like actors.
 	# Keep the stump itself visible through transparent parts of the tree.
 	for stump in stumps:
@@ -4609,16 +4629,16 @@ func _near_cells(buckets:Array,x0:int,x1:int,y0:int,y1:int)->Dictionary:
 		if sx<x0 or sx>x1 or sy<y0 or sy>y1: continue
 		for y in range(sy+1,mini(y1,sy+2)+1):
 			for x in range(maxi(x0,sx-1),mini(x1,sx+1)+1):
-				var front=objs[y*W+x]
-				if front!=null and front.t in ["tree","apple"]: near[y*W+x]=true
+				var front=objs[y*map_w+x]
+				if front!=null and front.t in ["tree","apple"]: near[y*map_w+x]=true
 	if selected.get("kind","") in ["obj","remains"]:
-		var i:=int(selected.ref.y)*W+int(selected.ref.x)
-		var row:=i/W
+		var i:=int(selected.ref.y)*map_w+int(selected.ref.x)
+		var row:=i/map_w
 		if row>=y0 and row<=y1: near[i]=true
 	return near
 
 func _chunk_cells(at:Vector2i)->Rect2i:
-	return Rect2i(at*CHUNK,Vector2i(CHUNK,CHUNK)).intersection(Rect2i(0,0,W,H))
+	return Rect2i(at*CHUNK,Vector2i(CHUNK,CHUNK)).intersection(Rect2i(0,0,map_w,map_h))
 
 func _paint_ground(at:Vector2i)->void:
 	if camera==null or tile_tex.is_empty() or not chunks.has(at): return
@@ -4647,7 +4667,7 @@ func _paint_ground(at:Vector2i)->void:
 	var edged:=[]
 	for y in range(cells.position.y, cells.end.y):
 		for x in range(cells.position.x, cells.end.x):
-			var i := y * W + x
+			var i := y * map_w + x
 			if revealed[i] == 0:
 				continue
 			var t := _surface(i)
@@ -4691,6 +4711,9 @@ func _paint_ground(at:Vector2i)->void:
 		var tint:=meadow_tint if tex_group==meadow else Color.WHITE
 		for pair in surfaces[tex_group]:
 			canvas.draw_texture_rect_region(tex_group,pair[0],pair[1],tint)
+			var xy:=Vector2i(pair[0].position)/T
+			var id:=xy.y*map_w+xy.x
+			if tiles[id]>G.T_SHALLOW: wilds.ground(canvas,xy.x,xy.y,tier,tex_group==meadow and not far and season()!=3 and bgrid[id]==0)
 	for c in edged:
 		_blend_ground(canvas,c,EDGES[tier],meadow_tint)
 	chunks[at].herbs.queue_redraw()
@@ -4714,7 +4737,7 @@ func _beside_land(x:int,y:int)->bool:
 		for ox in [-1,0,1]:
 			var nx:int=x+ox
 			var ny:int=y+oy
-			if nx>=0 and ny>=0 and nx<W and ny<H and tiles[ny*W+nx]>G.T_SHALLOW: return true
+			if nx>=0 and ny>=0 and nx<map_w and ny<map_h and tiles[ny*map_w+nx]>G.T_SHALLOW: return true
 	return false
 
 # В старом мире не перемещаем объекты, на которые уже назначены рабочие.
@@ -4724,19 +4747,19 @@ func _surface(i:int)->int:
 
 # Мягкая кромка уже в альфа-канале атласа. Одна команда вместо восьми треугольников.
 func _blend_ground(canvas:Node2D,c:Vector2i,atlas:Texture2D,grass_tint:=Color.WHITE)->void:
-	var own:=ground_rank(_surface(c.y*W+c.x))
+	var own:=ground_rank(_surface(c.y*map_w+c.x))
 	if own>=4: return
 	var higher:=[]
 	for oy in range(-1,2):
 		for ox in range(-1,2):
 			var at:=c+Vector2i(ox,oy)
 			if (ox==0 and oy==0) or not in_map(at): continue
-			var i:=at.y*W+at.x
+			var i:=at.y*map_w+at.x
 			if revealed[i]==0: continue
 			var rank:=ground_rank(_surface(i))
 			if rank<=own: continue
 			if ox!=0 and oy!=0:
-				if ground_rank(_surface(c.y*W+at.x))>=rank or ground_rank(_surface(at.y*W+c.x))>=rank: continue
+				if ground_rank(_surface(c.y*map_w+at.x))>=rank or ground_rank(_surface(at.y*map_w+c.x))>=rank: continue
 			var k:=(oy+1)*3+ox+1
 			var row:=rank-1+(2 if rank>=3 and season()==3 else 0)
 			higher.append(row*16+(int(tvar[i])%2)*8+(k if k<4 else k-1))
@@ -4755,7 +4778,7 @@ func _paint_ground_over(at:Vector2i)->void:
 	if drift_tex != null:
 		for y in range(cells.position.y, cells.end.y):
 			for x in range(cells.position.x, cells.end.x):
-				var i := y * W + x
+				var i := y * map_w + x
 				if revealed[i] == 0 or tiles[i] <= G.T_SHALLOW or bgrid[i] != 0 or objs[i] != null or thaw.has(i):
 					continue
 				var hs := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
@@ -4780,7 +4803,7 @@ func _snow_tile(canvas:Node2D,x:int,y:int,variant:int,snow_tex:Texture2D)->void:
 		if not thaw.is_empty():
 			for off in [Vector2i(-1,-1),Vector2i(0,-1),Vector2i(-1,0),Vector2i(0,0)]:
 				var n:Vector2i=Vector2i(x,y)+corner+off
-				sum+=float(thaw.get(n.y*W+n.x,0.0))
+				sum+=float(thaw.get(n.y*map_w+n.x,0.0))
 		var alpha:=1.0
 		# шум нужен только там, где снег неровный: при полном покрове не тратим время
 		if sum>0 or snow_cover<0.999:
@@ -4804,7 +4827,7 @@ func _paint_mist()->void:
 	for y in range(terrain_view.position.y,terrain_view.end.y):
 		var start:=-1
 		for x in range(terrain_view.position.x,terrain_view.end.x+1):
-			var idx:=y*W+x
+			var idx:=y*map_w+x
 			if x<terrain_view.end.x and revealed[idx]==0:
 				if start<0: start=x
 				continue
@@ -4814,23 +4837,22 @@ func _paint_mist()->void:
 			if x==terrain_view.end.x: break
 			var n:=0
 			if x>0 and not revealed[idx-1]: n+=1
-			if x<W-1 and not revealed[idx+1]: n+=1
-			if y>0 and not revealed[idx-W]: n+=1
-			if y<H-1 and not revealed[idx+W]: n+=1
+			if x<map_w-1 and not revealed[idx+1]: n+=1
+			if y>0 and not revealed[idx-map_w]: n+=1
+			if y<map_h-1 and not revealed[idx+map_w]: n+=1
 			if n>0: mist.draw_rect(Rect2(x*T,y*T,T,T),Color(0.015,0.02,0.03,0.2*n))
 
 # One small group per visible meadow patch. No actors, timers or RNG.
 func _meadow_life(x0:int,y0:int,x1:int,y1:int)->void:
-	if far_view() or night_f>0.55 or season()>1 or weather in ["rain","storm","snow"]: return
-	var stride:=10 if G.texture_slot()==0 else 7
+	if far_view() or season()==3 or weather in ["rain","storm","snow"]: return
+	var stride:int=[7,5,4][G.texture_slot()]
 	for y in range(y0+posmod(-y0,stride),y1+1,stride):
 		for x in range(x0+posmod(-x0,stride),x1+1,stride):
-			var i:=y*W+x
-			if revealed[i]==0 or tiles[i]!=G.T_GRASS or bgrid[i]!=0 or objs[i]!=null: continue
+			var i:=y*map_w+x
+			if revealed[i]==0 or tiles[i] not in [G.T_GRASS,G.T_DARK] or bgrid[i]!=0 or objs[i]!=null: continue
 			var t:=anim_t*1.7+i*0.71
 			var p:=Vector2(x*T+16+sin(t)*8,y*T+13+cos(t*1.7)*4)
-			disc(p,1.2,Color("73471f"))
-			disc(p+Vector2(0.8,-1.2),0.65+0.42*sin(t*11),Color("ffefb7"))
+			wilds.insect(self,p,hash(i)&65535)
 
 func _draw() -> void:
 	tiers.winter=season()==3
@@ -4842,9 +4864,9 @@ func _draw() -> void:
 	var cp := camera.get_screen_center_position()
 	var vs := get_viewport_rect().size / camera.zoom
 	var x0 := maxi(0, int(floor((cp.x - vs.x * 0.5) / T)) - 1)
-	var x1 := mini(W - 1, int(ceil((cp.x + vs.x * 0.5) / T)) + 1)
+	var x1 := mini(map_w - 1, int(ceil((cp.x + vs.x * 0.5) / T)) + 1)
 	var y0 := maxi(0, int(floor((cp.y - vs.y * 0.5) / T)) - 1)
-	var y1 := mini(H - 1, int(ceil((cp.y + vs.y * 0.5) / T)) + 4)
+	var y1 := mini(map_h - 1, int(ceil((cp.y + vs.y * 0.5) / T)) + 4)
 	# Terrain commands persist on their own canvas between water frames.
 	# При переносе оставляем контур старого места. Карта меняется только после подтверждения.
 	_meadow_life(x0,y0,x1,y1)
@@ -4872,12 +4894,12 @@ func _draw() -> void:
 			buckets[r - y0].append([v.pos.y, 0, v])
 	if horse_pos != Vector2.ZERO:
 		var hc := cell_of(horse_pos)
-		if hc.y>=y0 and hc.y<=y1 and hc.x>=x0 and hc.x<=x1 and revealed[hc.y*W+hc.x]:
+		if hc.y>=y0 and hc.y<=y1 and hc.x>=x0 and hc.x<=x1 and revealed[hc.y*map_w+hc.x]:
 			buckets[hc.y-y0].append([horse_pos.y,4,null])
 	var flying:=[]
 	for a:Animal in animals:
 		var c := cell_of(a.pos)
-		if c.x >= x0 and c.x <= x1 and c.y >= y0 and c.y <= y1 and (revealed[c.y * W + c.x] == 1 or (a.enemy!="" and stronghold.inside(c,8))):
+		if c.x >= x0 and c.x <= x1 and c.y >= y0 and c.y <= y1 and (revealed[c.y * map_w + c.x] == 1 or (a.enemy!="" and stronghold.inside(c,8))):
 			if a.kind=="bird": flying.append(a)
 			else: buckets[c.y - y0].append([a.pos.y, 1, a])
 	for b in buildings.values():
@@ -4908,13 +4930,14 @@ func _draw() -> void:
 	if cached:
 		for i in _near_cells(buckets,x0,x1,y0,y1):
 			if objs[i]!=null and revealed[i]==1:
-				buckets[i/W-y0].append([(i/W)*T+30.0,3,objs[i]])
+				buckets[i/map_w-y0].append([(i/map_w)*T+30.0,3,objs[i]])
+	wilds.queue_sites(self,buckets,x0,y0,x1,y1)
 	for ry in range(y0, y1 + 1):
 		var bk: Array = buckets[ry - y0]
 		if not cached:
 			for x in range(x0, x1 + 1):
-				var o = objs[ry * W + x]
-				if o != null and revealed[ry * W + x] == 1:
+				var o = objs[ry * map_w + x]
+				if o != null and revealed[ry * map_w + x] == 1:
 					if bk.is_empty():
 						_draw_obj(o)
 					else:
@@ -4932,11 +4955,13 @@ func _draw() -> void:
 						_structure_fx(it[2])
 					3:
 						_draw_obj(it[2])
+					5: wilds.landmark(self,it[2])
 					4:
 						_shadow(horse_pos,14)
 						if selected.get("kind","")=="horse": draw_arc(horse_pos,17,0,TAU,22,Color("ffcb70"),1.4)
 						if horse_rest>0: sleeping_horse(horse_pos,horse_side)
 						else: art.horse(self,horse_pos,horse_side,horse_phase if horse_moving else 0.0,false,0.0,0.0 if horse_moving else horse_wait)
+	wilds.effects(self)
 	for bird in flying: _combat_sprite(bird,false)
 	if campaign_target():
 		var mark:=center_of(Vector2i(story.x,story.y))-Vector2(0,51+sin(anim_t*3)*3)
@@ -5042,9 +5067,9 @@ func _draw_stumps(x0: int, x1: int, y0: int, y1: int) -> void:
 	for st in stumps:
 		var sx := int(st.x)
 		var sy := int(st.y)
-		if sx < x0 or sx > x1 or sy < y0 or sy > y1 or revealed[sy * W + sx] == 0:
+		if sx < x0 or sx > x1 or sy < y0 or sy > y1 or revealed[sy * map_w + sx] == 0:
 			continue
-		if objs[sy*W+sx]!=null: continue
+		if objs[sy*map_w+sx]!=null: continue
 		var bc := Vector2(sx * T + T * 0.5, sy * T + 30)
 		var tt := float(st.t)
 		if tt<=15.0:
@@ -5786,7 +5811,7 @@ func find_stray(from: Vector2) -> Variant:
 	for a:Animal in animals:
 		if not a.alive or a.pen != 0 or not a.livestock(): continue
 		var c := cell_of(a.pos)
-		if revealed[c.y * W + c.x] == 0 or (c - spawn_cell).length() > (22.0 if stronghold != null else 36.0): continue
+		if revealed[c.y * map_w + c.x] == 0 or (c - spawn_cell).length() > (22.0 if stronghold != null else 36.0): continue
 		var d := from.distance_squared_to(a.pos)
 		if d < bd:
 			bd = d
@@ -6051,6 +6076,7 @@ func _structure_fx(b:Dictionary)->void:
 		if stage>=2: disc(from-Vector2(-u*8,u*34),2+4*u,Color(0.12,0.1,0.09,0.4*(1-u)))
 
 func _draw_building(b: Dictionary) -> void:
+	if b.done and b.type=="house": wilds.garden(self,b)
 	if b.done and b.type=="sawmill" and G.settings.motion>1:
 		smoke_at(Vector2((b.x+b.sx*0.5)*T,(b.y+b.sy)*T-56),Color("a4a19e"),0.4)
 	if b.type == "campfire":
@@ -6325,7 +6351,7 @@ func pick(wp: Vector2) -> Dictionary:
 		if not a.alive:
 			continue
 		var c := cell_of(a.pos)
-		if revealed[c.y * W + c.x] == 0:
+		if revealed[c.y * map_w + c.x] == 0:
 			continue
 		var d2: float = a.pos.distance_to(wp + Vector2(0, 8))
 		if d2 < bd:
@@ -6335,7 +6361,7 @@ func pick(wp: Vector2) -> Dictionary:
 		return {"kind": "animal", "ref": best}
 	for k in 3:
 		var c2 := cell_of(wp + Vector2(0, T * k))
-		var id := bgrid[c2.y * W + c2.x]
+		var id := bgrid[c2.y * map_w + c2.x]
 		if id > 0 and buildings.has(id):
 			var hit: Dictionary = buildings[id]
 			if k > 0:
@@ -6356,17 +6382,17 @@ func pick(wp: Vector2) -> Dictionary:
 			return {"kind": "building", "ref": hit}
 	for k in 2:
 		var c3 := cell_of(wp + Vector2(0, T * k))
-		var o = objs[c3.y * W + c3.x]
-		if o != null and revealed[c3.y * W + c3.x] == 1 and o.t != "ruinwall":
+		var o = objs[c3.y * map_w + c3.x]
+		if o != null and revealed[c3.y * map_w + c3.x] == 1 and o.t != "ruinwall":
 			return {"kind": "obj", "ref": o}
 	return {}
 
 
 func make_minimap() -> Image:
-	var img := Image.create(W, H, false, Image.FORMAT_RGBA8)
-	for y in H:
-		for x in W:
-			var i := y * W + x
+	var img := Image.create(map_w, map_h, false, Image.FORMAT_RGBA8)
+	for y in map_h:
+		for x in map_w:
+			var i := y * map_w + x
 			if revealed[i] == 0:
 				img.set_pixel(x, y, Color(0, 0, 0))
 			else:
@@ -6403,7 +6429,7 @@ func to_dict() -> Dictionary:
 	var al: Array = []
 	for a:Animal in animals:
 		if a.alive: al.append(a.to_dict())
-	return {"story":story.duplicate(true),"dialogues":_saved_dialogues(),"dialogue_id":dialogue_id,
+	return {"map_w":map_w,"map_h":map_h,"wilds":wilds.save(),"story":story.duplicate(true),"dialogues":_saved_dialogues(),"dialogue_id":dialogue_id,
 		"ore_version":1,"mined_cells":mined_cells.keys(),"request_res":request_res,"request_left":request_left,"difficulty":difficulty,"bear_year":bear_year,"province":province.data.duplicate(true),"endless":stronghold!=null,"fort":stronghold.data.duplicate(true) if stronghold!=null else {}, "ver": 2, "seed": seed_val, "time": time_s, "weather": weather, "weather_t": weather_t, "stock": stock,
 		"tiles": Marshalls.raw_to_base64(tiles), "tvar": Marshalls.raw_to_base64(tvar), "rev": Marshalls.raw_to_base64(revealed),
 		"objs": ol, "b": bl, "v": vl, "a": al, "next_bid": next_bid, "next_vid": next_vid, "craft": craft_queue,
@@ -6412,6 +6438,8 @@ func to_dict() -> Dictionary:
 
 
 func load_dict(d: Dictionary) -> bool:
+	set_dimensions(int(d.get("map_w",120))==225)
+	if int(d.get("map_w",120))!=map_w or int(d.get("map_h",120))!=map_h: return false
 	story={}
 	if not d.get("endless",false) and d.get("story") is Dictionary and int(d.story.get("chapter",0)) in range(1,11):
 		story=story_defaults()
@@ -6437,8 +6465,8 @@ func load_dict(d: Dictionary) -> bool:
 			story.chapter=3
 			story.note=true
 			story.outcome="Решение и награда из прежнего мира сохранены."
-		story.x=clampi(int(story.x),0,W-1)
-		story.y=clampi(int(story.y),0,H-1)
+		story.x=clampi(int(story.x),0,map_w-1)
+		story.y=clampi(int(story.y),0,map_h-1)
 	hint_log.clear()
 	_restore_dialogues(d)
 	request_goods("",0)
@@ -6453,7 +6481,7 @@ func load_dict(d: Dictionary) -> bool:
 	tiles = Marshalls.base64_to_raw(str(d.tiles))
 	tvar = Marshalls.base64_to_raw(str(d.tvar))
 	revealed = Marshalls.base64_to_raw(str(d.rev))
-	if tiles.size() != W * H or tvar.size() != W * H or revealed.size() != W * H:
+	if tiles.size() != map_w * map_h or tvar.size() != map_w * map_h or revealed.size() != map_w * map_h:
 		return false
 	time_s = float(d.time)
 	bear_year=int(d.get("bear_year",-1))
@@ -6478,7 +6506,7 @@ func load_dict(d: Dictionary) -> bool:
 	for e in d.objs:
 		var t := str(e[2])
 		if G.OBJ.has(t):
-			var i := int(e[1]) * W + int(e[0])
+			var i := int(e[1]) * map_w + int(e[0])
 			var remaining:=int(e[4])
 			if t in MINERALS:
 				if remaining<=0 or mined_cells.has(i):
@@ -6516,9 +6544,9 @@ func load_dict(d: Dictionary) -> bool:
 		if b.type == "barracks":
 			barracks_ids.append(int(b.id))
 		for fc in footprint_cells(b):
-			bgrid[fc.y * W + fc.x] = b.id
+			bgrid[fc.y * map_w + fc.x] = b.id
 			if bool(G.BUILD[b.type].solid):
-				solid[fc.y * W + fc.x] = 1
+				solid[fc.y * map_w + fc.x] = 1
 	stumps = []
 	for se in d.get("stumps", []):
 		stumps.append({"x": int(se[0]), "y": int(se[1]), "v": int(se[2]), "t": float(se[3])})
@@ -6582,6 +6610,7 @@ func load_dict(d: Dictionary) -> bool:
 			if worker.id==int(saved.get("carrier",0)):
 				worker.resume_cargo(site)
 				break
+	wilds.setup(self,d.wilds if d.get("wilds") is Dictionary else {})
 	request_goods(str(d.get("request_res","")),int(d.get("request_left",0)))
 	return true
 
@@ -6710,7 +6739,7 @@ func begin_story()->void:
 	for radius in [7,6,5,8,4,9,3]:
 		for i in 32:
 			var c:=spawn_cell+Vector2i((Vector2.from_angle(i*TAU/32)*radius).round())
-			if not _cell_free(c.x,c.y) or not revealed[c.y*W+c.x]: continue
+			if not _cell_free(c.x,c.y) or not revealed[c.y*map_w+c.x]: continue
 			if path_any(origin,target_cells(c))==null: continue
 			_put(c.x,c.y,"ruin",0)
 			_set_blocked(c,true)
@@ -6871,7 +6900,7 @@ func campaign_site(index:int)->void:
 	for radius in [10,9,8,7,6,5,4,3,11,12]:
 		for i in 32:
 			var c:=spawn_cell+Vector2i((Vector2.from_angle((i+index*7)*TAU/32)*radius).round())
-			if not _cell_free(c.x,c.y) or not revealed[c.y*W+c.x] or not settlement_area_contains(c) or path_any(origin,target_cells(c))==null: continue
+			if not _cell_free(c.x,c.y) or not revealed[c.y*map_w+c.x] or not settlement_area_contains(c) or path_any(origin,target_cells(c))==null: continue
 			_put(c.x,c.y,"ruin",0)
 			_set_blocked(c,true)
 			poi.append(obj_at(c))

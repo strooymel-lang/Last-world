@@ -186,7 +186,13 @@ func _pulse(control:BaseButton)->void:
 	control.self_modulate=Color(1.22,1.16,1.04,tone.a)
 	control.create_tween().tween_property(control,"self_modulate",tone,0.14)
 
+const StartProfile = preload("res://scripts/start_profile.gd")
+var compact_device := false
+
 func _ready() -> void:
+	if OS.has_feature("android"):
+		compact_device = StartProfile.compact(true, OS.has_feature("32"), int(OS.get_memory_info().get("physical", 0)))
+	StartProfile.defaults(settings, compact_device, FileAccess.file_exists(SET_PATH))
 	get_tree().node_added.connect(_press_feedback)
 	load_settings()
 	Input.set_use_accumulated_input(false)
@@ -607,20 +613,23 @@ func _numbers(values: Array) -> bool:
 
 func valid_world(d) -> bool:
 	if not d is Dictionary: return false
+	if not _numbers([d.get("map_w",120),d.get("map_h",120)]): return false
+	var mw:=int(d.get("map_w",120))
+	var mh:=int(d.get("map_h",120))
+	if Vector2i(mw,mh) not in [Vector2i(120,120),Vector2i(225,128)]: return false
 	for key in ["seed","time","spawn","tiles","tvar","rev","weather","weather_t","next_bid","next_vid","event_t","dead","stock","b","v","a","objs","craft"]:
 		if not d.has(key): return false
 	for k in ["tiles","tvar","rev"]:
-		if not d[k] is String or Marshalls.base64_to_raw(d[k]).size()!=W*H: return false
+		if not d[k] is String or Marshalls.base64_to_raw(d[k]).size()!=mw*mh: return false
 	for k in ["spawn","b","v","a","objs","craft"]:
 		if not d[k] is Array: return false
 	if d.spawn.size()!=2 or d.v.is_empty() or not d.stock is Dictionary: return false
-	if not _numbers(d.spawn) or d.spawn[0]<0 or d.spawn[0]>=W or d.spawn[1]<0 or d.spawn[1]>=H: return false
+	if not _numbers(d.spawn) or d.spawn[0]<0 or d.spawn[0]>=mw or d.spawn[1]<0 or d.spawn[1]>=mh: return false
 	if d.has("cam"):
 		if not d.cam is Array or d.cam.size()!=3 or not _numbers(d.cam) or d.cam[2]<=0: return false
 	if d.get("endless",false):
 		if not d.get("fort") is Dictionary or not d.fort.has("gate"): return false
-		for axis in d.spawn:
-			if not (axis is float or axis is int) or axis<18 or axis>=W-18: return false
+		if d.spawn[0]<18 or d.spawn[0]>=mw-18 or d.spawn[1]<18 or d.spawn[1]>=mh-18: return false
 	for unit in d.v:
 		if not unit is Dictionary or not PROF_NAME.has(unit.get("pr","")): return false
 		for k in ["x","y","hp","id","n","hu","th","en","wa","age","sk","carry","home","hair","tools"]:
@@ -634,9 +643,9 @@ func valid_world(d) -> bool:
 	for b in d.b:
 		if not b is Dictionary or (b.get("type","")!="market" and not BUILD.has(b.get("type",""))): return false
 		if not _numbers([b.get("x"),b.get("y"),b.get("sx"),b.get("sy")]): return false
-		if b.sx<=0 or b.sy<=0 or b.get("x",-1)<0 or b.get("y",-1)<0 or b.x+b.get("sx",W+1)>W or b.y+b.get("sy",H+1)>H: return false
+		if b.sx<=0 or b.sy<=0 or b.get("x",-1)<0 or b.get("y",-1)<0 or b.x+b.get("sx",mw+1)>mw or b.y+b.get("sy",mh+1)>mh: return false
 	for o in d.objs:
-		if not o is Array or o.size()<6 or not _numbers([o[0],o[1]]) or o[0]<0 or o[0]>=W or o[1]<0 or o[1]>=H: return false
+		if not o is Array or o.size()<6 or not _numbers([o[0],o[1]]) or o[0]<0 or o[0]>=mw or o[1]<0 or o[1]>=mh: return false
 	return true
 
 var recovered_slot := -1

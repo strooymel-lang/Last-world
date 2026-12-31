@@ -54,13 +54,13 @@ func scan() -> void:
 	var cam := world.camera
 	var half := get_viewport_rect().size / cam.zoom * 0.5 + Vector2(64, 96)
 	var cp := cam.get_screen_center_position()
-	var a := Vector2i(((cp - half) / World.T).floor()).clamp(Vector2i.ZERO, Vector2i(World.W - 1, World.H - 1))
-	var b := Vector2i(((cp + half) / World.T).floor()).clamp(Vector2i.ZERO, Vector2i(World.W - 1, World.H - 1))
+	var a := Vector2i(((cp - half) / World.T).floor()).clamp(Vector2i.ZERO, Vector2i(world.map_w - 1, world.map_h - 1))
+	var b := Vector2i(((cp + half) / World.T).floor()).clamp(Vector2i.ZERO, Vector2i(world.map_w - 1, world.map_h - 1))
 	var autumn := world.season() == 2
 	var snowy := world.snow_cover > 0.35
 	for y in range(a.y, b.y + 1):
 		for x in range(a.x, b.x + 1):
-			var i := y * World.W + x
+			var i := y * world.map_w + x
 			var o = world.objs[i]
 			if o == null or o.t != "tree" or not world.revealed[i]:
 				continue

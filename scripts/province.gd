@@ -40,7 +40,7 @@ func setup(world,saved:Dictionary)->void:
 			for j in 60:
 				var r:=10 if i<9 else (13 if w.stronghold!=null else 39)
 				var c:Vector2i=w.spawn_cell+Vector2i(gen.randi_range(-r,r),gen.randi_range(-r,r))
-				if c.distance_to(w.spawn_cell)<6 or not w._cell_free(c.x,c.y) or w.mined_cells.has(c.y*w.W+c.x): continue
+				if c.distance_to(w.spawn_cell)<6 or not w._cell_free(c.x,c.y) or w.mined_cells.has(c.y*w.map_w+c.x): continue
 				if w.stronghold!=null and w.stronghold.streets.has(c): continue
 				if w.villagers.any(func(v):return v.cell()==c) or w.buildings.values().any(func(b):return w.entrance(b)==c): continue
 				if w.target_cells(c).filter(func(n):return w.walkable_px(w.center_of(n))).size()<5: continue
@@ -111,7 +111,7 @@ func routes()->void:
 	var bounds:=Rect2i(w.spawn_cell,Vector2i.ONE)
 	for site in sites:
 		bounds=bounds.merge(Rect2i(site.x,site.y,site.sx,site.sy))
-	bounds=bounds.grow(4).intersection(Rect2i(0,0,w.W,w.H))
+	bounds=bounds.grow(4).intersection(Rect2i(0,0,w.map_w,w.map_h))
 	var grid:=AStarGrid2D.new()
 	grid.region=bounds
 	grid.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
@@ -151,7 +151,7 @@ func routes()->void:
 			if not w.in_water_px(point) and not w.in_water_px(a) and a.distance_to(point)>1:
 				var src:Vector2i=w.cell_of(a)
 				var dst:Vector2i=w.cell_of(point)
-				var pair:=Vector2i(src.y*w.W+src.x,dst.y*w.W+dst.x)
+				var pair:=Vector2i(src.y*w.map_w+src.x,dst.y*w.map_w+dst.x)
 				if pair.x>pair.y: pair=Vector2i(pair.y,pair.x)
 				var id:="%d-%d"%[pair.x,pair.y]
 				if not plans.has(id):
@@ -179,7 +179,7 @@ func _complete(id:String)->void:
 
 func _clear_lane(cell:Vector2i)->bool:
 	var p:Vector2=w.center_of(cell)
-	return w.walkable_px(p) and not w.in_water_px(p) and w.bgrid[cell.y*w.W+cell.x]==0 and w.settlement_area_contains(cell)
+	return w.walkable_px(p) and not w.in_water_px(p) and w.bgrid[cell.y*w.map_w+cell.x]==0 and w.settlement_area_contains(cell)
 
 func offer_lane(v)->bool:
 	if v.prof!="farmer" or w.raid_on or data.lanes.size()>=roads.size(): return false
@@ -310,13 +310,13 @@ func ground(canvas:Node2D,view:Rect2i)->void:
 	tone.a=0.88-w.snow_cover*0.56
 	if w.stronghold!=null:
 		for cell in w.stronghold.streets:
-			if not view.has_point(cell) or w.bgrid[cell.y*w.W+cell.x]!=0 or not w.stronghold.paved(cell): continue
+			if not view.has_point(cell) or w.bgrid[cell.y*w.map_w+cell.x]!=0 or not w.stronghold.paved(cell): continue
 			var mask:int=w.stronghold.streets[cell]
 			var size:=Vector2(48,48)
 			canvas.draw_texture_rect(_trail_tile(mask,absi(cell.x+cell.y)%3),Rect2(w.center_of(cell)-size/2,size),false,tone)
 	for cell in junctions:
 		if not view.has_point(cell): continue
-		var index:int=cell.y*w.W+cell.x
+		var index:int=cell.y*w.map_w+cell.x
 		if w.revealed[index]==0 or w.solid[index]!=0 or w.bgrid[index]!=0: continue
 		var tile:=_trail_tile(junctions[cell],(cell.x+2*cell.y)%3)
 		canvas.draw_texture_rect(tile,Rect2(w.center_of(cell)-Vector2(24,24),Vector2(48,48)),false,tone)
@@ -420,17 +420,17 @@ func distribute()->void:
 var offshore:=PackedByteArray()
 var sea_cells:Array[Vector2i]=[]
 func map_open_water()->void:
-	offshore.resize(w.W*w.H)
+	offshore.resize(w.map_w*w.map_h)
 	offshore.fill(0)
 	sea_cells.clear()
-	for y in range(2,w.H-2):
-		for x in range(2,w.W-2):
-			var i:int=y*w.W+x
+	for y in range(2,w.map_h-2):
+		for x in range(2,w.map_w-2):
+			var i:int=y*w.map_w+x
 			if w.tiles[i]!=G.T_DEEP: continue
 			var clear:=true
 			for dy in range(-2,3):
 				for dx in range(-2,3):
-					if w.tiles[i+dy*w.W+dx]>G.T_SHALLOW:
+					if w.tiles[i+dy*w.map_w+dx]>G.T_SHALLOW:
 						clear=false
 						break
 				if not clear: break
@@ -450,7 +450,7 @@ func map_open_water()->void:
 
 func open_water(pos:Vector2)->bool:
 	var c:Vector2i=w.cell_of(pos)
-	return offshore[c.y*w.W+c.x]!=0
+	return offshore[c.y*w.map_w+c.x]!=0
 
 func restock()->void:
 	if w==null: return
@@ -464,7 +464,7 @@ func restock()->void:
 					w.spawn_animal(kind,w.center_of(sea_cells[w.rng.randi_range(0,sea_cells.size()-1)]))
 				continue
 			for attempt in 180:
-				var c:=Vector2i(w.rng.randi_range(3,w.W-4),w.rng.randi_range(3,w.H-4))
+				var c:=Vector2i(w.rng.randi_range(3,w.map_w-4),w.rng.randi_range(3,w.map_h-4))
 				if kind=="bird":
 					if j<3: c=w.spawn_cell+Vector2i(w.rng.randi_range(-10,10),w.rng.randi_range(-10,10))
 					elif c.distance_to(w.spawn_cell)<21: continue
@@ -482,7 +482,7 @@ func _bird_route(a,dt:float)->void:
 			a.flight_sector=posmod(int(a.home.x/32)*7+int(a.home.y/32)*11,16)
 		a.flight_sector=(a.flight_sector+5)%16
 		var region:=Vector2(a.flight_sector%4,a.flight_sector/4)
-		var extent:=Vector2(w.W*32,w.H*32)*0.25
+		var extent:=Vector2(w.map_w*32,w.map_h*32)*0.25
 		var offset:=Vector2(fposmod(a.home.x*0.43,0.76),fposmod(a.home.y*0.61,0.76))
 		a.flight_goal=(region+Vector2(0.12,0.12)+offset)*extent
 		a.flight_left=clampf(a.pos.distance_to(a.flight_goal)/44.0+8.0,18.0,90.0)
@@ -502,7 +502,7 @@ func behave(a,dt:float)->void:
 	# Не выбираем случайный маршрут каждый тик на ветке.
 	if a.kind=="bird" and a.perch>0:
 		var branch:Vector2i=w.cell_of(a.pos)
-		var obj=w.objs[branch.y*w.W+branch.x] if w.in_map(branch) else null
+		var obj=w.objs[branch.y*w.map_w+branch.x] if w.in_map(branch) else null
 		a.timer=0
 		if obj!=null and obj.t=="tree":
 			a.perch=maxf(0,a.perch-dt)
@@ -525,7 +525,7 @@ func behave(a,dt:float)->void:
 					return
 			return
 		var lookup:Vector2i=w.cell_of(a.pos+direction*24)
-		var tree=w.objs[lookup.y*w.W+lookup.x] if w.in_map(lookup) else null
+		var tree=w.objs[lookup.y*w.map_w+lookup.x] if w.in_map(lookup) else null
 		if tree!=null and tree.t=="tree" and w.rng.randf()<dt*0.25 and sky_clear(w.center_of(lookup)):
 			a.target=w.center_of(lookup)
 			if a.pos.distance_to(a.target)<28:
@@ -564,7 +564,7 @@ func behave(a,dt:float)->void:
 				a.attack_pose=0.18
 			break
 	var next:Vector2=a.pos.move_toward(a.target,a.STATS[a.kind].speed*dt)
-	if next.x<16 or next.y<16 or next.x>=w.W*32-16 or next.y>=w.H*32-16 or (a.kind!="bird" and not open_water(next)):
+	if next.x<16 or next.y<16 or next.x>=w.map_w*32-16 or next.y>=w.map_h*32-16 or (a.kind!="bird" and not open_water(next)):
 		if a.kind!="bird":
 			a.timer=0.0
 			a.moving=false
@@ -585,10 +585,10 @@ func behave(a,dt:float)->void:
 
 # Check the body, wings and the roofs projecting above the footprint.
 func sky_clear(p:Vector2)->bool:
-	if p.x<22 or p.y<36 or p.x>w.W*32-22 or p.y>w.H*32-18: return false
-	for y in range(maxi(0,int((p.y-30)/32)),mini(w.H,int((p.y+88)/32)+1)):
+	if p.x<22 or p.y<36 or p.x>w.map_w*32-22 or p.y>w.map_h*32-18: return false
+	for y in range(maxi(0,int((p.y-30)/32)),mini(w.map_h,int((p.y+88)/32)+1)):
 		for x in range(int((p.x-21)/32),int((p.x+21)/32)+1):
-			var id:int=w.bgrid[y*w.W+x]
+			var id:int=w.bgrid[y*w.map_w+x]
 			if not id: continue
 			var b=w.buildings[id]
 			if b.type in ["farm","pen"]: continue
@@ -807,7 +807,7 @@ func repair_one(queue:Array)->bool:
 		for slot in queue:
 			if (slot[0] in ["gate","wall"])!=perimeter: continue
 			var c:=Vector2i(int(slot[1]),int(slot[2]))
-			var old=w.buildings.get(w.bgrid[c.y*w.W+c.x])
+			var old=w.buildings.get(w.bgrid[c.y*w.map_w+c.x])
 			if old!=null:
 				if w.stronghold!=null and c==w.stronghold.gate() and old.type=="gate": w.stronghold.data.gate=old.id
 				queue.erase(slot)
@@ -932,7 +932,7 @@ const BOLT_BUILDING_CHANCE:=0.25
 # Одна молния - одно событие: урон постройке снимается здесь один раз и не зависит от FPS и графики.
 func ignite(c:Vector2i)->void:
 	if not w.in_map(c): return
-	var b=w.get_building(w.bgrid[c.y*w.W+c.x])
+	var b=w.get_building(w.bgrid[c.y*w.map_w+c.x])
 	if b!=null and (not b.done or b.type=="campfire"): b=null
 	if b==null and w.in_water_px(w.center_of(c)): return
 	impact=w.center_of(c)
@@ -955,14 +955,14 @@ func strike_point()->Variant:
 	if w.rng.randf()<BOLT_BUILDING_CHANCE:
 		var sites:Array=[]
 		for b in w.buildings.values():
-			if b.done and b.type!="campfire" and w.revealed[int(b.y)*w.W+int(b.x)]: sites.append(Vector2i(b.x,b.y))
+			if b.done and b.type!="campfire" and w.revealed[int(b.y)*w.map_w+int(b.x)]: sites.append(Vector2i(b.x,b.y))
 		if not sites.is_empty(): return sites[w.rng.randi_range(0,sites.size()-1)]
 	var open:=PackedInt32Array()
 	for i in w.revealed.size():
 		if w.revealed[i] and w.tiles[i]>G.T_SHALLOW: open.append(i)
 	if open.is_empty(): return null
 	var i:int=open[w.rng.randi_range(0,open.size()-1)]
-	return Vector2i(i%w.W,i/w.W)
+	return Vector2i(i%w.map_w,i/w.map_w)
 
 func weather_tick(dt:float)->void:
 	lightning=maxf(0,lightning-dt)
@@ -997,7 +997,7 @@ func draw_events()->void:
 	draw_flock()
 	for f in data.fires:
 		var p:Vector2=w.center_of(Vector2i(f.x,f.y))
-		if not w.revealed[int(f.y)*w.W+int(f.x)]: continue
+		if not w.revealed[int(f.y)*w.map_w+int(f.x)]: continue
 		if not w.get_viewport_rect().grow(64).has_point(w.get_canvas_transform()*p): continue
 		var heat:=clampf((float(f.life)-2)/7,0,1)
 		var fade:=minf(1,float(f.life))
@@ -1020,7 +1020,7 @@ func draw_events()->void:
 			var next:=impact+Vector2(i*5+sin(i*24.7)*15,-i*(84 if low else 42))
 			# разряд не рисуется над неоткрытой территорией
 			var c:Vector2i=w.cell_of(next)
-			if not w.in_map(c) or not w.revealed[c.y*w.W+c.x]: break
+			if not w.in_map(c) or not w.revealed[c.y*w.map_w+c.x]: break
 			if not low: w.draw_line(previous,next,Color(0.47,0.64,1,lightning*0.8),7)
 			w.draw_line(previous,next,Color(0.94,0.98,1,minf(1,lightning*5)),2.3)
 			previous=next

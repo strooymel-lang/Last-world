@@ -29,7 +29,7 @@ static func mine(root, endless: bool) -> void:
 	var cell: Vector2i = w.spawn_cell + Vector2i(3, -3)
 	for dy in range(-1, 3):
 		for dx in range(-1, 3):
-			var i: int = (cell.y + dy) * World.W + cell.x + dx
+			var i: int = (cell.y + dy) * w.map_w + cell.x + dx
 			w.tiles[i] = G.T_STONE
 			w.objs[i] = null
 			w.solid[i] = 0

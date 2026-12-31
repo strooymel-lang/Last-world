@@ -75,7 +75,7 @@ func ready_stone(enemy)->bool:
 	joy_t=0
 	flip_t=0
 	toss=0
-	stone_cd=8.0
+	stone_cd=1.5
 	step_weight=0
 	travelling=false
 	return true
@@ -379,7 +379,7 @@ func rescue()->bool:
 		var best:=INF
 		for i in w.tiles.size():
 			if w.tiles[i]<=G.T_SHALLOW or w.solid[i]!=0 or w.bgrid[i]!=0: continue
-			var point:Vector2=w.center_of(Vector2i(i%World.W,i/World.W))
+			var point:Vector2=w.center_of(Vector2i(i%w.map_w,i/w.map_w))
 			var dist:=pos.distance_squared_to(point)
 			if dist<best:
 				shore=point
@@ -499,7 +499,13 @@ func tick(dt: float) -> void:
 	atk_cd = maxf(0.0, atk_cd - dt)
 	_mood_tick(dt)
 	_needs(dt)
-	if toss>=0 and advance_throw(dt): return
+	if w.wilds.take_turn(w,self,dt): return
+	if toss>=0 and advance_throw(w.real_dt(dt)): return
+	if toss_target!=null and toss<0:
+		var foe=toss_target.get_ref()
+		if foe!=null and foe.alive and foe.hostile() and pos.distance_squared_to(foe.pos)<=92*92 and not inside and state!="sleep" and hp>0 and not G.is_fighter(prof) and order.is_empty() and not w.in_water_px(pos):
+			if stone_cd>0 or ready_stone(foe): return
+		toss_target=null
 	heat_retry=maxf(0,heat_retry-dt)
 	if warmth<28 and heat_retry<=0 and not w.raid_on and not inside and goal not in ["warm","fire","shore","drink","eat_storage","return_guard"] and state not in ["sleep","hunt"] and work_kind!="warm" and order.is_empty():
 		heat_retry=8
@@ -585,7 +591,8 @@ func heal(amount:float)->void:
 
 func _needs(dt: float) -> void:
 	medicine_cd=maxf(0,medicine_cd-dt)
-	stone_cd=maxf(0,stone_cd-dt)
+	stone_cd=maxf(0,stone_cd-w.real_dt(dt))
+	if stone_cd<0.00001: stone_cd=0
 	flip_t=maxf(0,flip_t-dt)
 	hug_t=maxf(0,hug_t-dt) if state=="deal" else 0.0
 	heal_time=maxf(0,heal_time-w.real_dt(dt))
@@ -1296,7 +1303,7 @@ func _job_gather(res_list: Array) -> bool:
 				act = "Идёт добывать: " + str(G.RES_NAME[res])
 				return _go(p, "gather", {"cell": Vector2i(o.x, o.y)})
 			# Не зацикливаться на ближайшей жиле, если она окружена препятствиями.
-			w.avoid[int(o.y)*World.W+int(o.x)]=w.time_s+5.0
+			w.avoid[int(o.y)*w.map_w+int(o.x)]=w.time_s+5.0
 			if ordered: w._plan_wood(cell())
 	return false
 
@@ -1776,7 +1783,7 @@ func _finish_gather() -> void:
 	y = mini(y, int(o.amt))
 	o.amt = int(o.amt) - y
 	if o.t in World.DEPOSITS and int(o.amt)>0 and ceili(o.amt/10.0)!=ceili((o.amt+y)/10.0):
-		w._trees_changed(c.y*World.W+c.x)
+		w._trees_changed(c.y*w.map_w+c.x)
 	# Старые миры хранят 6 долей ствола. Разность округлений сохраняет остаток.
 	if o.t=="tree": y=floori((int(o.amt)+y)*2.5)-floori(int(o.amt)*2.5)
 	elif o.t=="dead": y*=2
@@ -2146,7 +2153,7 @@ static func from_dict(d: Dictionary, world) -> Villager:
 	v.horse_name=str(d.get("horse_name",HORSES[v.id%HORSES.size()] if v.mounted else ""))
 	v.dry_time=clampf(float(d.get("dry_time",0)),0,2)
 	v.medicine_cd=clampf(float(d.get("medicine_cd",0)),0,3)
-	v.stone_cd=clampf(float(d.get("stone_cd",0)),0,8)
+	v.stone_cd=clampf(float(d.get("stone_cd",0)),0,1.5)
 	v.pocket=d.get("pocket",{}).duplicate()
 	if int(v.pocket.get("medicine",0))>5:
 		v.carry.medicine=int(v.carry.get("medicine",0))+int(v.pocket.medicine)-5

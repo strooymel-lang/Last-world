@@ -92,9 +92,9 @@ func update_checks() -> void:
 	w._start_raid()
 	check("в волне есть гномы и эльфы", w.animals.any(func(a): return a.raider and a.kind == "dwarf") and w.animals.any(func(a): return a.kind == "elf"))
 	var deep := Vector2i(-1, -1)
-	for i in World.W * World.H:
+	for i in w.map_w * w.map_h:
 		if w.tiles[i] == G.T_DEEP:
-			var c := Vector2i(i % World.W, i / World.W)
+			var c := Vector2i(i % w.map_w, i / w.map_w)
 			if w.nearest_land_px(w.center_of(c)) != null and w.path_any(w.center_of(c), w.land_cells_near(w.center_of(c))) != null:
 				deep = c
 				break
@@ -103,9 +103,9 @@ func update_checks() -> void:
 		var shore: Vector2 = out[out.size() - 1]
 		check("из глубины на берег путь есть, обратно в глубину нет", w.path_any(shore, [deep]) == null)
 	var diver: Villager = w.villagers[1]
-	for i in World.W * World.H:
+	for i in w.map_w * w.map_h:
 		if w.tiles[i] == G.T_SHALLOW:
-			diver.pos = w.center_of(Vector2i(i % World.W, i / World.W))
+			diver.pos = w.center_of(Vector2i(i % w.map_w, i / w.map_w))
 			diver.swim = 100.0
 			diver.state = "sleep"
 			for step in 199:
@@ -314,9 +314,9 @@ func run_queue(w, v, first: Dictionary, second: Dictionary) -> bool:
 
 func find_deep_near_land(w, min_d: int, max_d: int) -> Variant:
 	# глубокая клетка, у которой ближайший берег на расстоянии min_d..max_d клеток
-	for yy in range(8, World.H - 8):
-		for xx in range(8, World.W - 8):
-			if w.tiles[yy * World.W + xx] != g_deep:
+	for yy in range(8, w.map_h - 8):
+		for xx in range(8, w.map_w - 8):
+			if w.tiles[yy * w.map_w + xx] != g_deep:
 				continue
 			var c := Vector2i(xx, yy)
 			var lp = w.nearest_land_px(w.center_of(c))
@@ -469,7 +469,7 @@ func check_rotation_ui(gs) -> void:
 		var after := w.footprint_cells(b)
 		var valid: bool = after.size()==6 and b.sx==2 and b.sy==3 and w.entrance(b)==c+Vector2i(-1,1)
 		for cell in before+after:
-			var index: int = cell.y*World.W+cell.x
+			var index: int = cell.y*w.map_w+cell.x
 			var occupied := after.has(cell)
 			valid = valid and w.bgrid[index]==(b.id if occupied else 0) and w.solid[index]==int(occupied and G.BUILD[kind].solid)
 		check(kind+" новые клетки и проходимость совпадают с рамкой",valid and b.lvl==2 and b.stage==2 and b.grow==17.0 and b.prog==0.45)
@@ -498,7 +498,7 @@ func check_rotation_ui(gs) -> void:
 		check("два нажатия возвращают дом точно назад",w.ghost.cell==site and gs.build_rot==0)
 		gs._rotate_build()
 		confirm.pressed.emit()
-		check("дом развёрнут без переноса",h.y==target.y and h.rot==2 and h.lvl==3 and not w.can_place("house",site) and w.bgrid[site.y*w.W+site.x]==h.id)
+		check("дом развёрнут без переноса",h.y==target.y and h.rot==2 and h.lvl==3 and not w.can_place("house",site) and w.bgrid[site.y*w.map_w+site.x]==h.id)
 		w.demolish(h)
 	var stock := w.stock.duplicate()
 	w.stock.wood = 50
@@ -507,7 +507,7 @@ func check_rotation_ui(gs) -> void:
 	w.ghost.cell = c
 	gs._change_axis()
 	confirm.pressed.emit()
-	var farm = w.get_building(w.bgrid[c.y*World.W+c.x])
+	var farm = w.get_building(w.bgrid[c.y*w.map_w+c.x])
 	check("совместимость с вертикальной фермой",farm!=null and farm.sx==2 and farm.sy==3 and farm.rot==1)
 	if farm!=null:
 		w.demolish(farm)
@@ -1217,8 +1217,8 @@ func _ready() -> void:
 			mb.users = 1
 			var moved: bool = w.move_building(mb, far, 0)
 			check("перенос выполнен", moved and int(mb.x) == far.x and int(mb.y) == far.y)
-			check("старое место свободно", w.bgrid[old_cell.y * World.W + old_cell.x] == 0 and w.can_place("house", old_cell, 0))
-			check("новое место занято этим зданием", w.bgrid[far.y * World.W + far.x] == mid and w.solid[far.y * World.W + far.x] == 1)
+			check("старое место свободно", w.bgrid[old_cell.y * w.map_w + old_cell.x] == 0 and w.can_place("house", old_cell, 0))
+			check("новое место занято этим зданием", w.bgrid[far.y * w.map_w + far.x] == mid and w.solid[far.y * w.map_w + far.x] == 1)
 			check("здание сохранило id и готовность", w.buildings.has(mid) and bool(mb.done))
 			check("житель отвязан от здания", int(v0.claim_b) == 0 and v0.goal == "" and int(mb.users) == 0, "claim=%d goal=%s" % [int(v0.claim_b), v0.goal])
 			# нельзя на занятое: ставим второй дом и пробуем переместить первый на него
@@ -1228,7 +1228,7 @@ func _ready() -> void:
 				var before := Vector2i(int(mb.x), int(mb.y))
 				var bad_move: bool = w.move_building(mb, oc, 0)
 				check("перенос на занятое место отклонён, здание на месте", not bad_move and Vector2i(int(mb.x), int(mb.y)) == before)
-				check("следы здания после отказа не потеряны", w.bgrid[before.y * World.W + before.x] == mid and w.solid[before.y * World.W + before.x] == 1)
+				check("следы здания после отказа не потеряны", w.bgrid[before.y * w.map_w + before.x] == mid and w.solid[before.y * w.map_w + before.x] == 1)
 				w.demolish(ob)
 			var sv: Dictionary = w.to_dict()
 			var wm := World.new()
@@ -1358,9 +1358,9 @@ func _ready() -> void:
 	else:
 		print("INFO  волна не началась (нет пути для зверей), баннеры не проверены")
 	var deep_c := Vector2i(-1, -1)
-	for yy in range(0, World.H):
-		for xx in range(0, World.W):
-			if wa.tiles[yy * World.W + xx] == g.T_DEEP and deep_c.x < 0:
+	for yy in range(0, wa.map_h):
+		for xx in range(0, wa.map_w):
+			if wa.tiles[yy * wa.map_w + xx] == g.T_DEEP and deep_c.x < 0:
 				deep_c = Vector2i(xx, yy)
 	if deep_c.x >= 0:
 		var dp: Vector2 = wa.center_of(deep_c)
@@ -1382,7 +1382,7 @@ func _ready() -> void:
 		var nsteps: int = maxi(absi(lcell.x - dcell.x), absi(lcell.y - dcell.y))
 		for st in range(1, nsteps):
 			var cc := dcell + Vector2i(roundi(float(lcell.x - dcell.x) * st / nsteps), roundi(float(lcell.y - dcell.y) * st / nsteps))
-			if wa.in_map(cc) and wa.solid[cc.y * World.W + cc.x] == 0:
+			if wa.in_map(cc) and wa.solid[cc.y * wa.map_w + cc.x] == 0:
 				blocked.append(cc)
 				wa._set_blocked(cc, true)
 		print("INFO  плавание: глубокая клетка %s, берег %s, поставлено препятствий на пути: %d" % [str(dcell), str(lcell), blocked.size()])
@@ -1473,7 +1473,7 @@ func _ready() -> void:
 			for dx in range(-1, 2):
 				var bc2 := ca + Vector2i(dx, dy)
 				if wa.in_map(bc2):
-					saved.append([bc2, wa.solid[bc2.y * World.W + bc2.x]])
+					saved.append([bc2, wa.solid[bc2.y * wa.map_w + bc2.x]])
 					wa._set_blocked(bc2, true)
 		# камни вокруг первого дерева не должны закрывать и второе: берём дальнее и всё ещё достижимое
 		for pair in trees:

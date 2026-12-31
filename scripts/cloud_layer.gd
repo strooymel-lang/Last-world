@@ -61,17 +61,17 @@ func _process(delta:float) -> void:
 func _update_mask() -> void:
 	mask_age = 0.0
 	var seen: PackedByteArray = world.revealed
-	if seen.size() != World.W * World.H or (mask_tex != null and seen == mask_data): return
+	if seen.size() != world.map_w * world.map_h or (mask_tex != null and seen == mask_data): return
 	mask_data = seen.duplicate()
-	var img := Image.create_from_data(World.W, World.H, false, Image.FORMAT_L8, mask_data)
-	if mask_tex == null:
+	var img := Image.create_from_data(world.map_w, world.map_h, false, Image.FORMAT_L8, mask_data)
+	if mask_tex == null or mask_tex.get_size()!=Vector2(world.map_w,world.map_h):
 		mask_tex = ImageTexture.create_from_image(img)
 		var shader := Shader.new()
 		shader.code = MASK_SHADER
 		var mat := ShaderMaterial.new()
 		mat.shader = shader
 		mat.set_shader_parameter("mask", mask_tex)
-		mat.set_shader_parameter("map_size", Vector2(World.W, World.H) * World.T)
+		mat.set_shader_parameter("map_size", Vector2(world.map_w, world.map_h) * World.T)
 		material = mat
 	else:
 		mask_tex.update(img)
@@ -86,7 +86,7 @@ func _aim_mask() -> void:
 func _draw() -> void:
 	if cover <= 0.0 or texture == null: return
 	# Траектории в координатах мира. Перенос между краями происходит за границей карты.
-	var bounds:=Vector2(World.W,World.H)*World.T
+	var bounds:=Vector2(world.map_w,world.map_h)*World.T
 	var view:=size/camera.zoom
 	var visible_area:=Rect2(camera.get_screen_center_position()-view*0.5,view)
 	for i in (18 if G.texture_slot()==1 else 28):

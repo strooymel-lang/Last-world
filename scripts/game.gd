@@ -135,7 +135,7 @@ func _ready() -> void:
 			get_tree().call_deferred("change_scene_to_file","res://scenes/menu.tscn")
 			return
 	if not ok:
-		world.new_world(randi(),G.endless,false,G.next_difficulty)
+		world.new_world(randi(),G.endless,false,G.next_difficulty,G.endless or not G.next_story)
 		if G.next_story and not G.endless: world.begin_story()
 		G.next_story=false
 		cam.position = world.center_of(world.spawn_cell)
@@ -179,6 +179,7 @@ func _join_save()->void:
 		autosave_t=10.0
 
 func _exit_tree()->void:
+	if gate_clip!=null: G.narrating=false
 	_join_save()
 
 func save_game(quiet: bool = false, background:=false) -> bool:
@@ -234,6 +235,9 @@ func _notification(what: int) -> void:
 		if what == NOTIFICATION_WM_CLOSE_REQUEST:
 			get_tree().quit()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if gate_clip!=null:
+			gate_clip.finish()
+			return
 		if panel_kind != "":
 			_close_panel()
 		elif build_type != "":
@@ -430,12 +434,12 @@ func _screen_to_world(p: Vector2) -> Vector2:
 
 
 func _clamp_cam() -> void:
-	var bounds:=Vector2(world.W,world.H)*T
+	var bounds:=Vector2(world.map_w,world.map_h)*T
 	var half:Vector2=(get_viewport().get_visible_rect().size/(cam.zoom*2)).min(bounds*0.5)
 	cam.position=cam.position.clamp(half,bounds-half)
 	if world.stronghold==null:
 		var cell:=world.cell_of(cam.position)
-		if not world.revealed[cell.y*world.W+cell.x] and not world._near_revealed(cell,3):
+		if not world.revealed[cell.y*world.map_w+cell.x] and not world._near_revealed(cell,3):
 			var nearest:=world.center_of(world.spawn_cell)
 			for v in world.villagers:
 				if v.pos.distance_squared_to(cam.position)<nearest.distance_squared_to(cam.position): nearest=v.pos
@@ -493,6 +497,7 @@ func _on_touch(ev: InputEvent) -> void:
 
 
 func _input(ev: InputEvent) -> void:
+	if gate_clip!=null: return
 	if panel_kind not in ["map","atlas"]:
 		gesture.handle(ev,pscroll)
 
@@ -508,6 +513,11 @@ func _tap(sp: Vector2) -> void:
 			world.ghost["move"] = keep_move
 		site_pad.sync()
 		return
+	if not world.wilds.sites.is_empty() and world.wilds.hp>0:
+		var site:Vector2i=world.wilds.sites[0]
+		if world.revealed[site.y*world.map_w+site.x] and wp.distance_to(world.center_of(site)-Vector2(0,16))<30 and world.pick(wp).get("kind","")!="villager":
+			_region_map()
+			return
 	var p := world.pick(wp)
 	world.selected = p
 	_show_card()
@@ -909,6 +919,7 @@ func _cycle_speed() -> void:
 
 # =================================================================== панели
 func _close_panel() -> void:
+	if gate_clip!=null: gate_clip.finish()
 	if atlas!=null:
 		if not over: world.frozen=atlas_paused
 		atlas.hide()
@@ -1297,7 +1308,7 @@ func _orient(rot:int)->void:
 
 func _nudge(dir:Vector2i)->void:
 	if world.ghost.is_empty(): return
-	var limit:=Vector2i(World.W,World.H)-world.rot_size(build_type,build_rot)
+	var limit:=Vector2i(world.map_w,world.map_h)-world.rot_size(build_type,build_rot)
 	var cell:Vector2i=world.ghost.cell+dir
 	world.ghost.cell=Vector2i(clampi(cell.x,0,limit.x),clampi(cell.y,0,limit.y))
 	var focus:Vector2=(Vector2(world.ghost.cell)+Vector2(world.rot_size(build_type,build_rot))*0.5)*T
@@ -1654,7 +1665,7 @@ var atlas:Control
 var atlas_paused:=false
 
 func _show_map() -> void:
-	if world.story.is_empty(): _local_map()
+	if world.story.is_empty(): _region_map()
 	else: _atlas_open(world.story.crossed and not world.story.done)
 
 func _atlas_open(other:=false)->void:
@@ -1679,19 +1690,36 @@ func _atlas_save()->void:
 	if get_tree().current_scene==self and not save_game(true):
 		_toast("Сохраните мир через меню.")
 
+func _region_map()->void:
+	if over or world.wilds.sites.size()!=8: return
+	_close_panel()
+	if build_type!="": _end_build()
+	card.hide()
+	world.selected={}
+	touches.clear()
+	tap_info.clear()
+	atlas_paused=world.frozen
+	world.frozen=true
+	panel_kind="atlas"
+	holder.show()
+	if story_button!=null: story_button.hide()
+	atlas=preload("res://scripts/region_map.gd").new()
+	root.add_child(atlas)
+	atlas.setup(self)
+
 func _local_map() -> void:
 	var box := _open_panel("Карта", "map")
 	var img := world.make_minimap()
 	var tr := TextureRect.new()
 	tr.texture = ImageTexture.create_from_image(img)
-	tr.custom_minimum_size = Vector2(360, 360)
+	tr.custom_minimum_size = Vector2(540,307) if world.map_w==225 else Vector2(360,360)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_SCALE
 	tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	tr.mouse_filter = Control.MOUSE_FILTER_STOP
 	tr.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed:
-			var c: Vector2 = ev.position / 360.0 * 120.0
+			var c: Vector2 = ev.position / tr.size * Vector2(world.map_w,world.map_h)
 			cam.position = Vector2(c.x * T, c.y * T)
 			_clamp_cam()
 			_close_panel())
@@ -1927,7 +1955,7 @@ func _show_card() -> void:
 					card_box.add_child(_btn("Срубить яблоню · +4 дерева", _order.bind("fell")))
 				body.text = "Запас: %d %s" % [floori(o.amt*2.5) if o.t=="tree" else (int(o.amt)*2 if o.t=="dead" else int(o.amt)), str(G.RES_NAME.get(oi.res, ""))]
 				if o.t in ["tree","dead"]:
-					var key:=int(o.y)*World.W+int(o.x)
+					var key:=int(o.y)*world.map_w+int(o.x)
 					var rank:int=world.wood_plan.find(key)
 					if rank>=0: body.text+=" · №%d · "%(rank+1)+("Добытчик назначен" if world.claimed.has(key) else "В очереди")
 				if o.t in World.MINERALS: body.text=_seam_info(o)
@@ -1969,7 +1997,7 @@ func _order(kind: String) -> void:
 		pos = world.center_of(Vector2i(o.x, o.y))
 		od = {"type": kind, "cell": Vector2i(o.x, o.y)}
 		if o.t=="apple":
-			var key:=int(o.y)*World.W+int(o.x)
+			var key:=int(o.y)*world.map_w+int(o.x)
 			if not is_same(world.obj_at(od.cell),o) or (int(o.amt)==0)!=(kind=="fell"):
 				_toast("Состояние яблони изменилось")
 				return
@@ -2210,6 +2238,12 @@ func _process(delta: float) -> void:
 	if world.province.lightning>0.17 and G.settings.motion>0 and G.texture_slot()>0 and not world.frozen and world.speed>0:
 		flash = 0.1
 	flash = maxf(0.0, flash - delta * 1.5)
+	var sky:bool=world.season()==3 and G.settings.quality==3 and G.texture_slot()==2 and world.night_f>=0.25
+	aurora_timer-=delta
+	if sky!=aurora_on or (sky and aurora_timer<=0):
+		aurora_on=sky
+		aurora_timer=0.05
+		fx_ctl.queue_redraw()
 	if world.weather in ["rain", "storm", "snow"] and rain_count > 0:
 		weather_visible = true
 		rain_time+=delta
@@ -2333,22 +2367,26 @@ func _advance_weather(delta:float,weather:String) -> void:
 		particles[i]=p
 
 static func visible_flake(seen:PackedByteArray,p:Vector2,radius:float)->bool:
+	var span:=225 if seen.size()==28800 else 120
 	var x:=floori((p.x-radius)/T)
 	var y:=floori((p.y-radius)/T)
 	var right:=floori((p.x+radius)/T)
 	var bottom:=floori((p.y+radius)/T)
-	if x<0 or y<0 or right>=World.W or bottom>=World.H: return false
-	if seen[y*World.W+x]==0: return false
+	if x<0 or y<0 or right>=span or bottom>=(seen.size()/span): return false
+	if seen[y*span+x]==0: return false
 	if right==x and bottom==y: return true
 	for row in range(y,bottom+1):
 		for col in range(x,right+1):
-			if seen[row*World.W+col]==0: return false
+			if seen[row*span+col]==0: return false
 	return true
 
+var aurora_timer:=0.0
+var aurora_on:=false
 func _draw_weather() -> void:
 	var s := fx_ctl.size
-	if world.revealed.size()!=World.W*World.H: return
+	if world.revealed.size()!=world.map_w*world.map_h: return
 	var to_map:=world.get_global_transform_with_canvas().affine_inverse()*fx_ctl.get_global_transform_with_canvas()
+	world.wilds.aurora(world,fx_ctl,s,to_map)
 	var scale_px:=maxf(to_map.x.length(),to_map.y.length())
 	if world.weather == "rain" or world.weather == "storm":
 		var count:=drop_count(world.weather)
@@ -2438,8 +2476,50 @@ var story_last:=-1
 var updating_chapter:=false
 var story_pan:Tween
 
+var gate_clip = null
+
+func _gate_ready()->bool:
+	return not over and not world.story.is_empty() and int(world.story.chapter)==1 and world.story.note and not world.story.opening and not world.story.done
+
+func _chapter_tap()->void:
+	if _gate_ready(): _gate_play()
+	else: _story_page()
+
+func _gate_play()->void:
+	if gate_clip!=null or not _gate_ready(): return
+	var box:=_open_panel("Спящие врата","story")
+	story_was_frozen=world.frozen
+	world.frozen=true
+	story_button.hide()
+	_story_line(box,"Кто звал Эйдена голосом Рейнара?",Color("ffcf83"))
+	box.add_child(_btn("Вернуться к костру",_gate_continue))
+	box.add_child(_btn("Посмотреть ещё раз",_gate_play))
+	gate_clip=preload("res://scripts/gate_movie.gd").new()
+	root.add_child(gate_clip)
+	gate_clip.closed.connect(_gate_closed,CONNECT_ONE_SHOT)
+	_gate_duck.call_deferred()
+	gate_clip.start(float(G.settings.voice),float(G.settings.music))
+
+func _gate_duck()->void:
+	if gate_clip!=null: G.narrating=true
+
+func _gate_closed()->void:
+	gate_clip=null
+	G.narrating=false
+
+func _gate_continue()->void:
+	if gate_clip!=null or not _gate_ready(): return
+	if not world.campaign_step(): return
+	_close_panel()
+	updating_chapter=true
+	_story_status()
+	updating_chapter=false
+	_toast("Глава II   ·   "+story_button.text.get_slice("·",1).strip_edges())
+	if get_tree().current_scene==self and not save_game(true): _toast("Сохраните мир через меню.")
+
+
 func _setup_story()->void:
-	story_button=_btn("Глава I",_story_page,206)
+	story_button=_btn("Глава I",_chapter_tap,206)
 	story_button.name="Chapter"
 	story_button.add_theme_font_size_override("font_size",18)
 	story_button.add_theme_stylebox_override("normal",G._btn_style(Color("251b2bf5"),Color("dcad62")))
@@ -2467,6 +2547,9 @@ func _story_status()->void:
 		if get_tree().current_scene==self: save_game(true,true)
 	story_last=progress
 	var goal:="Дневник"
+	if _gate_ready():
+		story_button.text="Дальше  ·  22 сек"
+		return
 	if world.campaign_target(): goal="К метке"
 	elif ch==2 and not world.story_ready():
 		goal="Дом" if not d.house else ("Хлеб" if not d.bread else "До 06:00")
@@ -2546,8 +2629,7 @@ func _story_page()->void:
 		else:
 			match ch:
 				1:
-					_story_line(box,d.reader+" находит у ворот лоскут плаща Рейнара. Ткань ещё тёплая.",mint)
-					box.add_child(_btn("Вернуться к костру",_advance_story))
+					box.add_child(_btn("Дальше  ·  22 сек",_gate_play))
 				2:
 					if world.story_ready():
 						_story_line(box,"Рейнар может остаться в поселении или передать снаряжение и уйти вперёд.",gold)

@@ -42,9 +42,9 @@ func _ready() -> void:
 	open_mat.shader = OPEN_SHADER
 	far_mat.shader = FAR_SHADER
 	open_far_mat.shader = OPEN_FAR_SHADER
-	var per := ceili(float(World.W) / BLOCK)
+	var per := 10
 	for pair in [[blocks, cells, mat], [open_blocks, open_cells, open_mat]]:
-		for i in per * per:
+		for i in per * 6:
 			var node := Node2D.new()
 			node.material = pair[2]
 			node.draw.connect(_paint.bind(node, pair[1], i))
@@ -97,8 +97,8 @@ func sync() -> void:
 	if now == stamp and mask != null:
 		return
 	stamp = now
-	var w := World.W
-	var h := World.H
+	var w:int = world.map_w
+	var h:int = world.map_h
 	var tiles: PackedByteArray = world.tiles
 	var seen: PackedByteArray = world.revealed
 	var data := PackedByteArray()
@@ -154,7 +154,7 @@ func sync() -> void:
 			elif near:
 				lists[(y / BLOCK) * per + x / BLOCK].append(i)
 	var img := Image.create_from_data(w, h, false, Image.FORMAT_RG8, data)
-	if mask == null:
+	if mask == null or mask.get_size()!=Vector2(w,h):
 		mask = ImageTexture.create_from_image(img)
 		_set_both("mask", mask)
 	else:
@@ -175,9 +175,9 @@ func _paint(node: Node2D, lists: Array, block: int) -> void:
 	while n < list.size():
 		var first := list[n]
 		var count := 1
-		while n + count < list.size() and list[n + count] == first + count and (first + count) % World.W != 0:
+		while n + count < list.size() and list[n + count] == first + count and (first + count) % world.map_w != 0:
 			count += 1
-		node.draw_rect(Rect2((first % World.W) * World.T, (first / World.W) * World.T, World.T * count, World.T), Color.WHITE)
+		node.draw_rect(Rect2((first % world.map_w) * World.T, (first / world.map_w) * World.T, World.T * count, World.T), Color.WHITE)
 		n += count
 
 

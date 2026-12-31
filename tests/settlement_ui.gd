@@ -113,7 +113,7 @@ static func hazards(root)->void:
 		if p.data.fires.is_empty():
 			for i in w.tiles.size():
 				if w.revealed[i] and w.tiles[i]>G.T_SHALLOW and w.bgrid[i]==0:
-					p.ignite(Vector2i(i%w.W,i/w.W))
+					p.ignite(Vector2i(i%w.map_w,i/w.map_w))
 					break
 		root.check("Гроза зажигает огонь",p.lightning>0 and p.data.fires.size()==1)
 		v.pos=p.impact

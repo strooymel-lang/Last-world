@@ -159,7 +159,7 @@ static func run(root)->void:
 	winter.snow_cover=1.0
 	var hearth:=winter.center_of(winter.spawn_cell)
 	var fire=winter.nearest_building_of(hearth,["campfire"])
-	var tile:=winter.spawn_cell.y*winter.W+winter.spawn_cell.x
+	var tile:=winter.spawn_cell.y*winter.map_w+winter.spawn_cell.x
 	winter.collect_heat()
 	winter.update_thaw(4)
 	root.check("Зимой тепло ослабевает с расстоянием",winter.season()==3 and winter.heat_at(hearth)>winter.heat_at(hearth+Vector2(32,0)) and winter.heat_at(hearth+Vector2(100,0))==0 and winter.thaw.has(tile))
