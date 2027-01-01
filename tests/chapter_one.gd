@@ -87,7 +87,7 @@ static func run(root)->void:
 		root.check("Голос · запись %d"%(i+1),voice.player.stream!=null and voice.length>3 and not voice.player.stream.loop)
 	voice.select_record(0,"Тест")
 	voice.action.pressed.emit()
-	root.check("Голос · старт",G.narrating and voice.player.playing)
+	root.check("Голос · старт",G.narrating and voice.player.playing and voice.screen.visible)
 	voice.action.pressed.emit()
 	root.check("Голос · пауза",not G.narrating and voice.player.stream_paused)
 	voice.action.pressed.emit()
@@ -97,6 +97,11 @@ static func run(root)->void:
 	root.check("Голос · выход",not G.narrating)
 	G.settings.voice=saved_voice
 	game._close_panel()
+	var was_frozen:bool=game.world.frozen
+	game._exit_to_menu()
+	root.check("Выход приостанавливает мир",game.panel_kind=="exit" and game.world.frozen)
+	game._close_panel()
+	root.check("Продолжить игру",game.panel_kind=="" and game.world.frozen==was_frozen)
 	game._start_build("house")
 	var pad=game.site_pad
 	pad.sync()

@@ -1770,6 +1770,7 @@ func _ready() -> void:
 	preload("res://tests/fort.gd").run(self)
 	update_checks()
 	preload("res://tests/sands.gd").run(self)
+	preload("res://tests/renewal.gd").run(self)
 	preload("res://tests/v6.gd").run(self)
 	preload("res://tests/shoreline.gd").run(self)
 	preload("res://tests/chapter_one.gd").run(self)

@@ -63,7 +63,11 @@ func choose(i:int)->void:
 		child.queue_free()
 	for j in pins.size(): pins[j].modulate=Color("ffdd72") if i==j else Color.WHITE
 	note(str(i+1)+" · "+w.wilds.NAMES[i],true)
-	note(INFO[i])
+	if i in w.wilds.renewed:
+		note("Здесь стояла старая башня." if i==1 else "Здесь стояла старая кузня.")
+	else:
+		note(INFO[i])
+		if i in [1,3]: note("Нажмите на постройку на местности, чтобы восстановить её.")
 	var a:Vector2i=w.wilds.sites[i]
 	var known:bool=w.revealed[a.y*w.map_w+a.x]!=0
 	if known: list.add_child(game._btn("Показать на местности",focus_site))

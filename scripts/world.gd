@@ -2116,7 +2116,7 @@ func can_place(t: String, c: Vector2i, rot: int = 0) -> bool:
 			if x < 2 or y < 2 or x >= map_w - 2 or y >= map_h - 2:
 				return false
 			var i := y * map_w + x
-			if Vector2i(x,y) in wilds.sites: return false
+			if Vector2i(x,y) in wilds.sites and wilds.decor.has(Vector2i(x,y)): return false
 			if revealed[i] == 0 or solid[i] == 1 or bgrid[i] != 0 or objs[i] != null:
 				return false
 			if tiles[i] <= G.T_SHALLOW:
@@ -6359,6 +6359,71 @@ func sleeping_horse(p:Vector2,side:float)->void:
 	draw_set_transform(Vector2.ZERO)
 
 
+const OLD_SITES:={5:"tower",7:"workshop",15:"well"}
+const OLD_OBJECTS:={"ruin":"house","ruinwall":"wall"}
+
+func old_pick(wp:Vector2)->Dictionary:
+	var closest:=INF
+	var found:={}
+	for cell in wilds.decor:
+		var art_id:int=wilds.decor[cell]
+		if not OLD_SITES.has(art_id): continue
+		var idx:int=cell.y*map_w+cell.x
+		if not revealed[idx] or bgrid[idx]!=0 or (objs[idx]!=null and art_id>=12): continue
+		var span:=31.0 if art_id==15 else 68.0
+		var offset:=wp-center_of(cell)-Vector2(0,12-span*0.5)
+		if absf(offset.x)>span*0.48 or absf(offset.y)>span*0.52 or offset.length()>=closest: continue
+		closest=offset.length()
+		found={"kind":"old_site","ref":{"cell":cell,"type":OLD_SITES[art_id],"art":art_id}}
+	return found
+
+func renew_site(item:Dictionary)->String:
+	var scene:=item.has("art")
+	var cell:Vector2i=item.cell if scene else Vector2i(item.x,item.y)
+	if not in_map(cell) or not revealed[cell.y*map_w+cell.x]: return "Место не разведано"
+	var kind:String
+	if scene:
+		if wilds.decor.get(cell)!=item.art or not OLD_SITES.has(item.art): return "Постройка больше недоступна"
+		kind=OLD_SITES[item.art]
+	else:
+		if not is_same(obj_at(cell),item) or not OLD_OBJECTS.has(item.t) or item.amt>0: return "Сначала обыщите развалины"
+		kind=OLD_OBJECTS[item.t]
+	var cost:=G.build_cost(kind)
+	if not can_afford(kind,cost): return "Не хватает материалов"
+	var dims:=rot_size(kind,0)
+	var base:=Vector2i(-1,-1)
+	for y in dims.y:
+		for x in dims.x:
+			var corner:=cell-Vector2i(x,y)
+			var clear:=true
+			for dx in dims.x:
+				for dy in dims.y:
+					var here:=corner+Vector2i(dx,dy)
+					var i:=here.y*map_w+here.x
+					if not in_map(here) or not revealed[i] or tiles[i]<=G.T_SHALLOW or bgrid[i]!=0:
+						clear=false
+					elif (scene or here!=cell) and (objs[i]!=null or solid[i]!=0): clear=false
+					elif here!=cell and wilds.decor.has(here): clear=false
+			if clear:
+				base=corner
+				break
+		if base.x>=0: break
+	if base.x<0: return "Освободите и разведайте площадку %d × %d"%[dims.x,dims.y]
+	var edges:=access_cells({"x":base.x,"y":base.y,"sx":dims.x,"sy":dims.y})
+	if path_any(center_of(spawn_cell),edges)==null: return "Нет пути к постройке"
+	if scene:
+		wilds.decor.erase(cell)
+		var pin:int=wilds.sites.find(cell)
+		if pin in [1,3]: wilds.renewed.append(pin)
+	else: remove_obj(cell)
+	for key in cost: take_stock(key,cost[key])
+	var site=place_building(kind,base,true)
+	site.supply=cost.duplicate()
+	site.issued=false
+	site.carrier=0
+	selected={"kind":"building","ref":site}
+	return ""
+
 func pick(wp: Vector2) -> Dictionary:
 	if horse_pos!=Vector2.ZERO and wp.distance_to(horse_pos-Vector2(0,10))<21:
 		return {"kind":"horse"}
@@ -6389,6 +6454,8 @@ func pick(wp: Vector2) -> Dictionary:
 			best = a
 	if best != null:
 		return {"kind": "animal", "ref": best}
+	var old:=old_pick(wp)
+	if not old.is_empty() and bgrid[cell_of(wp).y*map_w+cell_of(wp).x]==0: return old
 	for k in 3:
 		var c2 := cell_of(wp + Vector2(0, T * k))
 		var id := bgrid[c2.y * map_w + c2.x]
@@ -6414,6 +6481,7 @@ func pick(wp: Vector2) -> Dictionary:
 		var c3 := cell_of(wp + Vector2(0, T * k))
 		var o = objs[c3.y * map_w + c3.x]
 		if o != null and revealed[c3.y * map_w + c3.x] == 1 and o.t != "ruinwall":
+			if o.t=="ruin" and o.amt==0: return {"kind":"remains","ref":o}
 			return {"kind": "obj", "ref": o}
 	return {}
 

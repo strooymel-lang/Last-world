@@ -14,6 +14,59 @@ const HOOKS := [
 	"Что осталось по ту сторону врат?",
 	"Кто ответил на свет фонаря?"
 ]
+var director=preload("res://scripts/chronicle.gd").new()
+var screen:=Control.new()
+var subtitle:=Label.new()
+var pause_button:=Button.new()
+var layer:=CanvasLayer.new()
+
+func _cinema()->void:
+	layer.layer=48
+	add_child(layer)
+	layer.add_child(screen)
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	screen.mouse_filter=Control.MOUSE_FILTER_STOP
+	screen.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	screen.hide()
+	screen.draw.connect(_render)
+	var strip:=PanelContainer.new()
+	screen.add_child(strip)
+	strip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	strip.offset_left=28
+	strip.offset_right=-28
+	strip.offset_bottom=-12
+	strip.offset_top=-96
+	var bg:=StyleBoxFlat.new()
+	bg.bg_color=Color("090e1bf0")
+	bg.set_corner_radius_all(10)
+	strip.add_theme_stylebox_override("panel",bg)
+	strip.add_child(subtitle)
+	subtitle.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	subtitle.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	subtitle.add_theme_font_size_override("font_size",23)
+	subtitle.add_theme_color_override("font_color",Color("fff1cb"))
+	var controls:=HBoxContainer.new()
+	screen.add_child(controls)
+	controls.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	controls.offset_left=-345
+	controls.offset_top=12
+	controls.offset_right=-12
+	controls.offset_bottom=64
+	var close:=Button.new()
+	close.text="К главе"
+	for b in [pause_button,close]:
+		controls.add_child(b)
+		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size",18)
+	pause_button.pressed.connect(_press)
+	close.pressed.connect(_ended)
+
+func _render()->void:
+	var t:=meter.value
+	director.scene(screen,index,t,screen.size)
+	subtitle.text=director.CUES[index][director.cue(index,t)][1]
+
 var player := AudioStreamPlayer.new()
 var action := Button.new()
 var words := Label.new()
@@ -29,6 +82,7 @@ func setup(id:int, paragraph:String) -> void:
 	name="StoryVoice"
 	add_theme_constant_override("separation",6)
 	add_child(player)
+	_cinema()
 	player.finished.connect(_ended)
 	hook.add_theme_font_size_override("font_size",23)
 	hook.add_theme_color_override("font_color",Color("ffd789"))
@@ -102,17 +156,16 @@ func _press()->void:
 	if player.playing and not player.stream_paused:
 		_pause()
 		return
-	if G.settings.voice<=0:
-		action.text="Голос выключен"
-		return
-	player.volume_db=linear_to_db(G.settings.voice)
+	player.volume_db=linear_to_db(maxf(0.00001,G.settings.voice))
+	screen.show()
+	screen.queue_redraw()
 	if player.stream_paused:
 		player.stream_paused=false
 	else:
 		finished=false
 		meter.value=0
 		player.play()
-	G.narrating=true
+	G.narrating=G.settings.voice>0
 	set_process(true)
 	_update_label(int(meter.value))
 
@@ -127,7 +180,8 @@ func _notification(what:int)->void:
 
 func _update_label(t:int)->void:
 	elapsed=t
-	var caption:="Слушать рассказ"
+	pause_button.text="Продолжить" if player.stream_paused else "Пауза"
+	var caption:="Смотреть сцену"
 	if finished: caption="Ещё раз"
 	elif player.stream_paused: caption="Продолжить"
 	elif player.playing: caption="Пауза"
@@ -135,7 +189,8 @@ func _update_label(t:int)->void:
 	action.text=caption+"    ·    0:%02d"%maxi(0,length-t)
 
 func _process(_delta:float)->void:
-	meter.value=player.get_playback_position()
+	meter.value=player.get_playback_position()+AudioServer.get_time_since_last_mix()
+	screen.queue_redraw()
 	if int(meter.value)!=elapsed: _update_label(int(meter.value))
 
 func _ended()->void:
@@ -145,6 +200,7 @@ func _ended()->void:
 	_update_label(0)
 
 func _stop()->void:
+	screen.hide()
 	player.stop()
 	player.stream_paused=false
 	set_process(false)

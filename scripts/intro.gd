@@ -43,16 +43,23 @@ func _process(dt: float) -> void:
 	title.pivot_offset = title.size * 0.5
 	title.scale = Vector2.ONE * maxf(0.10, fit)
 	shine.set_shader_parameter("canvas_size", size)
-	shine.set_shader_parameter("sweep", lerpf(-270.0, 270.0, smoothstep(2.31, 4.01, elapsed)))
+	shine.set_shader_parameter("sweep", lerpf(-296.0,296.0,smoothstep(1.93,4.35,elapsed))*title.scale.x)
 	shine.set_shader_parameter("gleam", fade)
 	queue_redraw()
 
 func _draw() -> void:
-	var glint := smoothstep(2.31, 2.78, elapsed) * (1.0 - smoothstep(3.53, 4.01, elapsed))
-	if glint > 0.0:
-		var spot := size * 0.5 + Vector2(float(shine.get_shader_parameter("sweep")) - 14.0, 55.0)
-		for layer in range(1, 11):
-			draw_circle(spot, layer * 5.3, Color("f4f9ff", 0.073 * glint * (1.0 - layer / 11.0)))
+	var glint:=smoothstep(2.0,2.52,elapsed)*(1.0-smoothstep(3.79,4.29,elapsed))
+	if glint>0:
+		var spot:=size*0.5+Vector2(float(shine.get_shader_parameter("sweep")),55)
+		for i in range(12,0,-1):
+			var f:=i/12.0
+			var light:=Color("ffc166").lerp(Color("fffde4"),1.0-f)
+			draw_circle(spot,63*f,Color(light,0.046*glint*(1-f)))
+			draw_line(spot-Vector2(134*f,0),spot+Vector2(134*f,0),Color(light,0.09*glint*(1-f)),0.9+f*2,true)
+		for i in 12:
+			var u:=fposmod(elapsed*1.5+i*0.618,1)
+			var trail:=spot+Vector2(-u*96,(i%2*2-1)*(6+u*(14+i*2)))
+			draw_circle(trail,1.55-u,Color("ffda95",glint*sin(u*PI)*0.82))
 	var p := size * 0.5 - Vector2(0, 78)
 	var fade := 1.0 - smoothstep(FADE_START, DURATION, elapsed)
 	var pulse := exp(-maxf(0.0, elapsed - 0.54) * 5.0) * smoothstep(0.40, 0.54, elapsed)

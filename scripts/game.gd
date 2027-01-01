@@ -230,11 +230,16 @@ func _load_game() -> bool:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
-		if not over and not save_game(true): return
-		if what == NOTIFICATION_WM_CLOSE_REQUEST:
-			get_tree().quit()
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		if not over: save_game(true)
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_ask_exit(true)
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if panel_kind=="story":
+			var film=holder.find_child("StoryVoice",true,false)
+			if film!=null and film.screen.visible:
+				film._ended()
+				return
 		if gate_clip!=null:
 			gate_clip.finish()
 			return
@@ -243,12 +248,27 @@ func _notification(what: int) -> void:
 		elif build_type != "":
 			_end_build()
 		else:
-			_show_menu()
+			_ask_exit(true)
 
+var exit_frozen:=false
+func _ask_exit(quit_app:bool)->void:
+	if over:
+		if quit_app: get_tree().quit()
+		return
+	if panel_kind=="exit": return
+	var box:=_open_panel("Сохранить игру перед выходом?", "exit")
+	exit_frozen=world.frozen
+	world.frozen=true
+	box.add_child(_btn("Сохранить и выйти" if quit_app else "Сохранить и выйти в меню",_confirm_exit.bind(quit_app),250,"BtnGo"))
+	box.add_child(_btn("Продолжить играть",_close_panel,250))
+
+func _confirm_exit(quit_app:bool)->void:
+	if panel_kind!="exit" or not save_game(): return
+	if quit_app: get_tree().quit()
+	else: get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 func _exit_to_menu() -> void:
-	if not over and not save_game(true): return
-	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+	_ask_exit(false)
 
 
 # Однократная заставка рисуется только пока виден итоговый экран.
@@ -919,6 +939,7 @@ func _cycle_speed() -> void:
 
 # =================================================================== панели
 func _close_panel() -> void:
+	if panel_kind=="exit" and not over: world.frozen=exit_frozen
 	if gate_clip!=null: gate_clip.finish()
 	if atlas!=null:
 		if not over: world.frozen=atlas_paused
@@ -1795,6 +1816,21 @@ func _fire_goods()->String:
 func _seam_info(o:Dictionary)->String:
 	return "Осталось %d из %d · %s\nПосле выработки исчезнет навсегда."%[o.amt,G.OBJ[o.t].amt,G.RES_NAME[G.OBJ[o.t].res]]
 
+func _renew(item:Dictionary)->void:
+	var problem:=world.renew_site(item)
+	if problem!="":
+		_toast(problem)
+		return
+	_show_card()
+	_atlas_save()
+
+func _offer_renewal(item:Dictionary,kind:String,title:Label,body:Label)->void:
+	var cost:=G.build_cost(kind)
+	title.text={"well":"Старый колодец","tower":"Заброшенная башня","house":"Заброшенный дом","wall":"Руины стены","workshop":"Заброшенная кузня"}[kind]
+	body.text=str(G.BUILD[kind].name)+" · "+str(G.BUILD[kind].desc)+"\nВосстановление · "+_cost_text(cost)
+	if not world.can_afford(kind,cost): body.text+="\nНе хватает · "+_missing_text(cost)
+	card_box.add_child(_btn("Восстановить",_renew.bind(item),180,"BtnGo"))
+
 func _boost(b:Dictionary)->void:
 	if b.has("supply"):
 		_toast("Сначала дождитесь материалов")
@@ -1947,10 +1983,13 @@ func _show_card() -> void:
 				card_box.add_child(_btn("Снести без возврата" if b.get("starter",false) else "Снести (вернёт половину)", _demolish.bind(b)))
 			else:
 				card_box.add_child(_btn("Отменить стройку (вернёт %d%%)" % int(round(world.refund_fraction(b) * 100.0)), _demolish.bind(b)))
+		"old_site":
+			_offer_renewal(s.ref,s.ref.type,title,body)
 		"remains":
 			var item: Dictionary = s.ref
 			title.text = {"bush":"Собранный куст","mush":"Грибница","ruin":"Развалины","ruinwall":"Каменная кладка","cave":"Обысканная пещера"}.get(item.get("t",""),"Пень")
 			body.text = "Освободить место для постройки. Здесь больше ничего не вырастет."
+			if World.OLD_OBJECTS.has(item.get("t","")): _offer_renewal(item,World.OLD_OBJECTS[item.t],title,body)
 			card_box.add_child(_btn("Убрать · +1 дерево" if world.salvage(item)=="wood" else "Убрать · +1 камень", _clear_remains.bind(item)))
 		"obj":
 			var o: Dictionary = s.ref
@@ -1959,6 +1998,7 @@ func _show_card() -> void:
 			if o.t == "ruin" or o.t == "cave":
 				body.text = "Не исследовано" if int(o.amt) > 0 else "Уже обыскано"
 				if int(o.amt) > 0:
+					if o.t=="ruin": body.text="Обыщите дом, чтобы восстановить его.\n"+_cost_text(G.build_cost("house"))
 					card_box.add_child(_btn("Отправить исследовать", _order.bind("loot")))
 			else:
 				if o.t == "apple" and int(o.amt)==0:
@@ -2248,11 +2288,11 @@ func _process(delta: float) -> void:
 	if world.province.lightning>0.17 and G.settings.motion>0 and G.texture_slot()>0 and not world.frozen and world.speed>0:
 		flash = 0.1
 	flash = maxf(0.0, flash - delta * 1.5)
-	var sky:bool=world.season()==3 and world.night_f>=0.25
+	var sky:bool=world.wilds.sky_visible(world)
 	aurora_timer-=delta
 	if sky!=aurora_on or (sky and aurora_timer<=0):
 		aurora_on=sky
-		aurora_timer=[0.16,0.09,0.05][G.texture_slot()]
+		aurora_timer=0.05
 		fx_ctl.queue_redraw()
 	if world.weather in ["rain", "storm", "snow"] and rain_count > 0:
 		weather_visible = true

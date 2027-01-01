@@ -7,6 +7,7 @@ const NAMES=["Ведьмина топь","Белая застава","Янтар
 const PINS=[Vector2(1052,691),Vector2(251,170),Vector2(1324,386),Vector2(1430,172),Vector2(668,522),Vector2(264,699),Vector2(882,381),Vector2(1464,524)]
 const CENTRES=[Vector2i(86,87),Vector2i(33,26),Vector2i(97,55),Vector2i(88,26),Vector2i(48,48),Vector2i(24,85),Vector2i(65,32),Vector2i(74,65)]
 const COLORS=["0b3e22","addbed","efad56","782d24","79ba54","549cab","548548","d7a045"]
+var renewed:=[]
 var sites:Array[Vector2i]=[]
 var decor:Dictionary={}
 var colors:Dictionary={}
@@ -35,6 +36,10 @@ func free_site(w,c:Vector2i)->bool:
 	return w._cell_free(c.x,c.y) and not decor.has(c) and not sites.has(c)
 
 func setup(w,d:Dictionary)->void:
+	renewed=[]
+	if d.get("renewed") is Array:
+		for j in d.renewed:
+			if int(j) in [1,3]: renewed.append(int(j))
 	cols=w.map_w
 	rows=w.map_h
 	bottle={}
@@ -62,7 +67,7 @@ func setup(w,d:Dictionary)->void:
 		if fixed:
 			var idx:=clampi(int(d.sites[j]),0,cols*rows-1)
 			at=Vector2i(idx%cols,idx/cols)
-			fixed=w.in_map(at) and w.tiles[idx]>G.T_SHALLOW and w.bgrid[idx]==0
+			fixed=w.in_map(at) and w.tiles[idx]>G.T_SHALLOW and (w.bgrid[idx]==0 or j in renewed)
 		if not fixed:
 			var best:=INF
 			var ref:=at
@@ -116,6 +121,7 @@ func setup(w,d:Dictionary)->void:
 			_send(w,v,team.size())
 		elif dunes.hp>0 and key in dunes.roster and eligible(v):
 			_send(w,v,dunes.team.size(),true)
+	for j in renewed: decor.erase(sites[j])
 	w.terrain_key.clear()
 
 func save()->Dictionary:
@@ -124,7 +130,7 @@ func save()->Dictionary:
 	var details:=[]
 	for a in decor:
 		if decor[a]>=12: details.append([a.y*cols+a.x,decor[a]])
-	return {"dunes":dunes.save(),"details":details,"sites":ids,"hp":hp,"team":team.keys(),"poison":poison.duplicate(true),"brew":brew,"meal":meal}
+	return {"renewed":renewed.duplicate(),"dunes":dunes.save(),"details":details,"sites":ids,"hp":hp,"team":team.keys(),"poison":poison.duplicate(true),"brew":brew,"meal":meal}
 
 func eligible(v)->bool:
 	return v.alive and v.hp>0 and G.is_fighter(v.prof) and not v.inside and not v.drowning and v.order.is_empty() and not team.has(str(v.id)) and not dunes.team.has(str(v.id))
@@ -423,17 +429,20 @@ func effects(w)->void:
 			if poison.has(str(v.id)):
 				w.draw_circle(v.pos+Vector2(5*sin(w.anim_t*5),-28-fposmod(w.anim_t*8,9)),2.3,Color("b8f34d"))
 
+func sky_visible(w)->bool:
+	return G.settings.quality==3 and G.texture_slot()==2 and w.season()==3 and w.night_f>=0.25
+
 func aurora(w,canvas,area:Vector2,to_map:Transform2D)->void:
-	if w.season()!=3 or w.night_f<0.25: return
+	if not sky_visible(w): return
 	var t:float=w.anim_t*0.4 if G.settings.motion>0 else 0.0
-	var segments:int=[16,32,48][G.texture_slot()]
+	var segments:=80
 	for k in segments:
 		var step:=48.0/segments
 		var j:=k*step
 		var x:=area.x*j/48.0
-		var p:=Vector2(x,area.y*(0.14+sin(j*0.13+t)*0.055+sin(j*0.33-t)*0.022))
-		var q:=Vector2(area.x*(j+step)/48.0,area.y*(0.14+sin((j+step)*0.13+t)*0.055+sin((j+step)*0.33-t)*0.022))
-		var quad:=PackedVector2Array([p,q,q+Vector2(-17,area.y*(0.14+0.07*sin((j+step)*0.27+t))),p+Vector2(-17,area.y*(0.14+0.07*sin(j*0.27+t)))])
+		var p:=Vector2(x,area.y*(0.08+sin(j*0.13+t)*0.055+sin(j*0.33-t)*0.022))
+		var q:=Vector2(area.x*(j+step)/48.0,area.y*(0.08+sin((j+step)*0.13+t)*0.055+sin((j+step)*0.33-t)*0.022))
+		var quad:=PackedVector2Array([p,q,q+Vector2(-17,area.y*(0.22+0.05*sin((j+step)*0.27+t))),p+Vector2(-17,area.y*(0.22+0.05*sin(j*0.27+t)))])
 		var safe:=true
 		for point in quad:
 			var cell:Vector2i=Vector2i(((to_map*point)/32).floor())
@@ -450,9 +459,14 @@ func aurora(w,canvas,area:Vector2,to_map:Transform2D)->void:
 						break
 				if not safe: break
 		if safe:
-			var alpha:float=0.32*smoothstep(0.25,1.0,w.night_f)*(0.8+0.2*sin(j*2.1+t))
-			var tint:=Color("50ffb5").lerp(Color("ac7dff"),0.5+0.5*sin(j*0.21+t))
-			canvas.draw_polygon(quad,PackedColorArray([Color(tint,alpha),Color(tint,alpha),Color(tint,0),Color(tint,0)]))
+			var a:float=0.31*smoothstep(0.25,1.0,w.night_f)*(0.72+0.17*sin(j*2.1+t)+0.11*cos(j*4.5-t))
+			var sky:=Color("e95099").lerp(Color("ac7aff"),0.5+0.5*sin(j*0.19+t))
+			var mint:=Color("69ffd4").lerp(Color("a2ff7b"),0.45+0.32*sin(j*0.24-t))
+			var left:=p.lerp(quad[3],0.74)
+			var right:=q.lerp(quad[2],0.74)
+			canvas.draw_polygon(PackedVector2Array([p,q,right,left]),PackedColorArray([Color(sky,0),Color(sky,0),Color(sky,a),Color(sky,a)]))
+			canvas.draw_polygon(PackedVector2Array([left,right,quad[2],quad[3]]),PackedColorArray([Color(sky,a),Color(sky,a),Color(mint,a*1.35),Color(mint,a*1.35)]))
+			canvas.draw_line(quad[3],quad[2],Color(mint,a),1.6,true)
 
 # Apply the illustrated coast, northern hills, dune belt and marsh before object placement.
 func shape_land(w)->void:
