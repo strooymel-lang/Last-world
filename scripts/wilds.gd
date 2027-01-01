@@ -11,6 +11,8 @@ var renewed:=[]
 var sites:Array[Vector2i]=[]
 var decor:Dictionary={}
 var colors:Dictionary={}
+var corners:Dictionary={}
+var old_art=preload("res://scripts/old_sites.gd").new()
 var zones:Dictionary={}
 var dunes=preload("res://scripts/dunes.gd").new()
 var hp:=400.0
@@ -55,6 +57,7 @@ func setup(w,d:Dictionary)->void:
 	sites.clear()
 	decor.clear()
 	colors.clear()
+	corners.clear()
 	zones.clear()
 	flight.clear()
 	brew=clampf(float(d.get("brew",0)),0,8)
@@ -319,9 +322,30 @@ func _vocal(w,cue:String,at:Vector2)->void:
 	voice_player.volume_db=linear_to_db(G.settings.voice)
 	voice_player.play()
 
+func tint_at(x:int,y:int)->Color:
+	var key:=y*(cols+1)+x
+	if corners.has(key): return corners[key]
+	var result:=Color(0,0,0,0)
+	var total:=0.0
+	for dy in [-1,0]:
+		for dx in [-1,0]:
+			if x+dx<0 or y+dy<0 or x+dx>=cols or y+dy>=rows: continue
+			var idx:int=(y+dy)*cols+x+dx
+			if colors.has(idx):
+				var color:Color=colors[idx]
+				total+=color.a
+				result+=color*color.a
+	if total>0:
+		result=result/total
+		result.a=total*0.21
+	corners[key]=result
+	return result
+
 func ground(canvas,x:int,y:int,tier:int,green:bool)->void:
 	var i:=y*cols+x
-	if colors.has(i): canvas.draw_rect(Rect2(x*32,y*32,32,32),colors[i])
+	if colors.has(i):
+		var origin:=Vector2(x*32,y*32)
+		canvas.draw_polygon(PackedVector2Array([origin,origin+Vector2(32,0),origin+Vector2(32,32),origin+Vector2(0,32)]),PackedColorArray([tint_at(x,y),tint_at(x+1,y),tint_at(x+1,y+1),tint_at(x,y+1)]))
 	var h:=(x*137+y*41+x*y*3)%113
 	if colors.has(i) and colors[i].a>0.23:
 		var p:=Vector2(x*32+7+h%15,y*32+8+h%16)
@@ -382,9 +406,20 @@ func landmark(w,cell:Vector2i)->void:
 	var index:int=decor[cell]
 	var at:Vector2=w.center_of(cell)
 	var size:=31.0 if index>=12 else 68.0
-	var foot:=at+Vector2(0,12)
+	if index in old_art.TYPES:
+		var width:=size
+		var shift:=0.0
+		if size>32:
+			for side in [-1,1]:
+				var beside:=cell+Vector2i(side,0)
+				if not w.in_map(beside) or w.in_water_px(w.center_of(beside)):
+					width=36
+					shift-=side*3.0
+		old_art.paint(w,index,at+Vector2(shift,7),width)
+		return
+	var foot:=at+Vector2(0,8)
 	if index==4: foot+=Vector2(25,-12)
-	w._shadow(foot,size*0.39)
+	w._shadow(foot-Vector2(0,size*0.105),size*0.35)
 	sprite(w,index,foot,size)
 	if index==6: dunes.draw(w,at)
 	if index!=4 or hp<=0: return

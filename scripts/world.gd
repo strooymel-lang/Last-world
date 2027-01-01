@@ -1257,6 +1257,7 @@ func _alloc() -> void:
 	wilds.sites.clear()
 	wilds.decor.clear()
 	wilds.colors.clear()
+	wilds.corners.clear()
 	wilds.zones.clear()
 	mined_cells.clear()
 	stones.clear()
@@ -4676,7 +4677,7 @@ func _paint_ground(at:Vector2i)->void:
 			var v := int(tvar[i])
 			if t <= G.T_SHALLOW:
 				# воду рисует отдельный слой; у берега под ней лежит тот же песок, что и на суше
-				if far or not _beside_land(x,y): continue
+				if not _beside_land(x,y): continue
 				t=G.T_SAND
 			# Непересекающиеся тайлы объединяем по текстуре, сохраняя порядок слоёв.
 			var surface:Texture2D
@@ -4696,7 +4697,7 @@ func _paint_ground(at:Vector2i)->void:
 				src=Rect2(v*32,0,32,32)
 			if not surfaces.has(surface): surfaces[surface]=[]
 			surfaces[surface].append([Rect2(x*T,y*T,T,T),src])
-			if not far and ground_rank(t)>=0: edged.append(Vector2i(x,y))
+			if ground_rank(t)>=0: edged.append(Vector2i(x,y))
 			if objs[i]==null and season() != 3 and snow_cover < 0.55 and camera.zoom.x >= 0.85 and (t == G.T_GRASS or t == G.T_DARK):
 				var hh := ((x * 73856093) ^ (y * 19349663)) & 0xFFFF
 				if hh % 100 < flowers + 9:
@@ -4713,11 +4714,12 @@ func _paint_ground(at:Vector2i)->void:
 		var tint:=meadow_tint if tex_group==meadow else Color.WHITE
 		for pair in surfaces[tex_group]:
 			canvas.draw_texture_rect_region(tex_group,pair[0],pair[1],tint)
-			var xy:=Vector2i(pair[0].position)/T
-			var id:=xy.y*map_w+xy.x
-			if tiles[id]>G.T_SHALLOW: wilds.ground(canvas,xy.x,xy.y,tier,tex_group==meadow and not far and season()!=3 and bgrid[id]==0)
 	for c in edged:
-		_blend_ground(canvas,c,EDGES[tier],meadow_tint)
+		_blend_ground(canvas,c,EDGES[0 if far else tier],meadow_tint)
+	for xy in edged:
+		var id:int=xy.y*map_w+xy.x
+		if tiles[id]>G.T_SHALLOW:
+			wilds.ground(canvas,xy.x,xy.y,tier,tiles[id] in [G.T_GRASS,G.T_DARK] and not far and season()!=3 and bgrid[id]==0)
 	chunks[at].herbs.queue_redraw()
 	for c in snowed:
 		_snow_tile(canvas, c.x, c.y, (((c.x * 73856093) ^ (c.y * 19349663)) & 0xFFFF) % 4, snow_tex)

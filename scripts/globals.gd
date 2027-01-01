@@ -466,6 +466,9 @@ const PRESETS := ["Низкая", "Средняя", "Ультра"]
 # Keep existing save values and the four independent motion/light levels.
 const ART_LEVELS := [0,1,3]
 
+func still_art()->bool:
+	return int(settings.quality)==0 or int(settings.detail)==0
+
 func texture_slot() -> int:
 	return 2 if settings.detail==3 else mini(1,int(settings.detail))
 

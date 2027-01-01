@@ -195,6 +195,11 @@ func _raid() -> void:
 			c.draw_circle(Vector2(28,y-9), 6.0, Color(1,0.8,0.4,0.6))
 
 
+static func catch_frame(clock:float)->Rect2:
+	var row:Array=Fauna.ROWS.fish
+	var k:int=Fauna.SCALE[2]
+	return Rect2(int(clock*11)%int(row[3])*row[1]*k,row[0]*k,row[1]*k,row[2]*k).grow(-0.5)
+
 func _joke() -> void:
 	var cast_out:=smoothstep(0.65,1.42,t)
 	var pull:=smoothstep(6.3,7.4,t)
@@ -224,9 +229,11 @@ func _joke() -> void:
 		c.draw_arc(Vector2.ZERO,3+15*k,0,TAU,20,Color(0.7,1,1,1-k),1.6)
 		c.draw_set_transform(origin,0,Vector2.ONE*scale)
 	if pull>0:
-		var fish:=bob+Vector2(0,5)
-		c.draw_line(fish,fish+Vector2(3*sin(24*t),8),Color("324963"),5)
-		c.draw_line(fish,fish+Vector2(3*sin(24*t),8),Color("9fe4ee"),3)
+		var fish:=bob+Vector2(0,1.2)
+		var src:=catch_frame(t)
+		c.draw_set_transform(origin+scale*fish,-PI/2+0.29*sin(15*t)+0.1*sin(27*t),Vector2.ONE*scale)
+		c.draw_texture_rect_region(Wolves,Rect2(-16,-5.7,17,11.4),src)
+		c.draw_set_transform(origin,0,Vector2.ONE*scale)
 		for i in 5:
 			c.draw_circle(Vector2(143+(i-2)*8*pull,26-20*sin(PI*pull)+i*pull),1.5,Color(0.7,1,1,1-pull))
 	if since>=0:
@@ -309,11 +316,45 @@ func _explore() -> void:
 	_person("hunter_1",x-20,y+16,2,t<6.2,true)
 	_light(x+6,y-10,37,Color(1,0.68,0.29,0.45))
 	var gem:=(Vector2(0.878,0.526)-Vector2(0.71,0.74))*c.size/scale
-	_light(gem.x,gem.y,25+40*smoothstep(5,7,t),Color(0.25,1,0.93,0.55))
-	for i in 13:
-		var phase := fmod(t * 0.45 + i * 0.31, 1.0)
-		c.draw_circle(gem+Vector2(sin(i*13.0+t)*16,14-phase*46), 0.85, Color(0.6,1,1,sin(phase*PI)))
+	_ignite(gem)
 
+func _ignite(gem:Vector2)->void:
+	var heat:=smoothstep(4.5,4.92,t)*(1-smoothstep(7.5,8.65,t))
+	_light(gem.x,gem.y,45+heat*34,Color("9333ee"))
+	var outline:=PackedVector2Array([gem+Vector2(0,-23),gem+Vector2(12,-6),gem+Vector2(8,12),gem+Vector2(0,21),gem+Vector2(-12,5),gem+Vector2(-10,-11)])
+	c.draw_colored_polygon(outline,Color("291639"))
+	c.draw_colored_polygon(PackedVector2Array([outline[0],outline[1],gem,outline[5]]),Color("823bc4"))
+	c.draw_colored_polygon(PackedVector2Array([outline[1],outline[2],outline[3],gem]),Color("511f72"))
+	c.draw_polyline(outline,Color("c27cff"),1.1)
+	if t<0.7: return
+	var approach:=smoothstep(0.7,4,t)
+	var away:=smoothstep(7.1,9,t)
+	var pos:=gem+Vector2(lerpf(-490,-133,approach)+236*away,-79+sin(t*3)*3-64*away)
+	var frame:int=[0,1,2,3,4,5,2,1][int(t*10)%8]
+	var line:int=[63,63,49,49,39,39][frame]
+	var tilt:=0.44*smoothstep(2.9,4,t)-0.85*away
+	c.draw_set_transform(origin+pos*scale,tilt,Vector2(-scale,scale)*0.82)
+	c.draw_texture_rect_region(DRAGON,Rect2(-96,-line,192,85),Rect2(frame%2*192,frame/2*85,192,85),Color(1,1,1,1-away))
+	c.draw_set_transform(origin,0,Vector2.ONE*scale)
+	var mouth:=pos+Vector2(68,3).rotated(tilt)*0.82
+	var breath:=smoothstep(3.6,4.1,t)*(1-smoothstep(6.7,7.2,t))
+	if breath>0: _light(mouth.x,mouth.y,21,Color(1,0.44,0.04,breath))
+	var start:=smoothstep(6.85,7.24,t)
+	var end:=smoothstep(4,4.65,t)
+	if end>start:
+		for j in 35:
+			var u:=lerpf(start,end,j/34.0)
+			var p:=mouth.lerp(gem,u)+Vector2(0,2*sin(13*u-21*t)-3*sin(PI*u))
+			var r:=(2+u*5)*(0.94+0.16*sin(j-t*23))
+			c.draw_circle(p,r,Color("fc4d0dab"))
+			c.draw_circle(p,r*0.61,Color("ffb01e"))
+			c.draw_circle(p,r*0.27,Color("ffffbc"))
+	if heat>0:
+		_light(gem.x,gem.y,52,Color(1,0.36,0.01,heat))
+		for j in 24:
+			var u:=fposmod(t*1.6+j*0.618,1)
+			var p:=gem+Vector2((j%9-4)*9*u,-u*(26+j%6*7)+33*u*u)
+			c.draw_circle(p,0.6+1.6*(1-u),Color(1,0.73,0.18,heat*(1-u)))
 
 func _legend()->void:
 	var ember:=Vector2(4,-12)

@@ -61,24 +61,28 @@ func actor(p:Vector2,dir:float,scout:bool,distance:float,speed:float,kneel:float
 	rig.origin=Vector2.ZERO
 	var phase:=fposmod(distance/(unit*16.0),1.0)
 	var beat:=cos(phase*TAU)*speed
-	var tilt:=0.12*speed+0.65*kneel+0.06*speak
-	var hip:=Vector2(-1.3*kneel,-7.6-pow(sin(phase*TAU),2)*speed+4.4*kneel)
+	var phrase:=Rig.emphasis(time,dir)
+	var gesture:=phrase*(1.0-speed)*(1.0-kneel)
+	var tilt:=0.073*speed+0.65*kneel+0.034*gesture
+	var hip:=Vector2(-1.3*kneel,-7.6-pow(sin(phase*TAU),2)*speed*0.54+4.4*kneel)
 	var shoulder:=hip+Vector2(0,-6.1+sin(time*3+dir)*0.23).rotated(tilt)
 	var neck:=shoulder+Vector2(0,-1.7).rotated(tilt)
-	var wrist:=shoulder+Vector2(-1.5+beat*4.4,6.3-absf(beat))
-	wrist=wrist.lerp(shoulder+Vector2(6.7,1.3+speak*1.8),reach)
+	var wrist:=shoulder+Vector2(-1.5+beat*3.1,6.3-absf(beat))
+	var offer:=reach if time<9.8 and not camp else reach*(0.24+0.76*phrase)
+	wrist=wrist.lerp(shoulder+Vector2(5.4,1.75+0.7*cos(time*2.8)),offer)
+	if camp: wrist=wrist.lerp(shoulder+Vector2(4.6,2.5),gesture*0.56)
 	wrist=wrist.lerp(Vector2(7.5,-4.8),kneel)
 	hand=p+rig.at(wrist)*unit
 	glow(p+Vector2(0,10),137,31,Color(0,0,0,0.84))
 	if scout: cloth(p+rig.at(neck)*unit,-dir,109,54,51)
-	rig.arm(self,shoulder+Vector2(2.5,0),shoulder+Vector2(2.5-beat*4.1,6.7-absf(beat)),0.85,0.7)
+	rig.arm(self,shoulder+Vector2(2.5,0),shoulder+Vector2(2.5-beat*3.1,6.7-absf(beat)-1.5*gesture),0.85,0.7)
 	for i in 2:
 		var ph:=fposmod(phase+i*0.5,1.0)
 		var side:=1.0 if i==0 else -1.0
 		var foot:Vector2=Rig.foot(ph,Vector2.RIGHT,16,0)*speed+Vector2(side*(1.8*(1-speed)+kneel),0)
-		rig.leg(self,hip+Vector2(side,0),foot,1,0.4*maxf(0,-sin(ph*TAU))*speed,0.73 if i==0 else 1.0)
+		rig.leg(self,hip+Vector2(side,0),foot,1,0.26*maxf(0,-sin(ph*TAU))*speed,0.73 if i==0 else 1.0)
 	rig.part(self,0,(hip+shoulder)*0.5,tilt,Vector2(13.5,12.2))
-	var angle:=0.55*tilt+look+0.06*speak
+	var angle:=0.55*tilt+look+0.045*gesture*sin(time*4)
 	draw_set_transform(rig.at(neck),angle*dir,Vector2(dir,1))
 	c.draw_texture_rect_region(FACES,Rect2(-7.44,-10.81,14.88,11.81),Rect2(17,1607 if scout else 1287,34,27))
 	if speak>0.22:

@@ -21,10 +21,16 @@ var second_grip:=Vector2.INF
 static func foot(phase:float, heading:Vector2, span:float, run:float)->Vector2:
 	var swing:=maxf(0.0,phase*2.0-1.0)
 	var advance:=span*(0.25-phase+smoothstep(0.0,1.0,swing))
-	var lift:=sin(PI*swing)*lerpf(0.58,1.0,absf(heading.x))
-	return heading*advance-Vector2(0,(2.8+run*1.6)*lift*lift)
+	var lift:=sin(PI*swing)*lerpf(0.61,1.0,absf(heading.x))*(1.12-0.24*swing)
+	return heading*advance-Vector2(0,(2.15+run*1.3)*lift*lift)
 
 # Two equal links. Clamp at full extension so near-collinear poses stay finite.
+static func emphasis(clock:float,seed_value:float)->float:
+	var f:=fposmod(clock+seed_value*0.71,3.8)
+	var open:=smoothstep(0.0,0.42,f)*(1.0-smoothstep(0.92,1.61,f))
+	var reply:=smoothstep(2.22,2.52,f)*(1.0-smoothstep(2.68,3.22,f))
+	return open+0.58*reply
+
 static func joint(start:Vector2,end:Vector2,length:float,bend:float)->Vector2:
 	var d:=end-start
 	var half:=d.length_squared()*0.25
@@ -129,12 +135,12 @@ func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 	var phase:float=fposmod(v.gait-(1.0-c.blend)*v.phase_delta,1.0) if walking else v.gait
 	var a:=phase*TAU
 	var beat:=cos(a)*weight
-	var bob:=sin(a)*sin(a)*weight*(0.92+0.72*run)*lerpf(0.5,1.0,profile)
+	var bob:=sin(a)*sin(a)*weight*(0.59+0.58*run)*lerpf(0.5,1.0,profile)
 	var amount:=0.6 if not cinema and G.settings.motion==0 else 1.0
 	var breath:float=sin(c.time_s*(2.5+(v.id%5)*0.09)+v.id*2.73)*0.28*(1-weight)*amount
 	var carrying:bool=v.goal=="build" and v.state=="walk" and v.gdata.get("cargo",false)
 	var talk:bool=v.state=="talk" and v.say_t>0
-	var gesture:float=sin(c.time_s*8.5+v.id)*amount if talk else 0
+	var gesture:float=emphasis(c.time_s,v.id)*amount*minf(1,v.say_t*5) if talk else 0
 	if attacking: lean+=0.2*sin(PI*(1.0-v.swing/0.28))
 	var tilt:=lean+amount*(weight*profile*(0.07+run*0.15)+0.035*beat+gesture*0.06)
 	if carrying: tilt-=0.1
@@ -144,7 +150,7 @@ func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 	var spread:=lerpf(2.45,1.65,profile)
 	var near_side:float=-1 if back else 1
 	var far_hand:=shoulders+Vector2(4.8-profile*3.2-beat*(3.2+run)*profile,6.0-absf(beat)*1.0+beat*(1-profile)*1.1)
-	var hand:=shoulders+Vector2(-4.8+profile*3.5+beat*(4.1+run)*profile,6.1-absf(beat)*1.0-run*1.5-beat*(1-profile)*1.1)
+	var hand:=shoulders+Vector2(-4.8+profile*3.5+beat*(3.25+run)*profile,6.1-absf(beat)*1.0-run*1.5-beat*(1-profile)*1.1)
 	var box:=pelvis+Vector2(4.4*profile,-2.4)
 	if working:
 		hand=Vector2((grip.x-origin.x)*side,grip.y-origin.y)
@@ -157,7 +163,8 @@ func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 		hand=box+Vector2(-4.8,2.4)
 		far_hand=box+Vector2(4.8,2.4)
 	elif talk:
-		hand+=Vector2(-1.3,-4.2+gesture*2.2)
+		hand=hand.lerp(shoulders+Vector2(4.35*profile-1.6*(1-profile),1.25+0.56*cos(c.time_s*4)),gesture)
+		far_hand+=Vector2(0.8,-1.45)*gesture
 	elif v.prof in ["archer","spearman"]:
 		hand=shoulders+Vector2(3+beat*0.7,3.5)
 	if not small or front or carrying: arm(c,shoulders+Vector2(2.75,0),far_hand,0.85,0.74)
@@ -171,7 +178,7 @@ func draw(c,v,grip:=Vector2.INF,work_side:=1.0,lean:=0.0)->void:
 		if depth>2.4:
 			foot_pos.y=signf(foot_pos.y)*(2.4+1.05*tanh((depth-2.4)/1.05))
 		var ankle:=Vector2(sign_x*spread*(1.0-profile*weight),0.45)+foot_pos
-		var toe:=maxf(0,-sin(p*TAU))*sin(p*TAU+PI/2)*0.64*weight*profile
+		var toe:=maxf(0,-sin(p*TAU))*sin(p*TAU+PI/2)*0.32*weight*profile
 		leg(c,pelvis+Vector2(sign_x*spread*0.65,0),ankle,lerpf(sign_x*0.25,1.0,profile),toe,0.75 if i==0 else 1.0)
 	part(c,7 if back else 0,(pelvis+shoulders)*0.5,tilt,Vector2(13.5,12.2))
 	head(c,v,neck,tilt*0.43+gesture*0.07,back,front)

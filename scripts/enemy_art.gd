@@ -29,7 +29,7 @@ static func frame(a, motion: int) -> int:
 		return 9 if a.attack_pose > 0.1 else 10
 	if not a.moving:
 		return 0
-	var step := int(a.frame) % 8
+	var step := floori(float(a.frame)+0.5) % 8
 	return 1 + (step & 6 if motion == 0 else step)
 
 

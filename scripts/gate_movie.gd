@@ -63,7 +63,10 @@ func _layout()->void:
 	bar.position=Vector2((size.x-bar.size.x)/2,(size.y+h)/2-98)
 
 func _draw()->void:
-	if not ended: stage.paint(self,elapsed,size)
+	if not ended:
+		var frame_time:=elapsed
+		if G.still_art(): frame_time=2.9 if elapsed<5.4 else (7.5 if elapsed<9.8 else (15.5 if elapsed<20 else 21.3))
+		stage.paint(self,frame_time,size)
 
 func _update_line()->void:
 	var idx:int=stage.line(elapsed)
@@ -77,6 +80,7 @@ func _update_line()->void:
 
 func _process(delta:float)->void:
 	if suspended or ended: return
+	var before:=elapsed
 	elapsed+=delta
 	var master:=lines if lines.playing else night
 	if master.playing:
@@ -87,7 +91,11 @@ func _process(delta:float)->void:
 		finish()
 		return
 	_update_line()
-	queue_redraw()
+	if not G.still_art():
+		queue_redraw()
+	else:
+		for cut in [5.4,9.8,20.0]:
+			if before<cut and elapsed>=cut: queue_redraw()
 
 func _notification(what:int)->void:
 	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_RESUMED]:

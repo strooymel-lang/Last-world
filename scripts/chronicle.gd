@@ -85,6 +85,7 @@ func rift(t:float,amount:float)->void:
 func scene(canvas,id:int,t:float,view:Vector2)->void:
 	c=canvas
 	time=t
+	camp=true
 	var shot:=cue(id,t)
 	var local:float=t-CUES[id][shot][0]
 	var village:bool=(id==0 and t<8.3) or id in [1,2,6] or (id==11 and t>=5.3)
@@ -160,10 +161,10 @@ func scene(canvas,id:int,t:float,view:Vector2)->void:
 	var walk:=smoothstep(0,3.8,t)
 	var distance:=317*walk
 	var pace:=smoothstep(0,0.5,t)-smoothstep(3.3,3.8,t)
-	var talk:float=0.5+0.5*sin(t*20)
+	var talk:float=(0.5+0.5*sin(t*17))*smoothstep(0.15,0.36,local) if id in [0,1,2,3,6,7,8,9] else 0.0
 	if id in [0,1,2,3,9]:
-		actor(Vector2(886,512),-1,true,0,0,0,0.72+0.14*sin(t*2),talk,0.1*sin(t*2))
-	actor(Vector2(153+distance,526),1,id in [7,11],distance,pace,0.25 if insert else 0.0,smoothstep(2.6,4.2,t),talk if shot%2==1 else 0.0,-0.2*sin(t*1.4))
+		actor(Vector2(886,512),-1,true,0,0,0,0.74,talk if shot%2==0 else 0.0,0.042*sin(t*2))
+	actor(Vector2(153+distance,526),1,id in [7,11],distance,pace,0.25 if insert else 0.0,smoothstep(2.6,4.2,t),talk if shot%2==1 else 0.0,-0.18 if id in [6,8] else -0.035*sin(t*1.4))
 	if id==7 and t>=14.4:
 		var mount:=Vector2(551,240)
 		var swing:=sin((t-14.4)*7)*0.46

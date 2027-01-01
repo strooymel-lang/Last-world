@@ -64,7 +64,8 @@ func _cinema()->void:
 
 func _render()->void:
 	var t:=meter.value
-	director.scene(screen,index,t,screen.size)
+	var cut:=director.cue(index,t)
+	director.scene(screen,index,director.CUES[index][cut][0]+0.72 if G.still_art() else t,screen.size)
 	subtitle.text=director.CUES[index][director.cue(index,t)][1]
 
 var player := AudioStreamPlayer.new()
@@ -189,8 +190,9 @@ func _update_label(t:int)->void:
 	action.text=caption+"    ·    0:%02d"%maxi(0,length-t)
 
 func _process(_delta:float)->void:
+	var before:=director.cue(index,meter.value)
 	meter.value=player.get_playback_position()+AudioServer.get_time_since_last_mix()
-	screen.queue_redraw()
+	if not G.still_art() or before!=director.cue(index,meter.value): screen.queue_redraw()
 	if int(meter.value)!=elapsed: _update_label(int(meter.value))
 
 func _ended()->void:

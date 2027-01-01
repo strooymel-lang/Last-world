@@ -318,7 +318,11 @@ func _input(event:InputEvent)->void:
 func _process(delta: float) -> void:
 	if settings_panel.visible or film == null:
 		return
+	var last_shot:=int(t/9)
 	t += delta
+	if G.still_art():
+		if last_shot!=int(t/9): queue_redraw()
+		return
 	render_in -= delta
 	if render_in <= 0.0:
 		render_in = 1.0 / [15.0, 24.0, 30.0, 60.0][int(G.settings.motion)]
@@ -329,4 +333,4 @@ func _draw() -> void:
 	if film == null:
 		_quiet_sky()
 	else:
-		film.paint(self, t)
+		film.paint(self, floorf(t/9)*9+(7.75 if int(t/9)%7==2 else 5.25) if G.still_art() else t)
