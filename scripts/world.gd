@@ -1257,6 +1257,7 @@ func _alloc() -> void:
 	wilds.sites.clear()
 	wilds.decor.clear()
 	wilds.colors.clear()
+	wilds.zones.clear()
 	mined_cells.clear()
 	stones.clear()
 	wrecks.clear()
@@ -3211,7 +3212,7 @@ func hurt_villager(v, dmg: float, src: String, att = null) -> void:
 	v.death_cause = "нападения (%s)" % src
 	damage_fx(v,actual_loss)
 	sfx_at(v.pos, ("hurt_f" if v.female else "hurt_m") + str(rng.randi_range(1, 3)), float(v.vpitch))
-	if src!="Яд ведьмы" and v.state != "hunt" and v.goal!="shore":
+	if src not in ["Яд ведьмы","Королева пауков","Песчаный паук"] and v.state != "hunt" and v.goal!="shore":
 		v.interrupt()
 
 
@@ -3907,6 +3908,7 @@ func _regrow(dt: float) -> void:
 
 func _kill_villager(v) -> void:
 	wilds.team.erase(str(v.id))
+	wilds.dunes.team.erase(str(v.id))
 	wilds.poison.erase(str(v.id))
 	v.alive = false
 	release_claim(v)
@@ -4877,7 +4879,8 @@ func _draw() -> void:
 	# --- фермы и загоны лежат на земле
 	for b in buildings.values():
 		if b.id != moving and b.type in ["farm","pen"] and b.x <= x1 and b.x + b.sx >= x0 and b.y <= y1 and b.y + b.sy >= y0:
-			if b.type=="farm": _draw_farm(b)
+			if not b.done: _worksite(b)
+			elif b.type=="farm": _draw_farm(b)
 			else: _draw_pen(b)
 			_structure_fx(b)
 	# --- сортировка по строкам
@@ -6075,7 +6078,60 @@ func _structure_fx(b:Dictionary)->void:
 		disc(from+Vector2(2,u*20),1.5,Color(0.53,0.45,0.37,1-u))
 		if stage>=2: disc(from-Vector2(-u*8,u*34),2+4*u,Color(0.12,0.1,0.09,0.4*(1-u)))
 
+func build_gems()->int:
+	return int(stronghold.data.get("gems",0)) if stronghold!=null else wilds.dunes.gems
+
+func boost_site(b:Dictionary)->bool:
+	if not is_same(buildings.get(b.id),b) or b.has("supply") or site_eta(b)<=0: return false
+	if build_gems()<3: return false
+	if stronghold!=null: stronghold.data.gems-=3
+	else: wilds.dunes.gems-=3
+	if b.done:
+		b.upg=maxf(0,b.upg-20)
+		if b.upg<=0: finish_upgrade(b)
+	else:
+		b.prog=minf(1,b.prog+20.0/b.time)
+		if b.prog>=0.9999999: finish_building(b)
+	return true
+
+func _worksite(b:Dictionary)->void:
+	var box:=Rect2(b.x*T+2,b.y*T+3,b.sx*T-4,b.sy*T-6)
+	var foot:=Vector2(box.get_center().x,box.end.y)
+	var height:=minf(57,box.size.y+7)
+	var p:=float(b.prog)
+	draw_rect(box,Color("503224bc"))
+	draw_rect(box.grow(-1),Color("926540"))
+	for j in int(box.size.y/5):
+		var a:=box.position+Vector2(2,3+j*5)
+		draw_line(a,a+Vector2(box.size.x-4,0),Color("714a32"),1)
+	_frame_site(foot,box.size.x,height,0.22+0.48*p,true)
+	var post:=foot-Vector2(box.size.x*0.36,height)
+	var beam:=post+Vector2(box.size.x*0.6,0)
+	_timber(post,Vector2(post.x,foot.y),3)
+	_timber(post+Vector2(0,12),post+Vector2(11,0),2)
+	_timber(post-Vector2(3,0),beam,3)
+	var pulley:=beam-Vector2(4,0)
+	var reach:=0.42+0.21*sin(anim_t*2.6+b.id) if G.settings.motion>0 and crews.get(b.id,0)>0 else 0.41
+	var hook:=pulley+Vector2(0,height*reach)
+	draw_line(pulley,hook,Color("eed49a"),1)
+	draw_circle(pulley,2.1,Color("352828"))
+	draw_circle(pulley,1,Color("eac27a"))
+	for side in [-1,1]:
+		draw_line(hook,hook+Vector2(5*side,5),Color("efcf8e"),1)
+	_timber(hook+Vector2(-7,5),hook+Vector2(7,5),3)
+	for j in 3:
+		var log_at:=foot+Vector2(-box.size.x*0.38,-3-j*3)
+		_timber(log_at,log_at+Vector2(box.size.x*0.34,0),2.6)
+		draw_circle(log_at,1.3,Color("ffcc83"))
+	draw_rect(Rect2(foot.x-14,foot.y-1,28,5),Color("271b19"))
+	draw_rect(Rect2(foot.x-13,foot.y,26*p,3),Color("ffc653"))
+	if b.type not in ["wall","gate"] or is_same(selected.get("ref"),b):
+		_seconds_text(foot+Vector2(-14,-height-7),site_eta(b))
+
 func _draw_building(b: Dictionary) -> void:
+	if not b.done:
+		_worksite(b)
+		return
 	if b.done and b.type=="house": wilds.garden(self,b)
 	if b.done and b.type=="sawmill" and G.settings.motion>1:
 		smoke_at(Vector2((b.x+b.sx*0.5)*T,(b.y+b.sy)*T-56),Color("a4a19e"),0.4)
@@ -6170,22 +6226,6 @@ func _draw_building(b: Dictionary) -> void:
 				var ph := fmod(anim_t * 0.8 + float(k) * 0.2 + float(int(b.id)) * 0.37, 1.0)
 				var sp := fbase + Vector2(sin(ph * 9.0 + float(k) * 2.0) * 7.0, -8.0 - ph * 30.0)
 				draw_circle(sp, 1.3 - ph * 0.6, Color(1.0, 0.75 - ph * 0.3, 0.2, 1.0 - ph))
-	else:
-		var p := float(b.prog)
-		var bc := Vector2(bx, by).round()
-		if p<0.94: _frame_site(bc,minf(fw,float(b.sx*T)),fh,p,b.type not in ["wall","gate","well"])
-		var art := _building_art(b, blv, tex, fw, fh)
-		if art.is_empty():
-			# длинные повёрнутые здания растут целыми рядами
-			_long_building(tex_name,b.type,blv,tex,bc,bflip,floorf(p*14.0)/14.0,Color(1,1,1,0.95))
-		else:
-			_draw_bricks(art[0], art[1], art[2], bc, bflip, p,b.type in ["clinic","glasshouse"])
-		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32, 4)), Color(0, 0, 0, 0.75))
-		draw_rect(Rect2(bc + Vector2(-16, 2), Vector2(32.0 * p, 4)), Color(0.95, 0.75, 0.25))
-		# у длинного забора десятки участков: подписи налезали друг на друга
-		if not b.type in ["wall","gate"] or (selected.get("kind","")=="building" and is_same(selected.get("ref"),b)):
-			draw_string_outline(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
-			draw_string(font, bc + Vector2(-16, 16), "ещё %d с" % site_eta(b), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.95, 0.7))
 	if done and b.type in ["depot","glasshouse","clinic"] and blv>1:
 		# Укреплённая обвязка, медные крепления и конёк третьего уровня.
 		var span:=float(b.sx*T)*0.37
@@ -6202,16 +6242,6 @@ func _draw_building(b: Dictionary) -> void:
 		var lamp:=Vector2(bx,by-minf(26,fh*0.32))
 		draw_texture_rect(G.tex("glow"),Rect2(lamp-Vector2(19,19),Vector2(38,38)),false,Color(1,0.65,0.23,power*night_f))
 	if done and float(b.upg) > 0.0:
-		# новый уровень выкладывается поверх старого по кирпичику
-		var next_lv: int = mini(blv + 1, 3)
-		var next_name := str(info.tex)
-		if b.type == "wall":
-			next_name = "b_wall_m%d" % wall_mask(Vector2i(int(b.x), int(b.y)))
-		if next_lv > 1 and (UPG_TEX.has(b.type) or b.type == "wall"):
-			next_name += "_%d" % next_lv
-		var next_art := _building_art(b, next_lv, G.tex(next_name), fw, fh)
-		if not next_art.is_empty() and not (b.type=="gate" and vertical_gate(Vector2i(b.x,b.y))):
-			_draw_bricks(next_art[0], next_art[1], next_art[2], Vector2(bx, by).round(), bflip, 1.0 - float(b.upg) / maxf(0.1, float(b.upg_t)),b.type in ["clinic","glasshouse"])
 		var sch:=maxf(fh*0.8,32)
 		var span:=minf(fw,b.sx*T)*0.4
 		for side in [-1,1]:

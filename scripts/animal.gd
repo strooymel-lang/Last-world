@@ -218,7 +218,9 @@ func _herd_tick(dt: float) -> bool:
 			home = pos
 			return false
 		if pos.distance_to(guide.pos) > 20.0:
-			_glide(guide.pos, 62.0, dt)
+			if kind=="sheep":
+				_step(pos.direction_to(guide.pos),62.0,dt)
+			else: _glide(guide.pos, 62.0, dt)
 		return true
 	var b = w.get_building(pen)
 	if b == null or not b.done:
@@ -287,6 +289,14 @@ func _tick_ai(dt: float) -> void:
 	if pen != 0 and _herd_tick(dt):
 		return
 	if _swim_tick(spd, dt):
+		return
+	if kind=="sheep" and not w.in_water_px(pos) and not pasture_clear(pos):
+		# A legacy save or the first step out of water can leave the feet on the bank.
+		var inland:Vector2=w.center_of(w.cell_of(pos))
+		_step(pos.direction_to(inland),spd*0.55,dt)
+		target=inland
+		timer=0.5
+		state="wander"
 		return
 	# После первого контакта зверь коротко остаётся на месте в боевой фазе,
 	# затем мирные виды могут отступить. Это не даёт мгновенно убегать при сближении.
@@ -394,7 +404,15 @@ func _tick_ai(dt: float) -> void:
 	if timer <= 0.0:
 		if randf() < 0.55:
 			target = home + Vector2(randf_range(-90, 90), randf_range(-90, 90))
-			if w.in_water_px(target):
+			if kind=="sheep":
+				if not pasture_route(target):
+					target=pos
+					for j in 6:
+						var candidate:=pos+Vector2.from_angle(randf()*TAU)*randf_range(24,72)
+						if candidate.distance_to(home)<125 and pasture_route(candidate):
+							target=candidate
+							break
+			elif w.in_water_px(target):
 				target = pos
 			timer = randf_range(2.0, 5.0)
 		else:
@@ -611,7 +629,21 @@ func _step(dirv: Vector2, speed: float, dt: float) -> bool:
 	return _move_towards(dirv.normalized() * speed, dt)
 
 
+func pasture_clear(p:Vector2)->bool:
+	for offset in [Vector2(-13,-12),Vector2(13,-12),Vector2(-13,6),Vector2(13,6)]:
+		var c:=Vector2i(((p+Vector2(offset))/32).floor())
+		if not w.in_map(c) or w.tiles[c.y*w.map_w+c.x]<=G.T_SHALLOW: return false
+	return true
+
+func pasture_route(to:Vector2)->bool:
+	var n:=maxi(1,ceili(pos.distance_to(to)/7))
+	for j in range(1,n+1):
+		var p:=pos.lerp(to,float(j)/n)
+		if not pasture_clear(p) or not w.walkable_px(p): return false
+	return true
+
 func _can_step(p: Vector2) -> bool:
+	if kind=="sheep" and not pasture_clear(p) and pasture_clear(pos): return false
 	return w.animal_step_allowed(pos,p,livestock())
 
 

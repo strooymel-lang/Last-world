@@ -10,6 +10,8 @@ const COLORS=["0b3e22","addbed","efad56","782d24","79ba54","549cab","548548","d7
 var sites:Array[Vector2i]=[]
 var decor:Dictionary={}
 var colors:Dictionary={}
+var zones:Dictionary={}
+var dunes=preload("res://scripts/dunes.gd").new()
 var hp:=400.0
 var team:Dictionary={}
 var poison:Dictionary={}
@@ -43,10 +45,12 @@ func setup(w,d:Dictionary)->void:
 	home=w.spawn_cell
 	hp=clampf(float(d.get("hp",400)),0,400)
 	team.clear()
+	dunes.setup(d.get("dunes",{}))
 	poison.clear()
 	sites.clear()
 	decor.clear()
 	colors.clear()
+	zones.clear()
 	flight.clear()
 	brew=clampf(float(d.get("brew",0)),0,8)
 	meal=clampf(float(d.get("meal",0)),0,16)
@@ -68,7 +72,7 @@ func setup(w,d:Dictionary)->void:
 					if not free_site(w,v) or v.distance_to(home)<(21 if w.stronghold!=null else 11): continue
 					var score:=v.distance_to(ref)
 					if score>=best: continue
-					if j==0 and w.guard_path(w.center_of(home),v)==null: continue
+					if j in [0,2] and w.guard_path(w.center_of(home),v)==null: continue
 					at=v
 					best=score
 				if best<INF: break
@@ -91,8 +95,10 @@ func setup(w,d:Dictionary)->void:
 				var i:=y*cols+x
 				if w.tiles[i]<=G.T_SHALLOW: continue
 				var distance:=Vector2i(x,y).distance_to(at)+sin(0.7*x)*0.84+cos(0.61*y)*0.64
-				var alpha:=(1-smoothstep(4,14,distance))*(0.78 if j==0 else 0.46)
-				if alpha>0.015: colors[i]=Color(Color(COLORS[j]),alpha)
+				var alpha:=(1-smoothstep(4,14,distance))*(0.78 if j in [0,2] else 0.57)
+				if alpha>0.015 and (not colors.has(i) or colors[i].a<alpha):
+					colors[i]=Color(Color(COLORS[j]),alpha)
+					zones[i]=j
 	if d.get("details") is Array:
 		decor.clear()
 		for value in d.details:
@@ -108,6 +114,8 @@ func setup(w,d:Dictionary)->void:
 			if dose is Array and dose.size()==2: poison[key]=[clampi(int(dose[0]),1,10),clampf(float(dose[1]),0,1)]
 		if hp>0 and d.get("team",[]) is Array and key in d.get("team",[]) and eligible(v):
 			_send(w,v,team.size())
+		elif dunes.hp>0 and key in dunes.roster and eligible(v):
+			_send(w,v,dunes.team.size(),true)
 	w.terrain_key.clear()
 
 func save()->Dictionary:
@@ -116,10 +124,10 @@ func save()->Dictionary:
 	var details:=[]
 	for a in decor:
 		if decor[a]>=12: details.append([a.y*cols+a.x,decor[a]])
-	return {"details":details,"sites":ids,"hp":hp,"team":team.keys(),"poison":poison.duplicate(true),"brew":brew,"meal":meal}
+	return {"dunes":dunes.save(),"details":details,"sites":ids,"hp":hp,"team":team.keys(),"poison":poison.duplicate(true),"brew":brew,"meal":meal}
 
 func eligible(v)->bool:
-	return v.alive and v.hp>0 and G.is_fighter(v.prof) and not v.inside and not v.drowning and v.order.is_empty() and not team.has(str(v.id))
+	return v.alive and v.hp>0 and G.is_fighter(v.prof) and not v.inside and not v.drowning and v.order.is_empty() and not team.has(str(v.id)) and not dunes.team.has(str(v.id))
 
 func available(w)->int:
 	var count:=0
@@ -127,10 +135,10 @@ func available(w)->int:
 		if eligible(v): count+=1
 	return count
 
-func _send(w,v,n:int)->bool:
+func _send(w,v,n:int,sand:=false)->bool:
 	var route=null
 	for k in 9:
-		var cell:Vector2i=sites[0]+Vector2i([Vector2i.LEFT,Vector2i.DOWN,Vector2i.RIGHT,Vector2i.UP,Vector2i(-1,1),Vector2i(1,1),Vector2i(-1,-1),Vector2i(1,-1),Vector2i.ZERO][(n+k)%9])
+		var cell:Vector2i=sites[2 if sand else 0]+Vector2i([Vector2i.LEFT,Vector2i.DOWN,Vector2i.RIGHT,Vector2i.UP,Vector2i(-1,1),Vector2i(1,1),Vector2i(-1,-1),Vector2i(1,-1),Vector2i.ZERO][(n+k)%9])
 		if not w.in_map(cell) or w.tiles[cell.y*cols+cell.x]<=G.T_SHALLOW: continue
 		route=w.guard_path(v.pos,cell)
 		if route!=null: break
@@ -139,36 +147,42 @@ func _send(w,v,n:int)->bool:
 	v.post=0
 	v.path=route
 	v.path_i=0
-	v.goal="witch"
+	v.goal="queen" if sand else "witch"
 	v.state="walk"
-	v.act="Идёт в Ведьмину топь"
+	v.act="Идёт в Янтарные пески" if sand else "Идёт в Ведьмину топь"
+	if sand:
+		dunes.team[str(v.id)]=true
+		return true
 	team[str(v.id)]=true
 	return true
 
-func dispatch(w,n:int)->int:
-	if hp<=0 or n<1 or n>available(w) or sites.is_empty(): return 0
+func dispatch(w,n:int,sand:=false)->int:
+	if (dunes.hp if sand else hp)<=0 or n<1 or n>available(w) or sites.is_empty(): return 0
 	var sent:=0
 	for v in w.villagers:
-		if eligible(v) and _send(w,v,team.size()): sent+=1
+		if eligible(v) and _send(w,v,dunes.team.size() if sand else team.size(),sand): sent+=1
 		if sent==n: break
 	return sent
 
 func release_guard(w,v)->void:
 	team.erase(str(v.id))
+	dunes.team.erase(str(v.id))
 	if not v.alive or v.hp<=0 or v.drowning: return
 	v.interrupt()
 	var back=w.guard_path(v.pos,home)
 	if back==null: back=w.path_any(v.pos,w.target_cells(home))
 	if back!=null:
 		v._go(back,"return_guard",{})
-		v.act="Возвращается из топи"
+		v.act="Возвращается из похода"
 
-func recall(w)->void:
+func recall(w,sand:=false)->void:
+	var squad:Dictionary=dunes.team if sand else team
 	for v in w.villagers:
-		if team.has(str(v.id)): release_guard(w,v)
-	team.clear()
+		if squad.has(str(v.id)): release_guard(w,v)
+	squad.clear()
 
 func take_turn(w,v,dt:float)->bool:
+	if dunes.team.has(str(v.id)): return dunes.turn(w,self,v,dt)
 	if team.is_empty(): return false
 	var key:=str(v.id)
 	if not team.has(key): return false
@@ -215,6 +229,7 @@ func infect(v)->void:
 		v.bubble("Яд! −10 в секунду")
 
 func tick(w,dt:float)->void:
+	if sites.size()>2: dunes.tick(w,self,dt)
 	hurt=maxf(0,hurt-dt)
 	pose=maxf(0,pose-dt)
 	for shot in flight.duplicate():
@@ -302,6 +317,32 @@ func ground(canvas,x:int,y:int,tier:int,green:bool)->void:
 	var i:=y*cols+x
 	if colors.has(i): canvas.draw_rect(Rect2(x*32,y*32,32,32),colors[i])
 	var h:=(x*137+y*41+x*y*3)%113
+	if colors.has(i) and colors[i].a>0.23:
+		var p:=Vector2(x*32+7+h%15,y*32+8+h%16)
+		match zones[i]:
+			2,7:
+				if h<34+tier*12:
+					for k in 1+tier:
+						var a:=p+Vector2(0,3*k)
+						canvas.draw_polyline(PackedVector2Array([a+Vector2(-6,1),a,a+Vector2(7,-2)]),Color("8b502160"),1)
+						canvas.draw_line(a+Vector2(-5,0),a+Vector2(4,-2),Color("ffe5a89a"),1)
+				return
+			0,5:
+				if h<35:
+					canvas.draw_line(p-Vector2(4,0),p+Vector2(4,0),Color("a9f3d366"),1)
+					for side in [-1,1]:
+						canvas.draw_line(p,p+Vector2(2*side,-6-side),Color("456339"),1.4)
+						canvas.draw_line(p+Vector2(2*side,-6-side),p+Vector2(2*side,-4-side),Color("e4b468"),1.5)
+				return
+			1,3:
+				if h<30:
+					var light:=Color("e9ffffac") if zones[i]==1 else Color("f991448c")
+					canvas.draw_polyline(PackedVector2Array([p+Vector2(-5,-4),p,p+Vector2(4,-2),p+Vector2(6,3)]),light,1.1)
+				return
+			4,6:
+				if h<20:
+					canvas.draw_circle(p,1.6,Color("ffdb86") if zones[i]==4 else Color("b589df"))
+					canvas.draw_circle(p+Vector2(4,2),1.1,Color("fff1cb"))
 	if green and h<10+tier*5:
 		canvas.draw_texture_rect_region(TUFTS,Rect2(x*32,y*32,32,32),Rect2((h%8)*32,tier*32,32,32))
 
@@ -339,6 +380,7 @@ func landmark(w,cell:Vector2i)->void:
 	if index==4: foot+=Vector2(25,-12)
 	w._shadow(foot,size*0.39)
 	sprite(w,index,foot,size)
+	if index==6: dunes.draw(w,at)
 	if index!=4 or hp<=0: return
 	var t:float=w.anim_t
 	var windup:=sin(PI*clampf((1.15-pose)/0.38,0,1))
@@ -382,13 +424,16 @@ func effects(w)->void:
 				w.draw_circle(v.pos+Vector2(5*sin(w.anim_t*5),-28-fposmod(w.anim_t*8,9)),2.3,Color("b8f34d"))
 
 func aurora(w,canvas,area:Vector2,to_map:Transform2D)->void:
-	if w.season()!=3 or G.settings.quality!=3 or G.texture_slot()!=2 or w.night_f<0.25: return
-	var t:float=w.anim_t*0.4
-	for j in 48:
+	if w.season()!=3 or w.night_f<0.25: return
+	var t:float=w.anim_t*0.4 if G.settings.motion>0 else 0.0
+	var segments:int=[16,32,48][G.texture_slot()]
+	for k in segments:
+		var step:=48.0/segments
+		var j:=k*step
 		var x:=area.x*j/48.0
 		var p:=Vector2(x,area.y*(0.14+sin(j*0.13+t)*0.055+sin(j*0.33-t)*0.022))
-		var q:=Vector2(area.x*(j+1)/48.0,area.y*(0.14+sin((j+1)*0.13+t)*0.055+sin((j+1)*0.33-t)*0.022))
-		var quad:=PackedVector2Array([p,q,q+Vector2(-17,area.y*(0.14+0.07*sin((j+1)*0.27+t))),p+Vector2(-17,area.y*(0.14+0.07*sin(j*0.27+t)))])
+		var q:=Vector2(area.x*(j+step)/48.0,area.y*(0.14+sin((j+step)*0.13+t)*0.055+sin((j+step)*0.33-t)*0.022))
+		var quad:=PackedVector2Array([p,q,q+Vector2(-17,area.y*(0.14+0.07*sin((j+step)*0.27+t))),p+Vector2(-17,area.y*(0.14+0.07*sin(j*0.27+t)))])
 		var safe:=true
 		for point in quad:
 			var cell:Vector2i=Vector2i(((to_map*point)/32).floor())
@@ -405,7 +450,7 @@ func aurora(w,canvas,area:Vector2,to_map:Transform2D)->void:
 						break
 				if not safe: break
 		if safe:
-			var alpha:float=0.17*w.night_f*(0.8+0.2*sin(j*2.1+t))
+			var alpha:float=0.32*smoothstep(0.25,1.0,w.night_f)*(0.8+0.2*sin(j*2.1+t))
 			var tint:=Color("50ffb5").lerp(Color("ac7dff"),0.5+0.5*sin(j*0.21+t))
 			canvas.draw_polygon(quad,PackedColorArray([Color(tint,alpha),Color(tint,alpha),Color(tint,0),Color(tint,0)]))
 

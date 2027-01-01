@@ -1795,6 +1795,15 @@ func _fire_goods()->String:
 func _seam_info(o:Dictionary)->String:
 	return "Осталось %d из %d · %s\nПосле выработки исчезнет навсегда."%[o.amt,G.OBJ[o.t].amt,G.RES_NAME[G.OBJ[o.t].res]]
 
+func _boost(b:Dictionary)->void:
+	if b.has("supply"):
+		_toast("Сначала дождитесь материалов")
+	elif world.boost_site(b):
+		_show_card()
+		_atlas_save()
+	else:
+		_toast("Нужно 3 алмаза" if world.site_eta(b)>0 else "Работы завершены")
+
 func _show_card() -> void:
 	card_health=null
 	fire_goods=null
@@ -1931,6 +1940,7 @@ func _show_card() -> void:
 				crew_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				crew_label.text = world.site_caption(b)
 				card_box.add_child(crew_label)
+				card_box.add_child(_btn("Ускорить · −20 с за 3 алм. (есть %d)"%world.build_gems(),_boost.bind(b),0,"BtnGo"))
 			if is_gate: return
 			card_box.add_child(_btn("Перенести", _start_move.bind(b)))
 			if b.done:
@@ -2238,11 +2248,11 @@ func _process(delta: float) -> void:
 	if world.province.lightning>0.17 and G.settings.motion>0 and G.texture_slot()>0 and not world.frozen and world.speed>0:
 		flash = 0.1
 	flash = maxf(0.0, flash - delta * 1.5)
-	var sky:bool=world.season()==3 and G.settings.quality==3 and G.texture_slot()==2 and world.night_f>=0.25
+	var sky:bool=world.season()==3 and world.night_f>=0.25
 	aurora_timer-=delta
 	if sky!=aurora_on or (sky and aurora_timer<=0):
 		aurora_on=sky
-		aurora_timer=0.05
+		aurora_timer=[0.16,0.09,0.05][G.texture_slot()]
 		fx_ctl.queue_redraw()
 	if world.weather in ["rain", "storm", "snow"] and rain_count > 0:
 		weather_visible = true

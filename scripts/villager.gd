@@ -683,6 +683,7 @@ func _move(dt: float) -> bool:
 		sp *= 0.85 if state == "hunt" else 0.5
 	var last:bool=path_i==path.size()-1 and state=="walk"
 	if not mounted: sp=_pace(sp,dt,dist if last else INF)
+	if not w.wilds.dunes.web.is_empty() and w.wilds.dunes.web.has(str(id)): sp*=0.5
 	var stp := sp * dt * (1.38 if mounted else 1.0)
 	var before := pos
 	if (path_i < path.size() - 1 or goal in ["gather","lane"]) and not w.walkable_px(tgt) and not guard_pass(tgt):
