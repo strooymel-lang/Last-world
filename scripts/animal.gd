@@ -87,6 +87,7 @@ var threat = null
 var panic_t := 0.0
 var panic_source = null
 var robbery:Dictionary={}
+var commander:=false
 var enemy := ""
 var raider := false
 var rhome := Vector2.ZERO
@@ -579,7 +580,8 @@ func _fight(v, st: Dictionary, spd: float, dt: float) -> bool:
 		atk_cd = float(st.cd) * (1.0 if kind=="polar" else (1.2 if raider else 1.7))
 		attack_pose = 0.18
 		var dm := float(st.dmg) * (1.0 if st.get("man", false) else BEAST_MULT)
-		w.hurt_villager(v, dm, st.name, self)
+		if commander and hp<=maxhp*0.5: atk_cd*=0.68
+		w.hurt_villager(v, dm, "Крейгард" if commander else st.name, self)
 		w.sfx_at(pos, str(st.snd))
 		dealt += dm
 		if dealt >= float(st.get("limit", 20.0)) * BEAST_MULT and not raider:
@@ -720,7 +722,7 @@ func hurt(dmg: float, by) -> void:
 
 
 func to_dict() -> Dictionary:
-	return {"march_delay":march_delay,"robbery":robbery.duplicate(true),"enemy":enemy,"maxhp":maxhp,"atk":atk_cd,"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y, "rest": rest_t, "dealt": dealt, "pen": maxi(0, pen)}
+	return {"commander":commander,"march_delay":march_delay,"robbery":robbery.duplicate(true),"enemy":enemy,"maxhp":maxhp,"atk":atk_cd,"k": kind, "x": pos.x, "y": pos.y, "hp": hp, "hx": home.x, "hy": home.y, "rd": raider, "rx": rhome.x, "ry": rhome.y, "rest": rest_t, "dealt": dealt, "pen": maxi(0, pen)}
 
 
 static func from_dict(d: Dictionary, world) -> Animal:
@@ -736,6 +738,7 @@ static func from_dict(d: Dictionary, world) -> Animal:
 	a.pen=int(d.get("pen",0))
 	a.home = Vector2(float(d.hx), float(d.hy))
 	a.raider = bool(d.get("rd", false))
+	a.commander=a.raider and bool(d.get("commander",false)) and a.kind=="dwarf"
 	a.rest_t = maxf(0.0, float(d.get("rest", 0.0)))
 	a.dealt = maxf(0.0, float(d.get("dealt", 0.0)))
 	a.rhome = Vector2(float(d.get("rx", d.hx)), float(d.get("ry", d.hy)))

@@ -3,6 +3,12 @@ extends RefCounted
 const Guide=preload("res://scripts/story_path.gd")
 
 static func run(root)->void:
+	var probe:=World.new()
+	for i in 55: probe.sample_load(0.05)
+	root.check("Просадка · облегчение эффектов",probe.relief)
+	for i in 900: probe.sample_load(1.0/60)
+	root.check("Возврат детализации после восстановления",not probe.relief)
+	probe.free()
 	var archive=preload("res://scripts/archives.gd").new()
 	root.add_child(archive)
 	archive.show_mode("story")
@@ -81,6 +87,12 @@ static func run(root)->void:
 	root.add_child(game)
 	root.check("I · вступление",game.panel_kind=="story" and game.world.frozen and not G.next_story)
 	var voice=game.holder.find_child("StoryVoice",true,false)
+	var old_stream=voice.player.stream
+	for scene in 15:
+		voice.conversation(scene)
+		root.check("Диалог %d"%scene,voice.echo_id==scene and voice.player.playing and voice.player.stream.get_length()>11.8 and voice.echo.mouth_levels.size()>=239)
+		voice._ended()
+	root.check("Диалоги · возврат к главе",voice.player.stream==old_stream and not voice.screen.visible)
 	var saved_voice=G.settings.voice
 	G.settings.voice=1.0
 	root.check("Голос · без автозапуска",not voice.player.playing and not voice.words.visible and not G.narrating)
@@ -167,6 +179,13 @@ static func complete(root,w:World)->void:
 		var tower=w.place_building("tower",cell,true)
 		w.finish_building(tower)
 	root.check("VIII · оборона",w.campaign_step() and w.campaign_step() and w.raid_on and w.story.battle)
+	var bosses:=w.animals.filter(func(a):return a.commander)
+	root.check("VIII · один командир",bosses.size()==1)
+	if bosses.size()==1:
+		var boss:Animal=bosses[0]
+		var loss:=10 if w.raiders_alive()>1 else 20
+		w.hit_animal(boss,20,null,true)
+		root.check("VIII · щит и сохранение",boss.hp==320-loss and Animal.from_dict(boss.to_dict(),w).commander)
 	for a in w.animals:
 		if a.raider: a.alive=false
 	w._raid_tick(0.05)
@@ -196,6 +215,12 @@ static func complete(root,w:World)->void:
 		root.check("Кристалл %d"%path,not w.atlas_relic(3) and w.atlas_relic(2-path))
 		root.check("Круг памяти %d"%path,w.load_dict(JSON.parse_string(JSON.stringify(w.to_dict()))) and w.story.branch==path and w.story.trail==3 and not w.campaign_step())
 		root.check("Печать %d"%path,w.atlas_relic(2) and w.story.trail==4)
+	root.check("Финал · Роща",w.final_route()==1)
+	w.story.choice="silence"
+	root.check("Финал · Фонарь",w.final_route()==0)
+	w.wilds.hp=0
+	w.wilds.dunes.hp=0
+	root.check("Финал · Пропавшие",w.final_route()==2)
 	var medicine:=w.get_stock("medicine")
 	root.check("Оазис · однократная находка",w.atlas_cache() and not w.atlas_cache() and w.get_stock("medicine")==medicine+2)
 	root.check("Эпилог",w.campaign_step() and w.story.done and not w.campaign_step())
@@ -206,5 +231,5 @@ static func complete(root,w:World)->void:
 			o[4]=50
 			crystal=Vector2i(o[0],o[1])
 			break
-	root.check("Эпилог после загрузки",w.load_dict(JSON.parse_string(JSON.stringify(snap))) and w.story.done)
+	root.check("Эпилог после загрузки",w.load_dict(JSON.parse_string(JSON.stringify(snap))) and w.story.done and w.final_route()==2)
 	root.check("Кристаллы · остаток",G.OBJ.crystal.amt==2 and (crystal.x<0 or w.obj_at(crystal).amt==2))

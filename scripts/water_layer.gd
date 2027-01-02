@@ -24,6 +24,7 @@ var open_blocks: Array[Node2D] = []
 var stamp := [0, 0]
 var wait := 0.0
 var tier := -1
+var uniforms:={}
 static var _art := {}
 
 
@@ -54,6 +55,9 @@ func _ready() -> void:
 
 
 func _set_both(key: String, value) -> void:
+	if key!="t":
+		if uniforms.get(key)==value: return
+		uniforms[key]=value
 	for m in [mat, open_mat, far_mat, open_far_mat]:
 		m.set_shader_parameter(key, value)
 
@@ -75,7 +79,7 @@ func _process(delta: float) -> void:
 	_set_both("snow", clampf(world.snow_cover, 0.0, 1.0))
 	_set_both("rain", 1.0 if world.weather in ["rain", "storm"] else 0.0)
 	_set_both("motion", [0.6, 1.0, 1.0, 1.0][clampi(int(G.settings.motion), 0, 3)])
-	set_far(world.camera != null and world.camera.zoom.x < 0.85)
+	set_far(world.relief or (world.camera != null and world.camera.zoom.x < 0.85))
 	wait -= delta
 	if wait <= 0.0:
 		wait = 0.4

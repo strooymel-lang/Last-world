@@ -114,7 +114,7 @@ func _watch_frames(dt: float, fps: float) -> void:
 	slow_time = maxf(0.0, slow_time + (dt if fps < minf(30.0,target * 0.73) else -dt * 2.0))
 	if slow_time >= 6.0:
 		slow_time = 0.0
-		perf_note.text = "  Низкая частота кадров · %d FPS  \n  Снизьте графику в меню ⋮  \n  Телефон может нагреваться  " % roundi(fps)
+		perf_note.text = "  Низкая частота кадров · %d FPS  \n  Выберите 45 или 60 FPS в меню ⋮  \n  Телефон может нагреваться  " % roundi(fps)
 		perf_note.show()
 		warning_time = 9.0
 
@@ -179,6 +179,7 @@ func _join_save()->void:
 		autosave_t=10.0
 
 func _exit_tree()->void:
+	if OS.has_feature("mobile"): Engine.max_fps=G.FPS[int(G.settings.frames)]
 	if gate_clip!=null: G.narrating=false
 	_join_save()
 
@@ -1789,6 +1790,7 @@ func _person(v:Villager)->String:
 func _beast(a:Animal)->String:
 	var st:Dictionary=Animal.STATS[a.kind]
 	var text:="Показатели"
+	if a.commander: text="Щит свиты · урон вдвое меньше" if a.hp>a.maxhp*0.5 and world.raiders_alive()>1 else ("Ярость · ускоренные атаки" if a.hp<=a.maxhp*0.5 else "Щит снят")
 	if a.enemy!="":
 		var f=world.stronghold
 		text+=" · Осада\nСкорость %d · Урон %.1f"%[f.SPEED[a.enemy],f.DAMAGE[a.enemy]*(1+minf(world.raid_wave-1,30)*0.023)]
@@ -1885,7 +1887,7 @@ func _show_card() -> void:
 		"animal":
 			var a: Animal = s.ref
 			var st: Dictionary = Animal.STATS[a.kind]
-			title.text = str(st.name)
+			title.text = "Крейгард" if a.commander else str(st.name)
 			body.text=_beast(a)
 			if a.enemy!="":
 				title.text=world.stronghold.NAMES[a.enemy]
@@ -2203,7 +2205,13 @@ func _process(delta: float) -> void:
 	if save_worker!=null and not save_worker.is_alive(): _join_save()
 	if over: return
 	_place_scatter()
-	if ui_t<=delta: _find_grain()
+	if ui_t<=delta:
+		_find_grain()
+		if OS.has_feature("mobile"):
+			var target:int=G.FPS[int(G.settings.frames)]
+			if world.frozen or world.speed<=0: target=mini(30,target)
+			elif world.relief: target=mini(60,target)
+			if target!=Engine.max_fps: Engine.max_fps=target
 	_place_grain()
 	if golden!=null and world.stronghold.release_time>0: golden.queue_redraw()
 	if build_type!="":
@@ -2297,7 +2305,7 @@ func _process(delta: float) -> void:
 	if world.weather in ["rain", "storm", "snow"] and rain_count > 0:
 		weather_visible = true
 		rain_time+=delta
-		if world.weather=="snow" or rain_time>=1.0/30 or flash>0:
+		if rain_time>=(1.0/20 if world.relief else 1.0/30) or flash>0:
 			_advance_weather(rain_time,world.weather)
 			rain_time=0
 			fx_ctl.queue_redraw()
@@ -2623,6 +2631,10 @@ func _story_line(box:VBoxContainer,line:String,tone:Color=Color("f2e6d3"),size_p
 	label.add_theme_color_override("font_color",tone)
 	box.add_child(label)
 
+func _trace_site(id:int)->void:
+	_region_map()
+	if atlas!=null and atlas.has_method("choose"): atlas.choose(id)
+
 func _story_page()->void:
 	if over or world.story.is_empty(): return
 	var d:=world.story
@@ -2657,7 +2669,33 @@ func _story_page()->void:
 	records.append("У последней печати Эйден ставит пятый камень на место. Разлом смыкается.\nКаждый вечер Рейнар зажигает на стене фонарь. Однажды ему отвечают три огонька.")
 	var current:=11 if d.done else (10 if d.crossed else ch-1)
 	voice.setup(current,records[current])
-	if current>0:
+	var scene_id:int=[0,1,2,4,5,6,8,9,10,11][ch-1]
+	if d.done: scene_id=12+world.final_route()
+	elif ch==3 and d.found>=2: scene_id=3
+	elif ch==6 and d.lit>=3: scene_id=7
+	if d.done and world.final_route()!=0:
+		voice.hide()
+	box.add_child(_btn("Разговор   ·   "+voice.echo.TITLES[scene_id],voice.conversation.bind(scene_id),0,"BtnGo"))
+	if not d.done and ch>=3 and not d.crossed and world.wilds.sites.size()==8:
+		var clues:=VBoxContainer.new()
+		var solved:=int(world.wilds.hp<=0)+int(world.wilds.dunes.hp<=0)
+		box.add_child(_btn("Пропавшие у колодца   ·   %d / 2   ·   Влияет на финал"%solved,func(): clues.visible=not clues.visible))
+		box.add_child(clues)
+		clues.hide()
+		_story_line(clues,"Двое жителей не вернулись за водой. На ведре осталась паутина, а на ручке вырезан знак ведьмы. Обе улики помогут найти людей за вратами.",mint,18)
+		for site in [0,2]:
+			var cleared:bool=world.wilds.hp<=0 if site==0 else world.wilds.dunes.hp<=0
+			var label:String="Ведьмина топь" if site==0 else "Янтарные пески"
+			if cleared:
+				_story_line(clues,"В хижине найден знак обратной дороги." if site==0 else "В сумке у королевы найдены имена пропавших.",gold)
+			else:
+				clues.add_child(_btn("Отправить отряд   ·   "+label,_trace_site.bind(site)))
+			var n:=3 if site==0 else 4
+			clues.add_child(_btn("Сцена   ·   "+voice.echo.TITLES[n],voice.conversation.bind(n)))
+	if ch==6 and not d.done:
+		var other:=6 if scene_id==7 else 7
+		box.add_child(_btn("Разговор   ·   "+voice.echo.TITLES[other],voice.conversation.bind(other)))
+	if current>0 and not (d.done and world.final_route()!=0):
 		var archive:=OptionButton.new()
 		archive.custom_minimum_size.y=45
 		archive.fit_to_longest_item=false
@@ -2672,7 +2710,7 @@ func _story_page()->void:
 		_other_side(box)
 		return
 	if d.done:
-		_story_line(box,"ЭПИЛОГ   ·   ПОСЛЕДНИЙ ХРАНИТЕЛЬ",gold)
+		_story_line(box,"ЭПИЛОГ   ·   "+voice.echo.TITLES[scene_id].to_upper(),gold)
 		box.add_child(_btn("Вернуться в поселение",_close_panel))
 	else:
 		if d.opening:
@@ -2688,7 +2726,7 @@ func _story_page()->void:
 					box.add_child(_btn("Дальше  ·  22 сек",_gate_play))
 				2:
 					if world.story_ready():
-						_story_line(box,"Рейнар может остаться в поселении или передать снаряжение и уйти вперёд.",gold)
+						_story_line(box,"Если Рейнар останется, он запомнит дорогу через Рощу огней. Если уйдёт, вам останутся припасы.",gold)
 						box.add_child(_btn("Принять Рейнара в разведку",_story_finish.bind("signal")))
 						box.add_child(_btn("Забрать снаряжение  ·  18 дерева и 2 лекарства",_story_finish.bind("silence")))
 					else:
@@ -2707,7 +2745,7 @@ func _story_page()->void:
 						var row:=HFlowContainer.new()
 						box.add_child(row)
 						for i in [3,0,4,2,1]:
-							var lamp:=_btn(StoryPath.SIGNS[i]+" · "+World.RELICS[i],_light.bind(i),176)
+							var lamp:=_btn(StoryPath.SIGNS[i] if i==4 else StoryPath.SIGNS[i]+" · "+World.RELICS[i],_light.bind(i),176)
 							lamp.disabled=i<d.lit
 							row.add_child(lamp)
 				7:

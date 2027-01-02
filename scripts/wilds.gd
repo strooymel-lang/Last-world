@@ -351,11 +351,7 @@ func ground(canvas,x:int,y:int,tier:int,green:bool)->void:
 		var p:=Vector2(x*32+7+h%15,y*32+8+h%16)
 		match zones[i]:
 			2,7:
-				if h<34+tier*12:
-					for k in 1+tier:
-						var a:=p+Vector2(0,3*k)
-						canvas.draw_polyline(PackedVector2Array([a+Vector2(-6,1),a,a+Vector2(7,-2)]),Color("8b502160"),1)
-						canvas.draw_line(a+Vector2(-5,0),a+Vector2(4,-2),Color("ffe5a89a"),1)
+				# Sand tint already comes from the interpolated terrain corners.
 				return
 			0,5:
 				if h<35:
@@ -384,11 +380,17 @@ func garden(w,b)->void:
 		var y:float=(b.y+b.sy)*32-14
 		w.draw_texture_rect_region(TUFTS,Rect2(x,y,22,17),Rect2((b.id+j)%8*32,t*32,32,32))
 
-func insect(w,p:Vector2,key:int)->void:
+func insect(w,layer:Node2D,p:Vector2,key:int)->void:
 	var row:int=4 if w.night_f>0.5 else [0,1,2,3,5][key%5]
 	var size:=7.0 if row==3 else 10.0
-	if row==4: w.draw_circle(p,4,Color(0.7,1,0.2,0.16))
-	w.draw_texture_rect_region(BUGS,Rect2(p-Vector2.ONE*size/2,Vector2.ONE*size),Rect2((int(w.anim_t*13)+key)%4*16,row*16,16,16))
+	if row==4:
+		var pulse:=0.5+0.5*sin(float(w.anim_t)*3.3+key)
+		var r:=10.0+5.0*pulse
+		var bulb:=p+Vector2(0,1.7)
+		layer.draw_texture_rect(G.tex("glow"),Rect2(bulb-Vector2.ONE*r,Vector2.ONE*r*2),false,Color(0.94,1.0,0.23,0.38+0.44*pulse))
+	layer.draw_texture_rect_region(BUGS,Rect2(p-Vector2.ONE*size/2,Vector2.ONE*size),Rect2((int(w.anim_t*13)+key)%4*16,row*16,16,16))
+	if row==4:
+		layer.draw_rect(Rect2(p+Vector2(-1.15,0.6),Vector2(2.3,2.4)),Color(1,1,0.6,1))
 
 func queue_sites(w,buckets:Array,x0:int,y0:int,x1:int,y1:int)->void:
 	for a in decor:

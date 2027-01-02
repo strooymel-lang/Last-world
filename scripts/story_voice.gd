@@ -62,8 +62,30 @@ func _cinema()->void:
 	pause_button.pressed.connect(_press)
 	close.pressed.connect(_ended)
 
+var echo:=preload("res://scripts/echo_stage.gd").new()
+var echo_id:=-1
+var main_stream:AudioStream
+
+func conversation(id:int)->void:
+	if id<0 or id>=echo.LINES_RU.size(): return
+	_stop()
+	var stream=load("res://assets/voice/echo%02d.ogg"%id)
+	if stream==null: return
+	main_stream=player.stream
+	echo_id=id
+	echo.mouth_levels=echo.LEVELS[id].hex_decode()
+	player.stream=stream
+	meter.max_value=stream.get_length()
+	length=ceili(meter.max_value)
+	_press()
+
 func _render()->void:
 	var t:=meter.value
+	if echo_id>=0:
+		var speaker:=int(t>=6)
+		echo.show_echo(screen,echo_id,6.0*speaker+2.55 if G.still_art() else t,screen.size)
+		subtitle.text=("Эйден   ·   " if speaker==0 else "Рейнар   ·   ")+echo.LINES_RU[echo_id][speaker]
+		return
 	var cut:=director.cue(index,t)
 	director.scene(screen,index,director.CUES[index][cut][0]+0.72 if G.still_art() else t,screen.size)
 	subtitle.text=director.CUES[index][director.cue(index,t)][1]
@@ -190,12 +212,19 @@ func _update_label(t:int)->void:
 	action.text=caption+"    ·    0:%02d"%maxi(0,length-t)
 
 func _process(_delta:float)->void:
-	var before:=director.cue(index,meter.value)
+	var before:=int(meter.value>=6) if echo_id>=0 else director.cue(index,meter.value)
 	meter.value=player.get_playback_position()+AudioServer.get_time_since_last_mix()
-	if not G.still_art() or before!=director.cue(index,meter.value): screen.queue_redraw()
+	var now:=int(meter.value>=6) if echo_id>=0 else director.cue(index,meter.value)
+	if not G.still_art() or before!=now: screen.queue_redraw()
 	if int(meter.value)!=elapsed: _update_label(int(meter.value))
 
 func _ended()->void:
+	if echo_id>=0:
+		_stop()
+		finished=false
+		meter.value=0
+		_update_label(0)
+		return
 	_stop()
 	finished=true
 	meter.value=meter.max_value
@@ -205,6 +234,13 @@ func _stop()->void:
 	screen.hide()
 	player.stop()
 	player.stream_paused=false
+	if echo_id>=0:
+		echo_id=-1
+		player.stream=main_stream
+		main_stream=null
+		if player.stream:
+			meter.max_value=player.stream.get_length()
+			length=ceili(meter.max_value)
 	set_process(false)
 	G.narrating=false
 

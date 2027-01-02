@@ -407,6 +407,8 @@ const WaterLayer=preload("res://scripts/water_layer.gd")
 var chunk_over:Node2D
 var chunk_heat:={}      # Vector2i -> сколько раз вокруг менялся растаявший снег
 var chunk_repaints:=0
+var meadow:Node2D
+var meadow_wait:=0.0
 
 func _ready() -> void:
 	mist=Node2D.new()
@@ -424,6 +426,12 @@ func _ready() -> void:
 	terrain.add_child(chunk_over)
 	chunk_trees=Node2D.new()
 	terrain.add_child(chunk_trees)
+	meadow=Node2D.new()
+	var glow_material:=CanvasItemMaterial.new()
+	glow_material.light_mode=CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	meadow.material=glow_material
+	terrain.add_child(meadow)
+	meadow.draw.connect(_paint_meadow)
 	font = ThemeDB.fallback_font
 	bubble_style = StyleBoxFlat.new()
 	bubble_style.bg_color = Color(0.075, 0.09, 0.12, 0.96)
@@ -3295,8 +3303,12 @@ func hit_animal(a, dmg: float, by, arrow:=false, stone:=false) -> void:
 	var was: bool = a.alive
 	a.flinch=0.17
 	a.recoil=-1.0 if by!=null and by.pos.x>a.pos.x else 1.0
+	if a.commander and a.hp>a.maxhp*0.5 and raiders_alive()>1:
+		dmg*=0.5
 	var actual_loss:=minf(a.hp,dmg) if was else 0.0
 	a.hurt(dmg, by)
+	if was and a.commander and a.alive and a.hp<=a.maxhp*0.5 and a.hp+dmg>a.maxhp*0.5:
+		msg("Щит Крейгарда разбит. Теперь он атакует быстрее!")
 	if was and not a.alive:
 		milestone.emit(a.kind if a.enemy=="" else a.enemy)
 	damage_fx(a,actual_loss)
@@ -3576,7 +3588,22 @@ func _gate_panels(b: Dictionary, level: int, feet: Vector2) -> void:
 var sim_acc:=0.0
 var blend:=1.0
 var light_acc:=0.0
+var relief:=false
+var load_score:=0.0
+var render_wait:=0.0
+
+func sample_load(dt:float)->void:
+	# Two seconds under load, twelve healthy seconds to restore detail.
+	if frozen or dt<=0 or dt>0.25: return
+	var slow:=dt>1.0/minf(42.0,float(G.FPS[int(G.settings.frames)])*0.82)
+	if slow: load_score=minf(2,load_score+dt)
+	elif dt<=1.0/minf(48.0,float(G.FPS[int(G.settings.frames)])*0.91):
+		load_score=maxf(0,load_score-dt*(0.16 if relief else 1.0))
+	if load_score>=2: relief=true
+	elif load_score<=0: relief=false
+
 func _process(delta: float) -> void:
+	sample_load(delta)
 	_purge_chat(delta)
 	_talk_clock(delta)
 	anim_t += delta
@@ -3604,7 +3631,14 @@ func _process(delta: float) -> void:
 		foliage.world = self
 		add_child(foliage)
 	if foliage != null: foliage.tick(delta)
-	queue_redraw()
+	meadow_wait-=delta
+	if meadow!=null and meadow_wait<=0:
+		meadow_wait=0.1 if relief or frozen else 0.05
+		meadow.queue_redraw()
+	render_wait-=delta
+	if not frozen or render_wait<=0:
+		render_wait=1.0/15.0
+		queue_redraw()
 
 
 func _separate_villagers() -> void:
@@ -4066,7 +4100,7 @@ func _raid_tick(dt: float) -> void:
 				story.battle=false
 			raid_on = false
 			raid_cd = randf_range(RAID_DELAY_MIN, RAID_DELAY_MAX)
-			msg("ПОБЕДА! Волна отбита, звери побеждены.")
+			msg("Крейгард отступил. Путь к разлому открыт." if not story.is_empty() and story.chapter==8 and story.victory else "ПОБЕДА! Волна отбита, звери побеждены.")
 			banner.emit("ПОБЕДА! ВОЛНА ОТБИТА", "win")
 			G.sfx("victory")
 			_raid_cleanup(true)
@@ -4372,7 +4406,7 @@ func _update_visuals(delta: float) -> void:
 	if camera != null:
 		cc2 = camera.get_screen_center_position()
 		vr = (get_viewport_rect().size / camera.zoom).length() * 0.5 + 100.0
-	if light_acc>=1.0/20:
+	if light_acc>=(0.10 if relief else 0.05):
 		_apply_light_budget(cc2, vr, light_acc)
 		light_acc=0.0
 
@@ -4405,6 +4439,7 @@ func _apply_light_budget(cc2: Vector2, vr: float, delta: float) -> void:
 	var slot := {}
 	var budget := mini(MAX_ACTIVE_LIGHTS, int([0,4,6,8][int(G.settings.light)]))
 	if camera!=null and camera.zoom.x<1: budget=mini(3,budget)
+	if relief: budget=mini(2,budget)
 	if night_f<0.1: budget=mini(2,budget)
 	for k in mini(cand.size(), budget):
 		slot[cand[k][1]] = true
@@ -4425,11 +4460,12 @@ func _apply_light_budget(cc2: Vector2, vr: float, delta: float) -> void:
 			shown += 1
 			if not in_slot:
 				fading.append([l.energy, id])
-	if shown > MAX_VISIBLE_LIGHTS:
+	var cap:=2 if relief else MAX_VISIBLE_LIGHTS
+	if shown > cap:
 		# переход слишком резкий: самые тусклые из гаснущих выключаем сразу
 		fading.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
 		var k2 := 0
-		while shown > MAX_VISIBLE_LIGHTS and k2 < fading.size():
+		while shown > cap and k2 < fading.size():
 			var lf: PointLight2D = lights[fading[k2][1]]
 			lf.energy = 0.0
 			lf.visible = false
@@ -4572,10 +4608,10 @@ func _update_trees(first:Vector2i,last:Vector2i)->void:
 		for cx in range(first.x,last.x+1):
 			var chunk:Dictionary=chunks[Vector2i(cx,cy)]
 			if chunk.tree_key.is_empty(): _check_trees(Vector2i(cx,cy))
-	for i in mini(TREE_CHECKS,total):
+	for i in mini(1 if relief else TREE_CHECKS,total):
 		var n:=(tree_cursor+i)%total
 		_check_trees(first+Vector2i(n%wide,n/wide))
-	tree_cursor=(tree_cursor+TREE_CHECKS)%total
+	tree_cursor=(tree_cursor+(1 if relief else TREE_CHECKS))%total
 
 func _check_trees(at:Vector2i)->void:
 	var chunk:Dictionary=chunks[at]
@@ -4847,16 +4883,21 @@ func _paint_mist()->void:
 			if n>0: mist.draw_rect(Rect2(x*T,y*T,T,T),Color(0.015,0.02,0.03,0.2*n))
 
 # One small group per visible meadow patch. No actors, timers or RNG.
-func _meadow_life(x0:int,y0:int,x1:int,y1:int)->void:
-	if far_view() or season()==3 or weather in ["rain","storm","snow"]: return
-	var stride:int=[7,5,4][G.texture_slot()]
+func _paint_meadow()->void:
+	if camera==null or tiles.is_empty() or terrain_view.size.x<=0: return
+	var x0:=maxi(0,terrain_view.position.x)
+	var y0:=maxi(0,terrain_view.position.y)
+	var x1:=mini(map_w,terrain_view.end.x)-1
+	var y1:=mini(map_h,terrain_view.end.y)-1
+	if (far_view() and night_f<0.5) or season()==3 or weather in ["rain","storm","snow"]: return
+	var stride:int=10 if far_view() else (7 if relief else [7,5,4][G.texture_slot()])
 	for y in range(y0+posmod(-y0,stride),y1+1,stride):
 		for x in range(x0+posmod(-x0,stride),x1+1,stride):
 			var i:=y*map_w+x
 			if revealed[i]==0 or tiles[i] not in [G.T_GRASS,G.T_DARK] or bgrid[i]!=0 or objs[i]!=null: continue
 			var t:=anim_t*1.7+i*0.71
 			var p:=Vector2(x*T+16+sin(t)*8,y*T+13+cos(t*1.7)*4)
-			wilds.insect(self,p,hash(i)&65535)
+			wilds.insect(self,meadow,p,hash(i)&65535)
 
 func _draw() -> void:
 	tiers.winter=season()==3
@@ -4864,7 +4905,7 @@ func _draw() -> void:
 		return
 	var started:=Time.get_ticks_usec()
 	speech_queue.clear()
-	smoke_budget=[8,22,36][G.texture_slot()]
+	smoke_budget=6 if relief else [8,22,36][G.texture_slot()]
 	var cp := camera.get_screen_center_position()
 	var vs := get_viewport_rect().size / camera.zoom
 	var x0 := maxi(0, int(floor((cp.x - vs.x * 0.5) / T)) - 1)
@@ -4873,7 +4914,6 @@ func _draw() -> void:
 	var y1 := mini(map_h - 1, int(ceil((cp.y + vs.y * 0.5) / T)) + 4)
 	# Terrain commands persist on their own canvas between water frames.
 	# При переносе оставляем контур старого места. Карта меняется только после подтверждения.
-	_meadow_life(x0,y0,x1,y1)
 	var moving := int(ghost.get("move", -1))
 	if buildings.has(moving):
 		var original: Dictionary = buildings[moving]
@@ -5725,6 +5765,13 @@ func _draw_animal(a: Animal) -> void:
 	if EnemyArt.has(a.kind):
 		if not wet: _shadow(a.pos + Vector2(0, 1), 9.0)
 		EnemyArt.draw(self, a.kind, a, wet)
+		if a.commander:
+			var guard:=a.hp>a.maxhp*0.5 and raiders_alive()>1
+			var hue:=Color("d885ff") if guard else Color("ff773a")
+			var p:=a.pos-Vector2(0,29 if not wet else 15)
+			draw_texture_rect(G.tex("glow"),Rect2(p-Vector2(21,21),Vector2(42,42)),false,hue)
+			if guard: draw_arc(p+Vector2(0,13),22,0,TAU,24,hue,1.3)
+			draw_colored_polygon(PackedVector2Array([p+Vector2(-7,1),p+Vector2(-9,-7),p+Vector2(-3,-3),p+Vector2(0,-10),p+Vector2(3,-3),p+Vector2(9,-7),p+Vector2(7,1)]),hue)
 		if wet: _swim_ripples(a.pos + Vector2(0, 1), float(a.swim), int(a.get_instance_id() % 97), -fh - 6.0)
 	elif Skins.has(a.kind):
 		var pad := float(Skins.Table.PAD)
@@ -6546,6 +6593,7 @@ func load_dict(d: Dictionary) -> bool:
 		for key in story:
 			if d.story.has(key): story[key]=d.story[key]
 		story.chapter=int(story.chapter)
+		story.ending=clampi(int(story.ending),0,2) if story.done else 0
 		if story.done:
 			story.gate_key=true
 			story.crossed=true
@@ -6830,7 +6878,7 @@ func materials(cost:Dictionary)->String:
 
 # Кампания хранит только значения, без ссылок на объекты сцены.
 func story_defaults()->Dictionary:
-	return {"chapter":1,"trail":0,"branch":0,"cache_taken":false,"gate_key":false,"crossed":false,"found":0,"lit":0,"battle":false,"victory":false,"flight":-1.0,"done":false,"house":false,"bread":false,"note":false,"reader":"","choice":"","x":0,"y":0,"opening":true,"outcome":""}
+	return {"ending":0,"chapter":1,"trail":0,"branch":0,"cache_taken":false,"gate_key":false,"crossed":false,"found":0,"lit":0,"battle":false,"victory":false,"flight":-1.0,"done":false,"house":false,"bread":false,"note":false,"reader":"","choice":"","x":0,"y":0,"opening":true,"outcome":""}
 
 func begin_story()->void:
 	if stronghold!=null or not story.is_empty(): return
@@ -7024,6 +7072,32 @@ func has_watch()->bool:
 		if b.done and b.type in ["tower","barracks"]: return true
 	return false
 
+func _crown_commander()->void:
+	var leader:Animal
+	var escort:Animal
+	for a:Animal in animals:
+		if not a.alive or not a.raider: continue
+		if a.commander: return
+		if a.kind=="dwarf": leader=a
+		if escort==null: escort=a
+	if leader==null and escort!=null:
+		leader=spawn_animal("dwarf",escort.pos)
+		leader.raider=true
+		leader.home=escort.home
+		leader.rhome=escort.rhome
+	if leader!=null:
+		leader.commander=true
+		leader.maxhp=320.0
+		leader.hp=leader.maxhp
+		msg("Крейгард у стен! Сначала уничтожьте свиту, чтобы снять его щит.")
+
+func final_route()->int:
+	if story.is_empty(): return 0
+	if story.done: return int(story.get("ending",0))
+	if wilds.hp<=0 and wilds.dunes.hp<=0: return 2
+	if story.choice=="signal" and story.branch==2: return 1
+	return 0
+
 func campaign_step()->bool:
 	if story.is_empty() or story.done: return false
 	var ch:=int(story.chapter)
@@ -7043,8 +7117,10 @@ func campaign_step()->bool:
 			if not has_watch(): return false
 		8:
 			if not story.victory:
+				if story.battle and raid_on: return false
 				if not raid_on: _start_raid()
 				if not raid_on: return false
+				_crown_commander()
 				story.battle=true
 				return true
 		9:
@@ -7055,6 +7131,7 @@ func campaign_step()->bool:
 			if time_s-story.flight<9: return false
 	if ch==10:
 		if not story.crossed or not story.gate_key or not gate_ready() or story.trail!=4: return false
+		story.ending=final_route()
 		story.done=true
 		msg("Эйден вошёл в Безмолвие. Печать восстановлена.")
 		return true

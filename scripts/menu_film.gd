@@ -333,22 +333,41 @@ func _ignite(gem:Vector2)->void:
 	var frame:int=[0,1,2,3,4,5,2,1][int(t*10)%8]
 	var line:int=[63,63,49,49,39,39][frame]
 	var tilt:=0.44*smoothstep(2.9,4,t)-0.85*away
+	# Local sprite pixels, mirrored into the common gem/dragon coordinate system.
+	var jaw:=smoothstep(3.46,4,t)*(1.0-smoothstep(6.96,7.23,t))
+	var tip:=Vector2(-67,0)
+	var hinge:=Vector2(-51,-1)
+	var lower:=hinge+(tip-hinge).rotated(-0.49*jaw)
+	var tint:=Color(1,1,1,1-away)
 	c.draw_set_transform(origin+pos*scale,tilt,Vector2(-scale,scale)*0.82)
-	c.draw_texture_rect_region(DRAGON,Rect2(-96,-line,192,85),Rect2(frame%2*192,frame/2*85,192,85),Color(1,1,1,1-away))
+	c.draw_texture_rect_region(DRAGON,Rect2(-96,-line,192,85),Rect2(frame%2*192,frame/2*85,192,85),tint)
+	if jaw>0:
+		c.draw_colored_polygon(PackedVector2Array([tip,hinge,lower]),Color("450f1b"))
+		c.draw_line(hinge,lower,Color("510f1d"),4.0,true)
+		c.draw_line(hinge,lower,Color("c74025"),2.1,true)
+		c.draw_line(hinge,tip,Color("75182a"),1.4,true)
+		if jaw>0.45:
+			for n in 3:
+				var tooth:=tip.lerp(hinge,0.2+n*0.17)
+				c.draw_line(tooth,tooth+Vector2(0,1.35),Color("fff1bb"),1.0)
+	var center:=tip.lerp(lower,0.48)
+	var mouth:=pos+(center*Vector2(-0.82,0.82)).rotated(tilt)
 	c.draw_set_transform(origin,0,Vector2.ONE*scale)
-	var mouth:=pos+Vector2(68,3).rotated(tilt)*0.82
-	var breath:=smoothstep(3.6,4.1,t)*(1-smoothstep(6.7,7.2,t))
-	if breath>0: _light(mouth.x,mouth.y,21,Color(1,0.44,0.04,breath))
-	var start:=smoothstep(6.85,7.24,t)
-	var end:=smoothstep(4,4.65,t)
-	if end>start:
-		for j in 35:
-			var u:=lerpf(start,end,j/34.0)
-			var p:=mouth.lerp(gem,u)+Vector2(0,2*sin(13*u-21*t)-3*sin(PI*u))
-			var r:=(2+u*5)*(0.94+0.16*sin(j-t*23))
-			c.draw_circle(p,r,Color("fc4d0dab"))
-			c.draw_circle(p,r*0.61,Color("ffb01e"))
-			c.draw_circle(p,r*0.27,Color("ffffbc"))
+	if jaw>0: _light(mouth.x,mouth.y,15,Color(1,0.44,0.04,jaw*0.84))
+	var power:=smoothstep(3.94,4.19,t)*(1.0-smoothstep(6.67,6.96,t))
+	if power>0:
+		var reach:=smoothstep(3.94,4.55,t)
+		var side:=mouth.direction_to(gem).orthogonal()
+		for layer in 3:
+			var ribbon:=PackedVector2Array()
+			for k in 2:
+				for n in 20:
+					var u:=float(n if k==0 else 19-n)/19.0*reach
+					var p:=mouth.lerp(gem,u)+side*sin(PI*u)*(sin(14*u-t*18)*2-3)
+					var r:=(1.65+u*6.4)*(1.0+0.15*sin(32*u-t*19))*power
+					ribbon.append(p+side*r*(1.0-layer*0.33)*(1 if k==0 else -1))
+			if reach>0.005 and power>0.015:
+				c.draw_colored_polygon(ribbon,[Color("fa4205db"),Color("ff9812"),Color("fff9a8")][layer])
 	if heat>0:
 		_light(gem.x,gem.y,52,Color(1,0.36,0.01,heat))
 		for j in 24:

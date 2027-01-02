@@ -315,7 +315,13 @@ func _input(event:InputEvent)->void:
 	gesture.handle(event,settings_scroll)
 
 
+func _exit_tree()->void:
+	if OS.has_feature("mobile"): Engine.max_fps=G.FPS[int(G.settings.frames)]
+
 func _process(delta: float) -> void:
+	if OS.has_feature("mobile") and not settings_panel.visible:
+		var cap:=mini(30,G.FPS[int(G.settings.frames)])
+		if cap!=Engine.max_fps: Engine.max_fps=cap
 	if settings_panel.visible or film == null:
 		return
 	var last_shot:=int(t/9)

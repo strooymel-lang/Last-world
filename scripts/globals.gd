@@ -556,7 +556,7 @@ func save_settings() -> void:
 	_settings_dirty = false
 	var f := FileAccess.open(SET_PATH, FileAccess.WRITE)
 	if f != null:
-		settings.fps_limit=Engine.max_fps
+		settings.fps_limit=FPS[int(settings.frames)]
 		f.store_string(JSON.stringify(settings))
 
 
