@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Guide=preload("res://scripts/story_path.gd")
+
 static func run(root)->void:
 	var archive=preload("res://scripts/archives.gd").new()
 	root.add_child(archive)
@@ -137,6 +139,13 @@ static func run(root)->void:
 	G.next_story=old[2]
 
 static func complete(root,w:World)->void:
+	var snapshot:=w.story.duplicate(true)
+	for chapter in range(1,11):
+		w.story.chapter=chapter
+		w.story.note=false
+		root.check("Дневник · глава %d"%chapter,not Guide.entry(w.story).is_empty() and not Guide.task(w).is_empty())
+	w.story=snapshot
+	root.check("Дневник · разгадка без подмены названий",Guide.SIGNS==["Корни","Годы","Волна","Огонь","Равновесие"])
 	var archive:=w.to_dict()
 	archive.story={"choice":"signal","chapter":1,"house":true,"note":true,"bread":true,"opening":false}
 	var old:=World.new()
@@ -148,6 +157,7 @@ static func complete(root,w:World)->void:
 		root.check("Экспедиция %d"%n,site!=null and site.t=="ruin" and not w.campaign_step())
 		if site==null: return
 		w.loot_obj(site,w.villagers[0])
+		root.check("Запись %d"%n, Guide.entry(w.story)==Guide.CLUES[n] and not Guide.task(w).is_empty())
 		root.check("Находка %d"%n,w.story.found==n+1 and w.campaign_step())
 	root.check("Храм · ошибка",w.story.chapter==6 and not w.ignite(3) and w.story.lit==0)
 	for n in 5: root.check("Светильник %d"%n,w.ignite(n))

@@ -2520,9 +2520,10 @@ func _offer(page:VBoxContainer,caption:String,price:int,reason:String,action:Cal
 func buy_upgrade(key:String)->void:
 	if world.stronghold.buy(key): chronicle()
 
+const StoryPath=preload("res://scripts/story_path.gd")
 var story_button:Button
 var story_was_frozen:=false
-var story_last:=-1
+var story_last:=[]
 var updating_chapter:=false
 var story_pan:Tween
 
@@ -2542,6 +2543,7 @@ func _gate_play()->void:
 	world.frozen=true
 	story_button.hide()
 	_story_line(box,"Кто звал Эйдена голосом Рейнара?",Color("ffcf83"))
+	_story_line(box,"Первый огонь вспыхнул, когда меня позвали. Второй — когда я ответил. Что случится, если загорится третий?")
 	box.add_child(_btn("Вернуться к костру",_gate_continue))
 	box.add_child(_btn("Посмотреть ещё раз",_gate_play))
 	gate_clip=preload("res://scripts/gate_movie.gd").new()
@@ -2590,21 +2592,23 @@ func _story_status()->void:
 	var ch:=int(d.chapter)
 	var count:=int(d.note)+int(d.house)+int(d.bread)+int(world.story_dawn())
 	var ready:bool=world.has_watch() if ch==7 else (ch==9 and d.flight>=0 and world.time_s-d.flight>=9)
-	var progress:=ch*1000+int(d.found)*100+int(d.lit)*10+count+int(d.victory)+int(d.done)+int(ready)
+	var progress:=[ch,d.found,d.lit,count,d.victory,d.done,ready,d.gate_key,d.crossed,d.trail,d.opening,d.battle,ch==8 and world.raid_on,ch==9 and d.flight>=0]
 	if progress==story_last: return
-	if story_last>=0 and not holder.visible and not updating_chapter:
-		_toast("Дневник обновлён · "+World.CHAPTERS[ch-1])
+	if not story_last.is_empty() and not holder.visible and not updating_chapter:
+		_toast(StoryPath.task(world))
 		if get_tree().current_scene==self: save_game(true,true)
 	story_last=progress
 	var goal:="Дневник"
 	if _gate_ready():
 		story_button.text="Дальше  ·  22 сек"
 		return
-	if world.campaign_target(): goal="К метке"
+	if d.opening: goal="Осмотреть"
+	elif world.campaign_target(): goal="Разведка"
 	elif ch==2 and not world.story_ready():
 		goal="Дом" if not d.house else ("Хлеб" if not d.bread else "До 06:00")
 	elif ch==10: goal=("Печать" if d.trail==4 else "Путь") if d.crossed else ("Врата" if d.gate_key else "Ключ")
-	elif ch==6: goal="Храм"
+	elif ch==3: goal="Камни %d/5"%d.found
+	elif ch==6: goal="Огни %d/5"%d.lit
 	elif ch==7 and not ready: goal="Дозор"
 	elif ch==8 and world.raid_on: goal="Оборона"
 	elif ch==9 and d.flight>=0 and not ready: goal="Игнар"
@@ -2630,7 +2634,9 @@ func _story_page()->void:
 	box.add_theme_constant_override("separation",10)
 	var gold:=Color("ffcf83")
 	var mint:=Color("91d8b6")
-	if not d.done:
+	_story_line(box,"Эйден   ·   "+StoryPath.entry(d))
+	_story_line(box,"Сейчас   ·   "+StoryPath.task(world),mint,21)
+	if not d.done and ch==10:
 		var purse:=HBoxContainer.new()
 		box.add_child(purse)
 		var gem:=TextureRect.new()
@@ -2642,7 +2648,7 @@ func _story_page()->void:
 		var wallet:=Label.new()
 		wallet.add_theme_color_override("font_color",Color("96e3fa"))
 		wallet.add_theme_font_size_override("font_size",18)
-		wallet.text="Ключ Безмолвия у Эйдена   ·   Алмазы 0" if d.gate_key else "Алмазы %d / %d    ·    +3 за каждую главу    ·    Ключ откроется после всех заданий"%[world.story_gems(),World.KEY_COST]
+		wallet.text="Ключ Безмолвия у Эйдена" if d.gate_key else "Алмазы глав   ·   %d / %d"%[world.story_gems(),World.KEY_COST]
 		purse.add_child(wallet)
 	var voice:=preload("res://scripts/story_voice.gd").new()
 	box.add_child(voice)
@@ -2692,15 +2698,18 @@ func _story_page()->void:
 						box.add_child(_btn("Продолжить игру",_close_panel))
 				3,4,5:
 					if d.found>0: _story_line(box,d.reader+"   ·   "+World.FIELD_NOTES[d.found-1],mint)
-					box.add_child(_btn("Следующая экспедиция" if ch==3 and d.found<4 else "Продолжить путь",_advance_story))
+					box.add_child(_btn("Следующая экспедиция   ·   "+World.REGIONS[d.found] if ch==3 and d.found<4 else "Продолжить путь",_advance_story))
 				6:
 					_story_line(box,"Зажгите пять светильников в порядке из надписи. Горит %d / 5."%d.lit,gold)
 					if d.lit==5: box.add_child(_btn("Открыть храм",_advance_story))
 					else:
+						_story_line(box,"«Сначала корни, потом годы. Волна остудит огонь. Последним вернётся равновесие».",mint,18)
 						var row:=HFlowContainer.new()
 						box.add_child(row)
 						for i in [3,0,4,2,1]:
-							row.add_child(_btn(World.RELICS[i].capitalize(),_light.bind(i),145))
+							var lamp:=_btn(StoryPath.SIGNS[i]+" · "+World.RELICS[i],_light.bind(i),176)
+							lamp.disabled=i<d.lit
+							row.add_child(lamp)
 				7:
 					if world.has_watch(): box.add_child(_btn("Выставить дозор",_advance_story))
 					else: box.add_child(_btn("Построить башню или казарму",_show_build))
@@ -2722,8 +2731,10 @@ func _story_page()->void:
 					else:
 						_story_line(box,"Все 10 глав пройдены. Пять кристаллов зажглись. У врат вас ждёт хранитель ключей.",mint)
 						box.add_child(_btn("Купить ключ Безмолвия  ·  %d алмазов"%World.KEY_COST,_buy_gate_key,0,"BtnGo"))
-	if ch>=3:
-		_story_line(box,"КАРТА ЭКСПЕДИЦИЙ     ·     %d / 5"%mini(d.found,5),gold,17)
+	if ch<10:
+		_story_line(box,"Алмазы глав   ·   %d / %d    ·    +3 за главу для ключа Безмолвия"%[world.story_gems(),World.KEY_COST],Color("96e3fa"),17)
+	if ch>=3 and not d.done:
+		_story_line(box,"Камни   ·   %d / 5      Полевые записи   ·   %d / 6"%[mini(d.found,5),d.found],gold,17)
 		if d.outcome!="": _story_line(box,d.outcome,mint,16)
 		box.add_child(_btn("Открыть карту мира",_atlas_open.bind(false),0,"BtnGo"))
 	if d.found>0:
